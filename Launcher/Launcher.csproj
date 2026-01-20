@@ -1,0 +1,38 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <OutputType>WinExe</OutputType>
+        <TargetFramework>net8.0-windows</TargetFramework>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <UseWPF>true</UseWPF>
+        <StartupObject>Launcher.Program</StartupObject>
+        <!-- <ApplicationIcon>Assets\icon.ico</ApplicationIcon> -->
+
+        <!-- Application manifest for admin elevation -->
+        <ApplicationManifest>app.manifest</ApplicationManifest>
+
+        <!-- Publishing options -->
+        <PublishSingleFile>true</PublishSingleFile>
+        <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+        <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <EmbeddedResource Include="Resources\Localization\*.json"/>
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="System.Management" Version="9.0.0"/>
+        <PackageReference Include="AWSSDK.Core" Version="4.0.3.3"/>
+        <PackageReference Include="AWSSDK.S3" Version="4.0.13.1"/>
+        <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0"/>
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0"/>
+        <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0"/>
+        <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.0"/>
+        <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0"/>
+        <PackageReference Include="Velopack" Version="0.0.1298"/>
+        <PackageReference Include="WPF-UI" Version="4.1.0"/>
+    </ItemGroup>
+
+</Project>

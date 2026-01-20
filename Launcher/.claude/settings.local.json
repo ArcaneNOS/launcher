@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(find:*)",
+      "Bash(dir /b /s \"C:\\Users\\AxeTr\\Documents\\MythicTale\\launcher\\*.md\")",
+      "Bash(dotnet build:*)",
+      "WebSearch",
+      "Bash(dir:*)",
+      "Bash(taskkill:*)",
+      "Bash(timeout /t 2 /nobreak)",
+      "Bash(dotnet restore:*)",
+      "Bash(findstr:*)",
+      "Bash(grep:*)"
+    ],
+    "deny": [],
+    "ask": []
+  }
+}
