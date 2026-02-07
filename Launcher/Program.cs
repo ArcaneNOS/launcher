@@ -1,4 +1,3 @@
-using System.Windows;
 using Velopack;
 
 namespace Launcher;
@@ -18,11 +17,11 @@ public static class Program
 
         if (!isNewInstance)
         {
-            MessageBox.Show(
+            System.Windows.MessageBox.Show(
                 "MythicTale Launcher is already running.",
                 "MythicTale",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
+                System.Windows.MessageBoxButton.OK,
+                System.Windows.MessageBoxImage.Information);
             return;
         }
 
