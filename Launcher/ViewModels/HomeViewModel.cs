@@ -59,7 +59,7 @@ public partial class HomeViewModel : ViewModelBase
     private void OnSessionInvalidated(object? sender, string message)
     {
         // Session was invalidated by server (e.g., logged in from another device)
-        Application.Current.Dispatcher.Invoke(() =>
+        System.Windows.Application.Current.Dispatcher.Invoke(() =>
         {
             _heartbeatService.Stop();
             _authService.Logout();

@@ -3,6 +3,7 @@ using System.Windows.Data;
 using System.Windows.Markup;
 using Launcher.Services.Interfaces;
 using Microsoft.Extensions.DependencyInjection;
+using WpfBinding = System.Windows.Data.Binding;
 
 namespace Launcher.Core;
 
@@ -34,7 +35,7 @@ public class LocExtension : MarkupExtension
             return $"[{Key}]";
 
         // Create a binding to the LocalizationSource singleton
-        var binding = new Binding($"[{Key}]")
+        var binding = new WpfBinding($"[{Key}]")
         {
             Source = LocalizationSource.Instance,
             Mode = BindingMode.OneWay
@@ -83,7 +84,7 @@ public class LocalizationSource : INotifyPropertyChanged
     {
         // Notify that all indexed properties have changed
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item[]"));
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(Binding.IndexerName));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(WpfBinding.IndexerName));
     }
 }
 
