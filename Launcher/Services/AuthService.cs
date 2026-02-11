@@ -183,8 +183,6 @@ public class AuthService : IAuthService
 
         _settingsService.Settings.AutoLoginEnabled = false;
         _ = _settingsService.SaveAsync();
-
-        CurrentUsername = null;
     }
 
     public void Logout()

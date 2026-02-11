@@ -16,11 +16,19 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
-        <!-- Main area with background image -->
+        <!-- Main area -->
         <Grid Grid.Row="0">
-            <Image Source="/Assets/background.png"
-                   Stretch="UniformToFill"
-                   Opacity="0.3" />
+            <Grid.Background>
+                <LinearGradientBrush StartPoint="0,0"
+                                     EndPoint="1,1">
+                    <GradientStop Color="#0B1424"
+                                  Offset="0" />
+                    <GradientStop Color="#111F35"
+                                  Offset="1" />
+                </LinearGradientBrush>
+            </Grid.Background>
+
+            <Border Background="#4D05090F" />
 
             <Grid VerticalAlignment="Center"
                   HorizontalAlignment="Center"
@@ -30,11 +38,9 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Left side: Game info -->
                 <StackPanel Grid.Column="0"
                             VerticalAlignment="Center"
                             Margin="0,0,60,0">
-
                     <TextBlock Text="{loc:Loc Home.Title}"
                                FontSize="48"
                                FontWeight="Bold"
@@ -50,15 +56,16 @@
                                 <Setter Property="Text"
                                         Value="{Binding GameInfo.InstalledVersion, StringFormat='Version: {0}'}" />
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding GameInfo.InstalledVersion}" Value="">
-                                        <Setter Property="Text" Value="{loc:Loc NotInstalled}" />
+                                    <DataTrigger Binding="{Binding GameInfo.InstalledVersion}"
+                                                 Value="">
+                                        <Setter Property="Text"
+                                                Value="{loc:Loc NotInstalled}" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
 
-                    <!-- Logged in status -->
                     <TextBlock FontSize="14"
                                HorizontalAlignment="Center"
                                Margin="0,5,0,0"
@@ -66,7 +73,6 @@
                                Visibility="{Binding IsLoggedIn, Converter={StaticResource BoolToVisibilityConverter}}"
                                Text="{Binding LoggedInUsername, StringFormat='Logged in as: {0}'}" />
 
-                    <!-- Error message -->
                     <ui:InfoBar Title="{loc:Loc Error.Title}"
                                 Message="{Binding ErrorMessage}"
                                 Severity="Error"
@@ -74,48 +80,27 @@
                                 Margin="0,20,0,0" />
                 </StackPanel>
 
-                <!-- Right side: Login form (when not logged in) -->
                 <ui:Card Grid.Column="1"
                          Padding="24"
-                         MinWidth="300"
-                         Visibility="{Binding IsLoggedIn, Converter={StaticResource InverseBoolToVisibilityConverter}}">
+                         MinWidth="340">
                     <StackPanel>
                         <TextBlock Text="{loc:Loc Login.Title}"
                                    FontSize="20"
                                    FontWeight="SemiBold"
-                                   Margin="0,0,0,16" />
+                                   Margin="0,0,0,12" />
 
-                        <ui:TextBox PlaceholderText="{loc:Loc Login.Username}"
-                                    Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}"
-                                    Margin="0,0,0,12"
-                                    Icon="{ui:SymbolIcon Person24}" />
+                        <TextBlock Text="{Binding LoggedInUsername, StringFormat='Logged in as: {0}'}"
+                                   FontSize="14"
+                                   Foreground="{DynamicResource SystemFillColorSuccessBrush}"
+                                   Visibility="{Binding IsLoggedIn, Converter={StaticResource BoolToVisibilityConverter}}" />
 
-                        <ui:PasswordBox x:Name="PasswordBox"
-                                        PlaceholderText="{loc:Loc Login.Password}"
-                                        PasswordChanged="PasswordBox_PasswordChanged"
-                                        Margin="0,0,0,12"
-                                        Icon="{ui:SymbolIcon Key24}" />
-
-                        <CheckBox Content="{loc:Loc Login.RememberMe}"
-                                  IsChecked="{Binding RememberMe}"
-                                  Margin="0,0,0,16" />
-
-                        <ui:Button Content="{Binding LoginButtonText}"
-                                   Appearance="Primary"
-                                   HorizontalAlignment="Stretch"
-                                   Cursor="Hand"
-                                   IsEnabled="{Binding IsLoggingIn, Converter={StaticResource InverseBoolConverter}}"
-                                   Command="{Binding LoginCommand}" />
+                        <TextBlock Text="Session unavailable. Close and reopen launcher to sign in."
+                                   FontSize="13"
+                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                   TextWrapping="Wrap"
+                                   Visibility="{Binding IsLoggedIn, Converter={StaticResource InverseBoolToVisibilityConverter}}" />
                     </StackPanel>
                 </ui:Card>
-
-                <!-- Logout button (when logged in) -->
-                <ui:Button Grid.Column="1"
-                           Content="{loc:Loc Login.Logout}"
-                           Appearance="Secondary"
-                           Cursor="Hand"
-                           Visibility="{Binding IsLoggedIn, Converter={StaticResource BoolToVisibilityConverter}}"
-                           Command="{Binding LogoutCommand}" />
             </Grid>
         </Grid>
 

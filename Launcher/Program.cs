@@ -11,6 +11,7 @@ public static class Program
     {
         // Velopack doit etre initialise en premier, avant tout code WPF
         VelopackApp.Build().Run();
+        System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2);
 
         // Single instance check - prevent multiple launchers
         _singleInstanceMutex = new Mutex(true, "Global\\MythicTaleLauncher", out var isNewInstance);

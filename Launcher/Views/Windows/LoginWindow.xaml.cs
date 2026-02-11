@@ -1,0 +1,116 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using Launcher.ViewModels;
+using Microsoft.Extensions.DependencyInjection;
+using Forms = System.Windows.Forms;
+
+namespace Launcher.Views.Windows;
+
+public partial class LoginWindow : Window
+{
+    private const double BasePanelWidth = 647d;
+    private const double BasePanelHeight = 660d;
+
+    public LoginWindow()
+    {
+        ViewModel = App.Services.GetRequiredService<LoginViewModel>();
+        DataContext = ViewModel;
+
+        InitializeComponent();
+
+        Loaded += OnLoaded;
+        Closed += OnClosed;
+        ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+    }
+
+    public LoginViewModel ViewModel { get; }
+
+    private async void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        FitToCursorMonitor();
+        await ViewModel.InitializeAsync();
+
+        if (!string.IsNullOrEmpty(ViewModel.Password))
+            PasswordBox.Password = ViewModel.Password;
+
+        UpdatePasswordPlaceholderVisibility();
+
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        Focus();
+    }
+
+    private void OnClosed(object? sender, EventArgs e)
+    {
+        ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(LoginViewModel.IsLoggedIn) || !ViewModel.IsLoggedIn)
+            return;
+
+        DialogResult = true;
+    }
+
+    private void PasswordBox_PasswordChanged(object sender, RoutedEventArgs e)
+    {
+        if (sender is PasswordBox passwordBox)
+            ViewModel.Password = passwordBox.Password;
+
+        UpdatePasswordPlaceholderVisibility();
+    }
+
+    private void PasswordBox_FocusChanged(object sender, RoutedEventArgs e)
+    {
+        UpdatePasswordPlaceholderVisibility();
+    }
+
+    private void CloseButton_Click(object sender, RoutedEventArgs e)
+    {
+        DialogResult = false;
+        Close();
+    }
+
+    private void FitToCursorMonitor()
+    {
+        var screen = Forms.Screen.FromPoint(Forms.Cursor.Position);
+        var dpi = VisualTreeHelper.GetDpi(this);
+
+        var leftDip = screen.WorkingArea.Left / dpi.DpiScaleX;
+        var topDip = screen.WorkingArea.Top / dpi.DpiScaleY;
+        var widthDip = screen.WorkingArea.Width / dpi.DpiScaleX;
+        var heightDip = screen.WorkingArea.Height / dpi.DpiScaleY;
+
+        // Keep the login panel near the original design size, with limited upscale on large/high-DPI monitors.
+        var maxScale = Math.Min((widthDip * 0.45) / BasePanelWidth, (heightDip * 0.62) / BasePanelHeight);
+        var scale = Math.Clamp(maxScale, 0.75, 1.12);
+        var targetWidth = BasePanelWidth * scale;
+        var targetHeight = BasePanelHeight * scale;
+
+        Width = targetWidth;
+        Height = targetHeight;
+        Left = leftDip + (widthDip - targetWidth) / 2;
+        Top = topDip + (heightDip - targetHeight) / 2;
+    }
+
+    private void Root_MouseLeftButtonDown(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (e.ButtonState == System.Windows.Input.MouseButtonState.Pressed)
+            DragMove();
+    }
+
+    private void UpdatePasswordPlaceholderVisibility()
+    {
+        if (PasswordPlaceholder == null || PasswordBox == null)
+            return;
+
+        PasswordPlaceholder.Visibility =
+            string.IsNullOrEmpty(PasswordBox.Password) && !PasswordBox.IsKeyboardFocusWithin
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+    }
+}
