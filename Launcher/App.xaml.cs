@@ -7,6 +7,7 @@ using Launcher.Services.Gameforge;
 using Launcher.Services.Interfaces;
 using Launcher.ViewModels;
 using Launcher.Views.Pages;
+using Launcher.Views.Windows;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Wpf.Ui;
@@ -18,7 +19,7 @@ public partial class App : System.Windows.Application
 {
     public static IServiceProvider Services { get; private set; } = null!;
 
-    protected override void OnStartup(StartupEventArgs e)
+    protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
@@ -26,7 +27,28 @@ public partial class App : System.Windows.Application
         ConfigureServices(services);
         Services = services.BuildServiceProvider();
 
+        var settingsService = Services.GetRequiredService<ISettingsService>();
+        await settingsService.LoadAsync();
+
+        var localizationService = Services.GetRequiredService<ILocalizationService>();
+        var savedLanguage = settingsService.Settings.Language;
+        if (!string.IsNullOrEmpty(savedLanguage))
+            localizationService.SetLanguage(savedLanguage);
+
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+        var loginWindow = Services.GetRequiredService<LoginWindow>();
+        var isAuthenticated = loginWindow.ShowDialog() == true;
+
+        if (!isAuthenticated)
+        {
+            Shutdown();
+            return;
+        }
+
         var mainWindow = Services.GetRequiredService<MainWindow>();
+        MainWindow = mainWindow;
+        ShutdownMode = ShutdownMode.OnMainWindowClose;
         mainWindow.Show();
     }
 
@@ -67,11 +89,13 @@ public partial class App : System.Windows.Application
         services.AddSingleton<MainViewModel>();
         services.AddSingleton<HomeViewModel>();
         services.AddSingleton<SettingsViewModel>();
+        services.AddTransient<LoginViewModel>();
         services.AddTransient<DownloadViewModel>();
 
         // Views
         services.AddSingleton<MainWindow>();
         services.AddSingleton<HomePage>();
         services.AddSingleton<SettingsPage>();
+        services.AddTransient<LoginWindow>();
     }
 }

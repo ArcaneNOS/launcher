@@ -29,8 +29,16 @@ public partial class LoginViewModel : ViewModelBase
         ? _localization["Login.LoggingIn"]
         : _localization["Login.Login"];
 
-    public void Initialize()
+    public async Task InitializeAsync()
     {
+        if (!string.IsNullOrWhiteSpace(_authService.CurrentToken) &&
+            !_authService.IsTokenExpired())
+        {
+            IsLoggedIn = true;
+            LoggedInUsername = _authService.CurrentUsername ?? Username;
+            return;
+        }
+
         // Load saved credentials if available
         if (_authService.HasSavedCredentials)
         {
@@ -41,12 +49,11 @@ public partial class LoginViewModel : ViewModelBase
                 Password = credentials.Value.password;
                 RememberMe = true;
                 AutoLogin = _authService.IsAutoLoginEnabled;
-
-                // Set logged in state if we have saved credentials
-                IsLoggedIn = true;
-                LoggedInUsername = credentials.Value.username;
             }
         }
+
+        if (AutoLogin && !string.IsNullOrWhiteSpace(Username) && !string.IsNullOrWhiteSpace(Password))
+            await LoginAsync();
     }
 
     [RelayCommand]

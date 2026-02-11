@@ -55,3 +55,7 @@ nunit-*.xml
 
 # Publish output
 [Pp]ublish/
+
+# JetBrains IDE (Rider/IntelliJ)
+.idea/
+*.iml

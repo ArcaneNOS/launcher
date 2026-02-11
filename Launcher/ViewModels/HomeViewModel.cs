@@ -252,8 +252,17 @@ public partial class HomeViewModel : ViewModelBase
         GameInfo.InstalledVersion = settings.CachedInstalledVersion;
         GameInfo.InstallPath = settings.InstallPath;
 
-        // 2. Load saved credentials and auto-login
-        if (_authService.HasSavedCredentials)
+        // 2. Reuse active session (from login window) or auto-login with saved credentials
+        if (!string.IsNullOrWhiteSpace(_authService.CurrentToken) &&
+            !_authService.IsTokenExpired())
+        {
+            IsLoggedIn = true;
+            LoggedInUsername = _authService.CurrentUsername ?? settings.LastUsername ?? string.Empty;
+
+            if (!string.IsNullOrEmpty(_authService.CurrentToken))
+                _heartbeatService.Start(_authService.CurrentToken);
+        }
+        else if (_authService.HasSavedCredentials && _authService.IsAutoLoginEnabled)
         {
             var credentials = _authService.LoadCredentials();
             if (credentials.HasValue)
@@ -262,7 +271,6 @@ public partial class HomeViewModel : ViewModelBase
                 Password = credentials.Value.password;
                 RememberMe = true;
 
-                // Always auto-login when credentials are saved
                 var result = await _authService.AuthenticateAsync(
                     credentials.Value.username,
                     credentials.Value.password);
