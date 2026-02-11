@@ -157,6 +157,107 @@
             <Setter Property="Cursor"
                     Value="Hand" />
         </Style>
+
+        <Style x:Key="LoginImageButtonStyle"
+               TargetType="{x:Type ui:Button}">
+            <Setter Property="Width"
+                    Value="235" />
+            <Setter Property="Height"
+                    Value="61" />
+            <Setter Property="Background"
+                    Value="Transparent" />
+            <Setter Property="BorderBrush"
+                    Value="Transparent" />
+            <Setter Property="BorderThickness"
+                    Value="0" />
+            <Setter Property="Padding"
+                    Value="0" />
+            <Setter Property="Cursor"
+                    Value="Hand" />
+            <Setter Property="FocusVisualStyle"
+                    Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type ui:Button}">
+                        <Grid RenderTransformOrigin="0.5,0.5">
+                            <Grid.RenderTransform>
+                                <ScaleTransform x:Name="ButtonScale"
+                                                ScaleX="1"
+                                                ScaleY="1" />
+                            </Grid.RenderTransform>
+
+                            <Image x:Name="NormalImage"
+                                   Source="/images/button_login.png"
+                                   Stretch="Fill"
+                                   Opacity="1" />
+
+                            <Image x:Name="HoverImage"
+                                   Source="/images/button_login_active.png"
+                                   Stretch="Fill"
+                                   Opacity="0" />
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver"
+                                     Value="True">
+                                <Trigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard FillBehavior="HoldEnd">
+                                            <DoubleAnimation Storyboard.TargetName="NormalImage"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0"
+                                                             Duration="0:0:0.14" />
+                                            <DoubleAnimation Storyboard.TargetName="HoverImage"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1"
+                                                             Duration="0:0:0.14" />
+                                            <DoubleAnimation Storyboard.TargetName="ButtonScale"
+                                                             Storyboard.TargetProperty="ScaleX"
+                                                             To="1.015"
+                                                             Duration="0:0:0.14" />
+                                            <DoubleAnimation Storyboard.TargetName="ButtonScale"
+                                                             Storyboard.TargetProperty="ScaleY"
+                                                             To="1.015"
+                                                             Duration="0:0:0.14" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.EnterActions>
+                                <Trigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard FillBehavior="HoldEnd">
+                                            <DoubleAnimation Storyboard.TargetName="NormalImage"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="1"
+                                                             Duration="0:0:0.14" />
+                                            <DoubleAnimation Storyboard.TargetName="HoverImage"
+                                                             Storyboard.TargetProperty="Opacity"
+                                                             To="0"
+                                                             Duration="0:0:0.14" />
+                                            <DoubleAnimation Storyboard.TargetName="ButtonScale"
+                                                             Storyboard.TargetProperty="ScaleX"
+                                                             To="1"
+                                                             Duration="0:0:0.14" />
+                                            <DoubleAnimation Storyboard.TargetName="ButtonScale"
+                                                             Storyboard.TargetProperty="ScaleY"
+                                                             To="1"
+                                                             Duration="0:0:0.14" />
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </Trigger.ExitActions>
+                            </Trigger>
+                            <Trigger Property="IsEnabled"
+                                     Value="False">
+                                <Setter TargetName="NormalImage"
+                                        Property="Opacity"
+                                        Value="0.45" />
+                                <Setter TargetName="HoverImage"
+                                        Property="Opacity"
+                                        Value="0" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Grid Background="Transparent"
@@ -194,7 +295,7 @@
                        Height="134"
                        HorizontalAlignment="Left"
                        VerticalAlignment="Bottom"
-                       Margin="3,0,0,10"
+                       Margin="7,0,0,8"
                        Panel.ZIndex="1" />
 
                 <Image Source="/images/bottom_right_element.png"
@@ -202,10 +303,10 @@
                        Height="81"
                        HorizontalAlignment="Right"
                        VerticalAlignment="Bottom"
-                       Margin="0,0,7,11"
+                       Margin="0,0,7,8"
                        Panel.ZIndex="1" />
 
-                <Grid Margin="58,171,58,205"
+                <Grid Margin="58,171,58,130"
                       Panel.ZIndex="2">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="38" />
@@ -358,10 +459,10 @@
                     </Grid>
 
                     <ui:Button Grid.Row="8"
-                               Height="42"
-                               Content="{Binding LoginButtonText}"
-                               Appearance="Primary"
-                               Cursor="Hand"
+                               Style="{StaticResource LoginImageButtonStyle}"
+                               HorizontalAlignment="Left"
+                               VerticalAlignment="Top"
+                               Margin="19,82,0,0"
                                IsEnabled="{Binding IsLoggingIn, Converter={StaticResource InverseBoolConverter}}"
                                Command="{Binding LoginCommand}" />
                 </Grid>
