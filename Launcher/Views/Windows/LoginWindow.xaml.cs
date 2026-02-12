@@ -10,8 +10,12 @@ namespace Launcher.Views.Windows;
 
 public partial class LoginWindow : Window
 {
-    private const double BasePanelWidth = 647d;
-    private const double BasePanelHeight = 660d;
+    private const double BasePanelWidth = 557d;
+    private const double BasePanelHeight = 620d;
+    private const double WindowWidthReductionPx = 20d;
+    private const double WindowHeightReductionPx = 120d;
+    private const double MinWindowWidthPx = 360d;
+    private const double MinWindowHeightPx = 320d;
 
     public LoginWindow()
     {
@@ -88,8 +92,8 @@ public partial class LoginWindow : Window
         // Keep the login panel near the original design size, with limited upscale on large/high-DPI monitors.
         var maxScale = Math.Min((widthDip * 0.45) / BasePanelWidth, (heightDip * 0.62) / BasePanelHeight);
         var scale = Math.Clamp(maxScale, 0.75, 1.12);
-        var targetWidth = BasePanelWidth * scale;
-        var targetHeight = BasePanelHeight * scale;
+        var targetWidth = Math.Max(MinWindowWidthPx, (BasePanelWidth * scale) - WindowWidthReductionPx);
+        var targetHeight = Math.Max(MinWindowHeightPx, (BasePanelHeight * scale) - WindowHeightReductionPx);
 
         Width = targetWidth;
         Height = targetHeight;

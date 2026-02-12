@@ -53,12 +53,15 @@ public partial class LoginViewModel : ViewModelBase
         }
 
         if (AutoLogin && !string.IsNullOrWhiteSpace(Username) && !string.IsNullOrWhiteSpace(Password))
-            await LoginAsync();
+            await LoginCommand.ExecuteAsync(null);
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task LoginAsync()
     {
+        if (IsLoggingIn)
+            return;
+
         if (string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(Password))
         {
             SetError(_localization["Login.InvalidCredentials"]);
@@ -68,6 +71,7 @@ public partial class LoginViewModel : ViewModelBase
         ClearError();
         IsLoggingIn = true;
         OnPropertyChanged(nameof(LoginButtonText));
+        await Task.Yield();
 
         try
         {
