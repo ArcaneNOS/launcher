@@ -630,13 +630,13 @@
                         <ui:Button Grid.Column="0"
                                    Style="{StaticResource LoginImageButtonStyle}"
                                    Content="LOGIN"
+                                   IsEnabled="{Binding IsLoggingIn, Converter={StaticResource InverseBoolConverter}}"
                                    Command="{Binding LoginCommand}" />
 
                         <ui:Button Grid.Column="2"
                                    Style="{StaticResource RegisterImageButtonStyle}"
                                    Margin="-10,0,0,0"
-                                   Content="REGISTRATION"
-                                   IsHitTestVisible="{Binding IsLoggingIn, Converter={StaticResource InverseBoolConverter}}" />
+                                   Content="REGISTRATION" />
                     </Grid>
                 </Grid>
             </Grid>

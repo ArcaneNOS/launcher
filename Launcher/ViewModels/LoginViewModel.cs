@@ -51,9 +51,6 @@ public partial class LoginViewModel : ViewModelBase
                 AutoLogin = _authService.IsAutoLoginEnabled;
             }
         }
-
-        if (AutoLogin && !string.IsNullOrWhiteSpace(Username) && !string.IsNullOrWhiteSpace(Password))
-            await LoginCommand.ExecuteAsync(null);
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
@@ -71,7 +68,6 @@ public partial class LoginViewModel : ViewModelBase
         ClearError();
         IsLoggingIn = true;
         OnPropertyChanged(nameof(LoginButtonText));
-        await Task.Yield();
 
         try
         {
