@@ -1,0 +1,59 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text.Json;
+using Launcher.Models;
+using Launcher.Services.Interfaces;
+
+namespace Launcher.Services;
+
+public class SocialLinksService : ISocialLinksService
+{
+    private const string ConfigFileName = "social_links.json";
+    private readonly SocialLinksSettings _links;
+
+    public SocialLinksService()
+    {
+        _links = LoadLinks();
+    }
+
+    public string FacebookUrl => _links.Facebook;
+    public string TwitchUrl => _links.Twitch;
+    public string DiscordUrl => _links.Discord;
+
+    private static SocialLinksSettings LoadLinks()
+    {
+        var defaults = new SocialLinksSettings();
+        var configPath = Path.Combine(AppContext.BaseDirectory, ConfigFileName);
+
+        try
+        {
+            if (!File.Exists(configPath))
+                return defaults;
+
+            var json = File.ReadAllText(configPath);
+            var parsed = JsonSerializer.Deserialize<SocialLinksSettings>(json);
+            if (parsed == null)
+                return defaults;
+
+            return new SocialLinksSettings
+            {
+                Facebook = Normalize(parsed.Facebook, defaults.Facebook),
+                Twitch = Normalize(parsed.Twitch, defaults.Twitch),
+                Discord = Normalize(parsed.Discord, defaults.Discord)
+            };
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"[SocialLinksService] Failed to load social links: {ex.Message}");
+            return defaults;
+        }
+    }
+
+    private static string Normalize(string? value, string fallback)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return fallback;
+
+        return value.Trim();
+    }
+}
