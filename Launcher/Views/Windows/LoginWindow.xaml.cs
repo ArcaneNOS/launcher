@@ -45,6 +45,9 @@ public partial class LoginWindow : Window
         Topmost = true;
         Topmost = false;
         Focus();
+
+        if (ViewModel.AutoLogin && !string.IsNullOrWhiteSpace(ViewModel.Username) && !string.IsNullOrWhiteSpace(ViewModel.Password))
+            await ViewModel.LoginCommand.ExecuteAsync(null);
     }
 
     private void OnClosed(object? sender, EventArgs e)
