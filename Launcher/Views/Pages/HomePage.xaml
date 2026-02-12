@@ -8,7 +8,8 @@
       xmlns:viewmodels="clr-namespace:Launcher.ViewModels"
       mc:Ignorable="d"
       d:DataContext="{d:DesignInstance viewmodels:HomeViewModel}"
-      Title="{loc:Loc Nav.Home}">
+      Title="{loc:Loc Nav.Home}"
+       Background="Transparent">
 
     <Grid>
         <Grid.RowDefinitions>
@@ -17,8 +18,12 @@
         </Grid.RowDefinitions>
 
         <Image Grid.RowSpan="2"
-               Source="/images/launcher/bg_launcher.png"
-               Stretch="Fill" />
+               Stretch="Fill">
+            <Image.Source>
+                <BitmapImage UriSource="/images/launcher/bg_launcher.png"
+                             CacheOption="OnLoad" />
+            </Image.Source>
+        </Image>
 
         <Border Grid.RowSpan="2"
                 HorizontalAlignment="Left"
@@ -26,7 +31,7 @@
                 Margin="57,56,0,0"
                 Padding="12,9"
                 CornerRadius="16"
-                Background="#2A101F3D"
+                Background="Transparent"
                 Panel.ZIndex="4">
             <StackPanel Orientation="Horizontal">
                 <Button Width="14"
