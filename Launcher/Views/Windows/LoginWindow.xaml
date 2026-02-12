@@ -414,6 +414,54 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <Style x:Key="SocialIconButtonStyle"
+               TargetType="Button">
+            <Setter Property="Background"
+                    Value="Transparent" />
+            <Setter Property="BorderBrush"
+                    Value="Transparent" />
+            <Setter Property="BorderThickness"
+                    Value="0" />
+            <Setter Property="Padding"
+                    Value="0" />
+            <Setter Property="Cursor"
+                    Value="Hand" />
+            <Setter Property="FocusVisualStyle"
+                    Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}">
+                            <ContentPresenter x:Name="ContentHost"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              Opacity="0.9" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver"
+                                     Value="True">
+                                <Setter TargetName="ContentHost"
+                                        Property="Opacity"
+                                        Value="1" />
+                            </Trigger>
+                            <Trigger Property="IsPressed"
+                                     Value="True">
+                                <Setter TargetName="ContentHost"
+                                        Property="Opacity"
+                                        Value="0.75" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled"
+                                     Value="False">
+                                <Setter TargetName="ContentHost"
+                                        Property="Opacity"
+                                        Value="0.45" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
     <Grid Background="Transparent"
@@ -648,6 +696,39 @@
                        Margin="45,516,0,0"
                        Panel.ZIndex="4"
                        IsHitTestVisible="False" />
+
+                <StackPanel Orientation="Horizontal"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Top"
+                            Margin="22,542,0,0"
+                            Panel.ZIndex="4">
+                    <Button Style="{StaticResource SocialIconButtonStyle}"
+                            Width="9"
+                            Height="15"
+                            Click="FacebookButton_Click">
+                        <Image Source="/images/facebook.png"
+                               Width="9"
+                               Height="15" />
+                    </Button>
+                    <Button Style="{StaticResource SocialIconButtonStyle}"
+                            Width="14"
+                            Height="15"
+                            Margin="12,0,0,0"
+                            Click="TwitchButton_Click">
+                        <Image Source="/images/twitch.png"
+                               Width="14"
+                               Height="15" />
+                    </Button>
+                    <Button Style="{StaticResource SocialIconButtonStyle}"
+                            Width="15"
+                            Height="15"
+                            Margin="12,0,0,0"
+                            Click="DiscordButton_Click">
+                        <Image Source="/images/discord.png"
+                               Width="15"
+                               Height="15" />
+                    </Button>
+                </StackPanel>
             </Grid>
         </Viewbox>
     </Grid>

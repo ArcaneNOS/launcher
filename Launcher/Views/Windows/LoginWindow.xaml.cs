@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -82,6 +83,21 @@ public partial class LoginWindow : Window
         Close();
     }
 
+    private void FacebookButton_Click(object sender, RoutedEventArgs e)
+    {
+        OpenExternalUrl("https://www.facebook.com/");
+    }
+
+    private void TwitchButton_Click(object sender, RoutedEventArgs e)
+    {
+        OpenExternalUrl("https://www.twitch.tv/");
+    }
+
+    private void DiscordButton_Click(object sender, RoutedEventArgs e)
+    {
+        OpenExternalUrl("https://discord.com/");
+    }
+
     private void FitToCursorMonitor()
     {
         var screen = Forms.Screen.FromPoint(Forms.Cursor.Position);
@@ -108,6 +124,22 @@ public partial class LoginWindow : Window
     {
         if (e.ButtonState == System.Windows.Input.MouseButtonState.Pressed)
             DragMove();
+    }
+
+    private static void OpenExternalUrl(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = url,
+                UseShellExecute = true
+            });
+        }
+        catch
+        {
+            // Ignore failures (no default browser, policy restrictions, etc.).
+        }
     }
 
     private void UpdatePasswordPlaceholderVisibility()
