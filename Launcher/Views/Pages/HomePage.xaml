@@ -16,20 +16,12 @@
             <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
+        <Image Grid.RowSpan="2"
+               Source="/images/launcher/bg_launcher.png"
+               Stretch="Fill" />
+
         <!-- Main area -->
         <Grid Grid.Row="0">
-            <Grid.Background>
-                <LinearGradientBrush StartPoint="0,0"
-                                     EndPoint="1,1">
-                    <GradientStop Color="#0B1424"
-                                  Offset="0" />
-                    <GradientStop Color="#111F35"
-                                  Offset="1" />
-                </LinearGradientBrush>
-            </Grid.Background>
-
-            <Border Background="#4D05090F" />
-
             <Grid VerticalAlignment="Center"
                   HorizontalAlignment="Center"
                   Margin="40">
@@ -106,7 +98,7 @@
 
         <!-- Bottom bar -->
         <Grid Grid.Row="1"
-              Background="{DynamicResource ControlFillColorDefaultBrush}"
+              Background="Transparent"
               Margin="0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />

@@ -28,6 +28,9 @@
         <Resource Include="..\images\login\*.png">
             <Link>images\login\%(Filename)%(Extension)</Link>
         </Resource>
+        <Resource Include="..\images\launcher\*.png">
+            <Link>images\launcher\%(Filename)%(Extension)</Link>
+        </Resource>
     </ItemGroup>
 
     <ItemGroup>
