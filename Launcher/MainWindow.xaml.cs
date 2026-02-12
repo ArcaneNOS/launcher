@@ -3,6 +3,7 @@ using Launcher.Models;
 using Launcher.Services.Interfaces;
 using Launcher.ViewModels;
 using Launcher.Views.Pages;
+using Microsoft.Extensions.DependencyInjection;
 using Wpf.Ui;
 using Wpf.Ui.Controls;
 using Forms = System.Windows.Forms;
@@ -18,14 +19,12 @@ public partial class MainWindow : FluentWindow
     private readonly Forms.NotifyIcon _trayIcon;
     private bool _isShuttingDown;
 
-    private readonly INavigationService _navigationService;
     private readonly ISnackbarService _snackbarService;
 
     public MainWindow(
         MainViewModel viewModel,
         IGameService gameService,
         ISettingsService settingsService,
-        INavigationService navigationService,
         ISnackbarService snackbarService,
         IContentDialogService contentDialogService)
     {
@@ -34,14 +33,11 @@ public partial class MainWindow : FluentWindow
 
         _gameService = gameService;
         _settingsService = settingsService;
-        _navigationService = navigationService;
         _snackbarService = snackbarService;
         _contentDialogService = contentDialogService;
 
         InitializeComponent();
 
-        // Configure WPF-UI services
-        _navigationService.SetNavigationControl(NavigationView);
         _snackbarService.SetSnackbarPresenter(SnackbarPresenter);
         _contentDialogService.SetDialogHost(RootContentDialog);
 
@@ -68,8 +64,7 @@ public partial class MainWindow : FluentWindow
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
-        // Navigate to home page
-        _navigationService.Navigate(typeof(HomePage));
+        RootFrame.Content = App.Services.GetRequiredService<HomePage>();
 
         // Initialize main ViewModel
         await ViewModel.InitializeCommand.ExecuteAsync(null);
@@ -104,6 +99,11 @@ public partial class MainWindow : FluentWindow
 
         _trayIcon.Visible = false;
         _trayIcon.Dispose();
+    }
+
+    private void CloseButton_Click(object sender, RoutedEventArgs e)
+    {
+        Close();
     }
 
     private bool IsGameRunning() => _gameService.GameInfo.State == GameState.Running;
