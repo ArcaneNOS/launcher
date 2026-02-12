@@ -25,6 +25,12 @@
     </ItemGroup>
 
     <ItemGroup>
+        <Content Include="social_links.json">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </Content>
+    </ItemGroup>
+
+    <ItemGroup>
         <Resource Include="..\images\*.png">
             <Link>images\%(Filename)%(Extension)</Link>
         </Resource>

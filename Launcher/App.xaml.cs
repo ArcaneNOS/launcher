@@ -78,6 +78,7 @@ public partial class App : System.Windows.Application
         services.AddSingleton<IHeartbeatService, HeartbeatService>();
         services.AddSingleton<ILocalizationService, LocalizationService>();
         services.AddSingleton<ISettingsService, SettingsService>();
+        services.AddSingleton<ISocialLinksService, SocialLinksService>();
         services.AddSingleton<ICloudStorageService, BackblazeService>();
         services.AddSingleton<IDownloadService, DownloadService>();
         services.AddSingleton<IGameforgeLauncherEmulatorFactory, GameforgeLauncherEmulatorFactory>();

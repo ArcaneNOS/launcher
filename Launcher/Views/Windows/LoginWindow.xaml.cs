@@ -1,10 +1,10 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Launcher.Core;
+using Launcher.Services.Interfaces;
 using Launcher.ViewModels;
-using Microsoft.Extensions.DependencyInjection;
 using Forms = System.Windows.Forms;
 
 namespace Launcher.Views.Windows;
@@ -17,10 +17,12 @@ public partial class LoginWindow : Window
     private const double WindowHeightReductionPx = 120d;
     private const double MinWindowWidthPx = 360d;
     private const double MinWindowHeightPx = 320d;
+    private readonly ISocialLinksService _socialLinksService;
 
-    public LoginWindow()
+    public LoginWindow(LoginViewModel viewModel, ISocialLinksService socialLinksService)
     {
-        ViewModel = App.Services.GetRequiredService<LoginViewModel>();
+        ViewModel = viewModel;
+        _socialLinksService = socialLinksService;
         DataContext = ViewModel;
 
         InitializeComponent();
@@ -85,17 +87,17 @@ public partial class LoginWindow : Window
 
     private void FacebookButton_Click(object sender, RoutedEventArgs e)
     {
-        OpenExternalUrl("https://www.facebook.com/");
+        ExternalLinkHelper.Open(_socialLinksService.FacebookUrl);
     }
 
     private void TwitchButton_Click(object sender, RoutedEventArgs e)
     {
-        OpenExternalUrl("https://www.twitch.tv/");
+        ExternalLinkHelper.Open(_socialLinksService.TwitchUrl);
     }
 
     private void DiscordButton_Click(object sender, RoutedEventArgs e)
     {
-        OpenExternalUrl("https://discord.com/");
+        ExternalLinkHelper.Open(_socialLinksService.DiscordUrl);
     }
 
     private void FitToCursorMonitor()
@@ -124,22 +126,6 @@ public partial class LoginWindow : Window
     {
         if (e.ButtonState == System.Windows.Input.MouseButtonState.Pressed)
             DragMove();
-    }
-
-    private static void OpenExternalUrl(string url)
-    {
-        try
-        {
-            Process.Start(new ProcessStartInfo
-            {
-                FileName = url,
-                UseShellExecute = true
-            });
-        }
-        catch
-        {
-            // Ignore failures (no default browser, policy restrictions, etc.).
-        }
     }
 
     private void UpdatePasswordPlaceholderVisibility()
