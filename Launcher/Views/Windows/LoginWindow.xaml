@@ -108,7 +108,7 @@
 
                             <Image x:Name="CheckMarkImage"
                                    Grid.Column="0"
-                                   Source="/images/checkmark.png"
+                                   Source="/images/login/checkmark.png"
                                    Width="11"
                                    Height="11"
                                    Visibility="Collapsed"
@@ -188,12 +188,12 @@
                                 </Grid.RenderTransform>
 
                                 <Image x:Name="NormalImage"
-                                       Source="/images/button_login.png"
+                                       Source="/images/login/button_login.png"
                                        Stretch="Fill"
                                        Opacity="1" />
 
                                 <Image x:Name="HoverImage"
-                                       Source="/images/button_login_active.png"
+                                       Source="/images/login/button_login_active.png"
                                        Stretch="Fill"
                                        Opacity="0" />
                             </Grid>
@@ -329,12 +329,12 @@
                                 </Grid.RenderTransform>
 
                                 <Image x:Name="NormalImage"
-                                       Source="/images/button_register.png"
+                                       Source="/images/login/button_register.png"
                                        Stretch="Fill"
                                        Opacity="1" />
 
                                 <Image x:Name="HoverImage"
-                                       Source="/images/button_register_active.png"
+                                       Source="/images/login/button_register_active.png"
                                        Stretch="Fill"
                                        Opacity="0" />
                             </Grid>
@@ -469,7 +469,7 @@
         <Viewbox Stretch="Fill">
             <Grid Width="557"
                   Height="620">
-                <Image Source="/images/bg_login.png"
+                <Image Source="/images/login/bg_login.png"
                        Stretch="Fill" />
 
                 <Button HorizontalAlignment="Right"
@@ -482,19 +482,19 @@
                         Padding="0"
                         Cursor="Hand"
                         Click="CloseButton_Click">
-                    <Image Source="/images/x.png"
+                    <Image Source="/images/login/x.png"
                            Width="11"
                            Height="11" />
                 </Button>
 
-                <Image Source="/images/logo.png"
+                <Image Source="/images/login/logo.png"
                        Width="242"
                        Height="106"
                        HorizontalAlignment="Center"
                        VerticalAlignment="Top"
                        Margin="0,38,0,0" />
 
-                <Image Source="/images/bottom_left_element.png"
+                <Image Source="/images/login/bottom_left_element.png"
                        Width="131"
                        Height="134"
                        HorizontalAlignment="Left"
@@ -502,7 +502,7 @@
                        Margin="6,0,0,7"
                        Panel.ZIndex="1" />
 
-                <Image Source="/images/bottom_right_element.png"
+                <Image Source="/images/login/bottom_right_element.png"
                        Width="133"
                        Height="81"
                        HorizontalAlignment="Right"
@@ -687,7 +687,7 @@
                     </Grid>
                 </Grid>
 
-                <Image Source="/images/separate.png"
+                <Image Source="/images/login/separate.png"
                        Width="399"
                        Height="2"
                        Stretch="Fill"
@@ -706,7 +706,7 @@
                             Width="9"
                             Height="15"
                             Click="FacebookButton_Click">
-                        <Image Source="/images/facebook.png"
+                        <Image Source="/images/login/facebook.png"
                                Width="9"
                                Height="15" />
                     </Button>
@@ -715,7 +715,7 @@
                             Height="15"
                             Margin="12,0,0,0"
                             Click="TwitchButton_Click">
-                        <Image Source="/images/twitch.png"
+                        <Image Source="/images/login/twitch.png"
                                Width="14"
                                Height="15" />
                     </Button>
@@ -724,7 +724,7 @@
                             Height="15"
                             Margin="12,0,0,0"
                             Click="DiscordButton_Click">
-                        <Image Source="/images/discord.png"
+                        <Image Source="/images/login/discord.png"
                                Width="15"
                                Height="15" />
                     </Button>
