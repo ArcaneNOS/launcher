@@ -29,14 +29,14 @@ public partial class LoginViewModel : ViewModelBase
         ? _localization["Login.LoggingIn"]
         : _localization["Login.Login"];
 
-    public async Task InitializeAsync()
+    public Task InitializeAsync()
     {
         if (!string.IsNullOrWhiteSpace(_authService.CurrentToken) &&
             !_authService.IsTokenExpired())
         {
             IsLoggedIn = true;
             LoggedInUsername = _authService.CurrentUsername ?? Username;
-            return;
+            return Task.CompletedTask;
         }
 
         // Load saved credentials if available
@@ -52,8 +52,7 @@ public partial class LoginViewModel : ViewModelBase
             }
         }
 
-        if (AutoLogin && !string.IsNullOrWhiteSpace(Username) && !string.IsNullOrWhiteSpace(Password))
-            await LoginAsync();
+        return Task.CompletedTask;
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
