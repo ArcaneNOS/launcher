@@ -25,6 +25,9 @@
     </ItemGroup>
 
     <ItemGroup>
+        <Resource Include="..\images\*.png">
+            <Link>images\%(Filename)%(Extension)</Link>
+        </Resource>
         <Resource Include="..\images\login\*.png">
             <Link>images\login\%(Filename)%(Extension)</Link>
         </Resource>

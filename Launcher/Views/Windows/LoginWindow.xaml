@@ -487,7 +487,7 @@
                            Height="11" />
                 </Button>
 
-                <Image Source="/images/login/logo.png"
+                <Image Source="/images/logo.png"
                        Width="242"
                        Height="106"
                        HorizontalAlignment="Center"

@@ -20,6 +20,15 @@
                Source="/images/launcher/bg_launcher.png"
                Stretch="Fill" />
 
+        <Image Grid.RowSpan="2"
+               Source="/images/logo.png"
+               Width="220"
+               Height="96"
+               HorizontalAlignment="Center"
+               VerticalAlignment="Top"
+               Margin="0,28,0,0"
+               Panel.ZIndex="3" />
+
         <!-- Main area -->
         <Grid Grid.Row="0">
             <Grid VerticalAlignment="Center"
