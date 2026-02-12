@@ -171,9 +171,12 @@ public partial class HomeViewModel : ViewModelBase
         if (_downloadService.IsDownloading) await _downloadService.CancelDownloadAsync();
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task LoginAsync()
     {
+        if (IsLoggingIn)
+            return;
+
         if (string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(Password))
         {
             SetError(_localization["Login.InvalidCredentials"]);
@@ -183,6 +186,7 @@ public partial class HomeViewModel : ViewModelBase
         ClearError();
         IsLoggingIn = true;
         OnPropertyChanged(nameof(LoginButtonText));
+        await Task.Yield();
 
         try
         {
