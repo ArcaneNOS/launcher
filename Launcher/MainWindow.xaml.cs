@@ -12,9 +12,10 @@ using Drawing = System.Drawing;
 
 namespace Launcher;
 
-public partial class MainWindow : FluentWindow
+public partial class MainWindow : Window
 {
     private readonly IContentDialogService _contentDialogService;
+    private readonly IAuthService _authService;
     private readonly IGameService _gameService;
     private readonly ISettingsService _settingsService;
     private readonly Forms.NotifyIcon _trayIcon;
@@ -24,6 +25,7 @@ public partial class MainWindow : FluentWindow
 
     public MainWindow(
         MainViewModel viewModel,
+        IAuthService authService,
         IGameService gameService,
         ISettingsService settingsService,
         ISnackbarService snackbarService,
@@ -32,6 +34,7 @@ public partial class MainWindow : FluentWindow
         ViewModel = viewModel;
         DataContext = ViewModel;
 
+        _authService = authService;
         _gameService = gameService;
         _settingsService = settingsService;
         _snackbarService = snackbarService;
@@ -44,6 +47,7 @@ public partial class MainWindow : FluentWindow
 
         // Navigate to home page on startup
         Loaded += OnLoaded;
+        ContentRendered += OnContentRendered;
         Closing += OnClosing;
         StateChanged += OnStateChanged;
 
@@ -65,10 +69,17 @@ public partial class MainWindow : FluentWindow
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
+        AccountUsernameText.Text = ResolveAccountDisplayName();
+
         RootFrame.Content = App.Services.GetRequiredService<HomePage>();
 
         // Initialize main ViewModel
         await ViewModel.InitializeCommand.ExecuteAsync(null);
+    }
+
+    private void OnContentRendered(object? sender, EventArgs e)
+    {
+        Opacity = 1;
     }
 
     private void OnStateChanged(object? sender, EventArgs e)
@@ -111,6 +122,22 @@ public partial class MainWindow : FluentWindow
     {
         if (e.ButtonState == MouseButtonState.Pressed)
             DragMove();
+    }
+
+    private void AccountButton_Click(object sender, RoutedEventArgs e)
+    {
+        AccountArrowRotate.Angle = AccountButton.IsChecked == true ? 180 : 0;
+    }
+
+    private string ResolveAccountDisplayName()
+    {
+        if (!string.IsNullOrWhiteSpace(_authService.CurrentUsername))
+            return _authService.CurrentUsername.Trim();
+
+        if (!string.IsNullOrWhiteSpace(_settingsService.Settings.LastUsername))
+            return _settingsService.Settings.LastUsername.Trim();
+
+        return "Account";
     }
 
     private bool IsGameRunning() => _gameService.GameInfo.State == GameState.Running;
