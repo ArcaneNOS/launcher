@@ -51,6 +51,9 @@ public partial class LoginViewModel : ViewModelBase
                 AutoLogin = _authService.IsAutoLoginEnabled;
             }
         }
+
+        if (AutoLogin && !string.IsNullOrWhiteSpace(Username) && !string.IsNullOrWhiteSpace(Password))
+            await LoginAsync();
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]

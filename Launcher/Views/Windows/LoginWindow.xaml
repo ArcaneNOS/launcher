@@ -474,7 +474,6 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="18" />
                         <RowDefinition Height="Auto" />
-                        <RowDefinition Height="8" />
                     </Grid.RowDefinitions>
 
                     <Border Grid.Row="0"
@@ -639,6 +638,16 @@
                                    Content="REGISTRATION" />
                     </Grid>
                 </Grid>
+
+                <Image Source="/images/separate.png"
+                       Width="399"
+                       Height="2"
+                       Stretch="Fill"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Top"
+                       Margin="45,516,0,0"
+                       Panel.ZIndex="4"
+                       IsHitTestVisible="False" />
             </Grid>
         </Viewbox>
     </Grid>
