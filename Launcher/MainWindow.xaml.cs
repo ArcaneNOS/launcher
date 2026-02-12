@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Input;
 using Launcher.Models;
 using Launcher.Services.Interfaces;
 using Launcher.ViewModels;
@@ -104,6 +105,12 @@ public partial class MainWindow : FluentWindow
     private void CloseButton_Click(object sender, RoutedEventArgs e)
     {
         Close();
+    }
+
+    private void RootFrame_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ButtonState == MouseButtonState.Pressed)
+            DragMove();
     }
 
     private bool IsGameRunning() => _gameService.GameInfo.State == GameState.Running;

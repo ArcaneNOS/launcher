@@ -23,7 +23,7 @@
         <Border Grid.RowSpan="2"
                 HorizontalAlignment="Left"
                 VerticalAlignment="Top"
-                Margin="57,61,0,0"
+                Margin="57,56,0,0"
                 Padding="12,9"
                 CornerRadius="16"
                 Background="#2A101F3D"
