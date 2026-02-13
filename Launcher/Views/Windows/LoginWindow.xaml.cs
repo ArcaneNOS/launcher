@@ -18,6 +18,7 @@ public partial class LoginWindow : Window
     private const double MinWindowWidthPx = 360d;
     private const double MinWindowHeightPx = 320d;
     private readonly ISocialLinksService _socialLinksService;
+    public bool SuppressAutoLogin { get; set; }
 
     public LoginWindow(LoginViewModel viewModel, ISocialLinksService socialLinksService)
     {
@@ -49,7 +50,10 @@ public partial class LoginWindow : Window
         Topmost = false;
         Focus();
 
-        if (ViewModel.AutoLogin && !string.IsNullOrWhiteSpace(ViewModel.Username) && !string.IsNullOrWhiteSpace(ViewModel.Password))
+        if (!SuppressAutoLogin &&
+            ViewModel.AutoLogin &&
+            !string.IsNullOrWhiteSpace(ViewModel.Username) &&
+            !string.IsNullOrWhiteSpace(ViewModel.Password))
             await ViewModel.LoginCommand.ExecuteAsync(null);
     }
 

@@ -184,6 +184,52 @@
             </Image.Style>
         </Image>
 
+        <Button x:Name="LogoutDropdownButton"
+                Width="126"
+                Height="26"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Margin="0,117,147,0"
+                Background="Transparent"
+                BorderBrush="Transparent"
+                BorderThickness="0"
+                Padding="0"
+                Cursor="Hand"
+                FocusVisualStyle="{x:Null}"
+                Panel.ZIndex="9"
+                Click="LogoutButton_Click">
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter />
+                </ControlTemplate>
+            </Button.Template>
+            <Button.Style>
+                <Style TargetType="Button">
+                    <Setter Property="Visibility"
+                            Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsChecked, ElementName=AccountButton}"
+                                     Value="True">
+                            <Setter Property="Visibility"
+                                    Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Button.Style>
+            <Grid>
+                <Image Source="/images/launcher/login_button_background.png"
+                       Stretch="Fill" />
+                <TextBlock Text="Logout"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Center"
+                           Margin="0,0,0,0"
+                           Foreground="#1E3B64"
+                           FontFamily="Open Sans"
+                           FontSize="15"
+                           FontWeight="SemiBold" />
+            </Grid>
+        </Button>
+
         <Button HorizontalAlignment="Right"
                 VerticalAlignment="Top"
                 Margin="0,61,48,0"

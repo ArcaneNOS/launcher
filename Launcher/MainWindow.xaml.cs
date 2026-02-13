@@ -4,6 +4,7 @@ using Launcher.Models;
 using Launcher.Services.Interfaces;
 using Launcher.ViewModels;
 using Launcher.Views.Pages;
+using Launcher.Views.Windows;
 using Microsoft.Extensions.DependencyInjection;
 using Wpf.Ui;
 using Wpf.Ui.Controls;
@@ -17,6 +18,7 @@ public partial class MainWindow : Window
     private readonly IContentDialogService _contentDialogService;
     private readonly IAuthService _authService;
     private readonly IGameService _gameService;
+    private readonly IHeartbeatService _heartbeatService;
     private readonly ISettingsService _settingsService;
     private readonly Forms.NotifyIcon _trayIcon;
     private bool _isShuttingDown;
@@ -27,6 +29,7 @@ public partial class MainWindow : Window
         MainViewModel viewModel,
         IAuthService authService,
         IGameService gameService,
+        IHeartbeatService heartbeatService,
         ISettingsService settingsService,
         ISnackbarService snackbarService,
         IContentDialogService contentDialogService)
@@ -36,6 +39,7 @@ public partial class MainWindow : Window
 
         _authService = authService;
         _gameService = gameService;
+        _heartbeatService = heartbeatService;
         _settingsService = settingsService;
         _snackbarService = snackbarService;
         _contentDialogService = contentDialogService;
@@ -127,6 +131,65 @@ public partial class MainWindow : Window
     private void AccountButton_Click(object sender, RoutedEventArgs e)
     {
         AccountArrowRotate.Angle = AccountButton.IsChecked == true ? 180 : 0;
+    }
+
+    private void LogoutButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (IsGameRunning())
+        {
+            System.Windows.MessageBox.Show(
+                "Close the game before logging out.",
+                "Launcher",
+                System.Windows.MessageBoxButton.OK,
+                System.Windows.MessageBoxImage.Information);
+            return;
+        }
+
+        _heartbeatService.Stop();
+        _authService.Logout();
+
+        if (RootFrame.Content is HomePage homePage)
+        {
+            homePage.ViewModel.IsLoggedIn = false;
+            homePage.ViewModel.LoggedInUsername = string.Empty;
+        }
+
+        AccountUsernameText.Text = ResolveAccountDisplayName();
+        AccountButton.IsChecked = false;
+        AccountArrowRotate.Angle = 0;
+
+        // During logout we hide the main window so login is the only visible window.
+        Hide();
+        ShowInTaskbar = false;
+
+        var loginWindow = App.Services.GetRequiredService<LoginWindow>();
+        loginWindow.SuppressAutoLogin = true;
+        var isAuthenticated = loginWindow.ShowDialog() == true;
+
+        if (!isAuthenticated)
+        {
+            _trayIcon.Visible = false;
+            _trayIcon.Dispose();
+            _isShuttingDown = true;
+            Close();
+            return;
+        }
+
+        AccountUsernameText.Text = ResolveAccountDisplayName();
+        Show();
+        Activate();
+        ShowInTaskbar = true;
+
+        if (!string.IsNullOrWhiteSpace(_authService.CurrentToken))
+        {
+            _heartbeatService.Start(_authService.CurrentToken);
+        }
+
+        if (RootFrame.Content is HomePage reloggedHomePage)
+        {
+            reloggedHomePage.ViewModel.IsLoggedIn = true;
+            reloggedHomePage.ViewModel.LoggedInUsername = _authService.CurrentUsername ?? string.Empty;
+        }
     }
 
     private string ResolveAccountDisplayName()
