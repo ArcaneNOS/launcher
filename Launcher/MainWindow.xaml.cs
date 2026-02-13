@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
+using Launcher.Core;
 using Launcher.Models;
 using Launcher.Services.Interfaces;
 using Launcher.ViewModels;
@@ -19,6 +20,7 @@ public partial class MainWindow : Window
     private readonly IAuthService _authService;
     private readonly IGameService _gameService;
     private readonly IHeartbeatService _heartbeatService;
+    private readonly ISocialLinksService _socialLinksService;
     private readonly ISettingsService _settingsService;
     private readonly Forms.NotifyIcon _trayIcon;
     private bool _isShuttingDown;
@@ -30,6 +32,7 @@ public partial class MainWindow : Window
         IAuthService authService,
         IGameService gameService,
         IHeartbeatService heartbeatService,
+        ISocialLinksService socialLinksService,
         ISettingsService settingsService,
         ISnackbarService snackbarService,
         IContentDialogService contentDialogService)
@@ -40,6 +43,7 @@ public partial class MainWindow : Window
         _authService = authService;
         _gameService = gameService;
         _heartbeatService = heartbeatService;
+        _socialLinksService = socialLinksService;
         _settingsService = settingsService;
         _snackbarService = snackbarService;
         _contentDialogService = contentDialogService;
@@ -190,6 +194,11 @@ public partial class MainWindow : Window
             reloggedHomePage.ViewModel.IsLoggedIn = true;
             reloggedHomePage.ViewModel.LoggedInUsername = _authService.CurrentUsername ?? string.Empty;
         }
+    }
+
+    private void WebsiteButton_Click(object sender, RoutedEventArgs e)
+    {
+        ExternalLinkHelper.Open(_socialLinksService.WebsiteUrl);
     }
 
     private string ResolveAccountDisplayName()
