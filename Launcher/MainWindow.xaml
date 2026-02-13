@@ -136,6 +136,54 @@
             </Grid>
         </ToggleButton>
 
+        <Image Source="/images/launcher/account_dropdown.png"
+               Width="220"
+               Height="224"
+               HorizontalAlignment="Right"
+               VerticalAlignment="Top"
+               Margin="0,104,100,0"
+               Stretch="Fill"
+               Panel.ZIndex="8"
+               IsHitTestVisible="False">
+            <Image.Style>
+                <Style TargetType="Image">
+                    <Setter Property="Visibility"
+                            Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsChecked, ElementName=AccountButton}"
+                                     Value="True">
+                            <Setter Property="Visibility"
+                                    Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Image.Style>
+        </Image>
+
+        <Image Source="/images/launcher/triangle.png"
+              Width="16"
+              Height="8"
+              HorizontalAlignment="Right"
+              VerticalAlignment="Top"
+              Margin="0,96,114,0"
+              Stretch="Fill"
+              Panel.ZIndex="8"
+              IsHitTestVisible="False">
+            <Image.Style>
+                <Style TargetType="Image">
+                    <Setter Property="Visibility"
+                            Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsChecked, ElementName=AccountButton}"
+                                     Value="True">
+                            <Setter Property="Visibility"
+                                    Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Image.Style>
+        </Image>
+
         <Button HorizontalAlignment="Right"
                 VerticalAlignment="Top"
                 Margin="0,61,48,0"
