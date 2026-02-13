@@ -77,6 +77,7 @@ public partial class App : System.Windows.Application
         services.AddSingleton<IHwidService, HwidService>();
         services.AddSingleton<IHeartbeatService, HeartbeatService>();
         services.AddSingleton<ILocalizationService, LocalizationService>();
+        services.AddSingleton<INewsService, NewsService>();
         services.AddSingleton<ISettingsService, SettingsService>();
         services.AddSingleton<ISocialLinksService, SocialLinksService>();
         services.AddSingleton<ICloudStorageService, BackblazeService>();

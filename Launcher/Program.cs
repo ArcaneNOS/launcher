@@ -14,13 +14,13 @@ public static class Program
         System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2);
 
         // Single instance check - prevent multiple launchers
-        _singleInstanceMutex = new Mutex(true, "Global\\MythicTaleLauncher", out var isNewInstance);
+        _singleInstanceMutex = new Mutex(true, "Global\\ArcaneLauncher", out var isNewInstance);
 
         if (!isNewInstance)
         {
             System.Windows.MessageBox.Show(
-                "MythicTale Launcher is already running.",
-                "MythicTale",
+                "Arcane launcher is already running.",
+                "Arcane launcher",
                 System.Windows.MessageBoxButton.OK,
                 System.Windows.MessageBoxImage.Information);
             return;

@@ -32,6 +32,7 @@ public class LauncherSettings
     [JsonPropertyName("lastUsername")] public string? LastUsername { get; set; }
 
     [JsonPropertyName("authServerUrl")] public string AuthServerUrl { get; set; } = "http://localhost:6000";
+    [JsonPropertyName("newsApiUrl")] public string NewsApiUrl { get; set; } = "http://localhost:5000";
 
     // Game language (0=EN, 1=DE, 2=FR, 3=PL, 4=ES, 5=CZ, 6=IT, 7=TR)
     [JsonPropertyName("gameLanguage")] public int GameLanguage { get; set; } = 0;

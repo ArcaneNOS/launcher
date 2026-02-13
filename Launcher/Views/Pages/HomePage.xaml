@@ -33,41 +33,86 @@
                 CornerRadius="16"
                 Background="Transparent"
                 Panel.ZIndex="4">
-            <StackPanel Orientation="Horizontal">
-                <Button Width="14"
-                        Height="14"
-                        Margin="0,0,10,0"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Padding="0"
-                        Cursor="Hand"
-                        Click="FacebookButton_Click">
-                    <Image Source="/images/launcher/facebook.png"
-                           Stretch="Uniform" />
-                </Button>
+            <StackPanel Orientation="Vertical"
+                        HorizontalAlignment="Left">
+                <StackPanel Orientation="Horizontal">
+                    <Button Width="14"
+                            Height="14"
+                            Margin="0,0,10,0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="0"
+                            Cursor="Hand"
+                            Click="FacebookButton_Click">
+                        <Image Source="/images/launcher/facebook.png"
+                               Stretch="Uniform" />
+                    </Button>
 
-                <Button Width="14"
-                        Height="14"
-                        Margin="0,0,10,0"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Padding="0"
-                        Cursor="Hand"
-                        Click="TwitchButton_Click">
-                    <Image Source="/images/launcher/twitch.png"
-                           Stretch="Uniform" />
-                </Button>
+                    <Button Width="14"
+                            Height="14"
+                            Margin="0,0,10,0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="0"
+                            Cursor="Hand"
+                            Click="TwitchButton_Click">
+                        <Image Source="/images/launcher/twitch.png"
+                               Stretch="Uniform" />
+                    </Button>
 
-                <Button Width="15"
-                        Height="15"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        Padding="0"
-                        Cursor="Hand"
-                        Click="DiscordButton_Click">
-                    <Image Source="/images/launcher/discord_.png"
-                           Stretch="Uniform" />
-                </Button>
+                    <Button Width="15"
+                            Height="15"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="0"
+                            Cursor="Hand"
+                            Click="DiscordButton_Click">
+                        <Image Source="/images/launcher/discord_.png"
+                               Stretch="Uniform" />
+                    </Button>
+                </StackPanel>
+
+                <TextBlock Text="{Binding LatestNewsTitle}"
+                           Margin="-10,74,0,0"
+                           Width="420"
+                           HorizontalAlignment="Left"
+                           TextAlignment="Left"
+                           TextWrapping="Wrap"
+                           Foreground="#FFFFFFFF"
+                           FontFamily="Open Sans"
+                           FontSize="30"
+                           FontWeight="SemiBold" />
+
+                <TextBlock Text="{Binding LatestNewsSummary}"
+                           Margin="-10,8,0,0"
+                           Width="420"
+                           HorizontalAlignment="Left"
+                           TextAlignment="Left"
+                           TextWrapping="Wrap"
+                           Foreground="#A7B1C1"
+                           FontFamily="Open Sans"
+                           FontSize="15"
+                           FontWeight="Normal" />
+
+                <Image Source="/images/launcher/separate.png"
+                       Margin="-10,10,0,0"
+                       Width="90"
+                       Height="11"
+                       HorizontalAlignment="Left"
+                       Stretch="Fill" />
+
+                <TextBlock Text="{Binding LatestNewsText}"
+                           Margin="-10,20,0,0"
+                           Width="620"
+                           HorizontalAlignment="Left"
+                           TextAlignment="Left"
+                           TextWrapping="Wrap"
+                           LineStackingStrategy="BlockLineHeight"
+                           LineHeight="22"
+                           Foreground="#F2F6FF"
+                           FontFamily="Open Sans"
+                           FontSize="14"
+                           FontWeight="Normal" />
             </StackPanel>
         </Border>
 
@@ -80,81 +125,144 @@
                Margin="0,28,0,0"
                Panel.ZIndex="3" />
 
-        <!-- Main area -->
-        <Grid Grid.Row="0">
-            <Grid VerticalAlignment="Center"
-                  HorizontalAlignment="Center"
-                  Margin="40">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+        <Border Grid.RowSpan="2"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Margin="0,168,61,0"
+                Width="328"
+                Height="226"
+                Background="Transparent"
+                Panel.ZIndex="4">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Visibility"
+                            Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding LatestNewsImageUrl, Converter={StaticResource NullToBoolConverter}}"
+                                     Value="True">
+                            <Setter Property="Visibility"
+                                    Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
 
-                <StackPanel Grid.Column="0"
-                            VerticalAlignment="Center"
-                            Margin="0,0,60,0">
-                    <TextBlock Text="{loc:Loc Home.Title}"
-                               FontSize="48"
-                               FontWeight="Bold"
-                               HorizontalAlignment="Center"
-                               Foreground="{DynamicResource TextFillColorPrimaryBrush}" />
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="161" />
+                    <RowDefinition Height="8" />
+                    <RowDefinition Height="57" />
+                </Grid.RowDefinitions>
 
-                    <TextBlock FontSize="16"
-                               HorizontalAlignment="Center"
-                               Margin="0,10,0,0"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Setter Property="Text"
-                                        Value="{Binding GameInfo.InstalledVersion, StringFormat='Version: {0}'}" />
+                <Image Grid.Row="0"
+                       Source="{Binding LatestNewsImageUrl}"
+                       Stretch="Fill"
+                       SnapsToDevicePixels="True" />
+
+                <Grid Grid.Row="2">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1*" />
+                        <ColumnDefinition Width="6" />
+                        <ColumnDefinition Width="1*" />
+                        <ColumnDefinition Width="6" />
+                        <ColumnDefinition Width="1*" />
+                    </Grid.ColumnDefinitions>
+
+                    <Button Grid.Column="0"
+                            Command="{Binding SelectNewsCommand}"
+                            CommandParameter="0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="0"
+                            Cursor="Hand"
+                            FocusVisualStyle="{x:Null}">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <ContentPresenter />
+                            </ControlTemplate>
+                        </Button.Template>
+                        <Button.Style>
+                            <Style TargetType="Button">
+                                <Setter Property="Visibility"
+                                        Value="Collapsed" />
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding GameInfo.InstalledVersion}"
-                                                 Value="">
-                                        <Setter Property="Text"
-                                                Value="{loc:Loc NotInstalled}" />
+                                    <DataTrigger Binding="{Binding LatestNewsThumbnail1Url, Converter={StaticResource NullToBoolConverter}}"
+                                                 Value="True">
+                                        <Setter Property="Visibility"
+                                                Value="Visible" />
                                     </DataTrigger>
                                 </Style.Triggers>
                             </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
+                        </Button.Style>
+                        <Image Source="{Binding LatestNewsThumbnail1Url}"
+                               Stretch="Fill"
+                               SnapsToDevicePixels="True" />
+                    </Button>
 
-                    <TextBlock FontSize="14"
-                               HorizontalAlignment="Center"
-                               Margin="0,5,0,0"
-                               Foreground="{DynamicResource SystemFillColorSuccessBrush}"
-                               Visibility="{Binding IsLoggedIn, Converter={StaticResource BoolToVisibilityConverter}}"
-                               Text="{Binding LoggedInUsername, StringFormat='Logged in as: {0}'}" />
+                    <Button Grid.Column="2"
+                            Command="{Binding SelectNewsCommand}"
+                            CommandParameter="1"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="0"
+                            Cursor="Hand"
+                            FocusVisualStyle="{x:Null}">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <ContentPresenter />
+                            </ControlTemplate>
+                        </Button.Template>
+                        <Button.Style>
+                            <Style TargetType="Button">
+                                <Setter Property="Visibility"
+                                        Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding LatestNewsThumbnail2Url, Converter={StaticResource NullToBoolConverter}}"
+                                                 Value="True">
+                                        <Setter Property="Visibility"
+                                                Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <Image Source="{Binding LatestNewsThumbnail2Url}"
+                               Stretch="Fill"
+                               SnapsToDevicePixels="True" />
+                    </Button>
 
-                    <ui:InfoBar Title="{loc:Loc Error.Title}"
-                                Message="{Binding ErrorMessage}"
-                                Severity="Error"
-                                IsOpen="{Binding ErrorMessage, Converter={StaticResource NullToBoolConverter}}"
-                                Margin="0,20,0,0" />
-                </StackPanel>
-
-                <ui:Card Grid.Column="1"
-                         Padding="24"
-                         MinWidth="340">
-                    <StackPanel>
-                        <TextBlock Text="{loc:Loc Login.Title}"
-                                   FontSize="20"
-                                   FontWeight="SemiBold"
-                                   Margin="0,0,0,12" />
-
-                        <TextBlock Text="{Binding LoggedInUsername, StringFormat='Logged in as: {0}'}"
-                                   FontSize="14"
-                                   Foreground="{DynamicResource SystemFillColorSuccessBrush}"
-                                   Visibility="{Binding IsLoggedIn, Converter={StaticResource BoolToVisibilityConverter}}" />
-
-                        <TextBlock Text="Session unavailable. Close and reopen launcher to sign in."
-                                   FontSize="13"
-                                   Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                   TextWrapping="Wrap"
-                                   Visibility="{Binding IsLoggedIn, Converter={StaticResource InverseBoolToVisibilityConverter}}" />
-                    </StackPanel>
-                </ui:Card>
+                    <Button Grid.Column="4"
+                            Command="{Binding SelectNewsCommand}"
+                            CommandParameter="2"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Padding="0"
+                            Cursor="Hand"
+                            FocusVisualStyle="{x:Null}">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <ContentPresenter />
+                            </ControlTemplate>
+                        </Button.Template>
+                        <Button.Style>
+                            <Style TargetType="Button">
+                                <Setter Property="Visibility"
+                                        Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding LatestNewsThumbnail3Url, Converter={StaticResource NullToBoolConverter}}"
+                                                 Value="True">
+                                        <Setter Property="Visibility"
+                                                Value="Visible" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <Image Source="{Binding LatestNewsThumbnail3Url}"
+                               Stretch="Fill"
+                               SnapsToDevicePixels="True" />
+                    </Button>
+                </Grid>
             </Grid>
-        </Grid>
+        </Border>
 
         <!-- Bottom bar -->
         <Grid Grid.Row="1"
