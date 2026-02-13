@@ -138,7 +138,7 @@
 
         <Image Source="/images/launcher/account_dropdown.png"
                Width="220"
-               Height="224"
+               Height="123"
                HorizontalAlignment="Right"
                VerticalAlignment="Top"
                Margin="0,104,100,0"
@@ -186,10 +186,10 @@
 
         <Button x:Name="LogoutDropdownButton"
                 Width="126"
-                Height="26"
+                Height="36"
                 HorizontalAlignment="Right"
                 VerticalAlignment="Top"
-                Margin="0,117,147,0"
+                Margin="0,127,147,0"
                 Background="Transparent"
                 BorderBrush="Transparent"
                 BorderThickness="0"
@@ -228,6 +228,61 @@
                            FontSize="15"
                            FontWeight="SemiBold" />
             </Grid>
+        </Button>
+
+        <Button x:Name="WebsiteDropdownButton"
+                Width="126"
+                Height="20"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Top"
+                Margin="0,199,147,0"
+                Background="Transparent"
+                BorderBrush="Transparent"
+                BorderThickness="0"
+                Padding="0"
+                HorizontalContentAlignment="Left"
+                VerticalContentAlignment="Center"
+                Cursor="Hand"
+                FocusVisualStyle="{x:Null}"
+                Panel.ZIndex="9"
+                Click="WebsiteButton_Click">
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                      VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                                      Margin="{TemplateBinding Padding}" />
+                </ControlTemplate>
+            </Button.Template>
+            <Button.Style>
+                <Style TargetType="Button">
+                    <Setter Property="Visibility"
+                            Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsChecked, ElementName=AccountButton}"
+                                     Value="True">
+                            <Setter Property="Visibility"
+                                    Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Button.Style>
+            <StackPanel Orientation="Horizontal"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Center"
+                        Margin="-30,-8,0,0">
+                <Image Source="pack://application:,,,/images/launcher/globe_website.png"
+                       Width="25"
+                       Height="25"
+                       Stretch="Fill"
+                       RenderOptions.BitmapScalingMode="HighQuality" />
+                <TextBlock Text="Website"
+                           Margin="6,0,0,0"
+                           VerticalAlignment="Center"
+                           Foreground="#EAF1FF"
+                           FontFamily="Open Sans"
+                           FontSize="15"
+                           FontWeight="SemiBold" />
+            </StackPanel>
         </Button>
 
         <Button HorizontalAlignment="Right"
