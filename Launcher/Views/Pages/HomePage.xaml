@@ -279,6 +279,19 @@
             <!-- Download progress -->
             <StackPanel
                         Margin="60,-190,16,15">
+                <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                        <Setter Property="Visibility"
+                                Value="Visible" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding GameInfo.State}"
+                                         Value="{x:Static models:GameState.Ready}">
+                                <Setter Property="Visibility"
+                                        Value="Collapsed" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </StackPanel.Style>
 
                 <Grid Margin="0,-40,0,0">
                     <Grid.ColumnDefinitions>
@@ -412,6 +425,11 @@
                             <Setter Property="Visibility"
                                     Value="Visible" />
                         </DataTrigger>
+                        <DataTrigger Binding="{Binding GameInfo.State}"
+                                     Value="{x:Static models:GameState.Ready}">
+                            <Setter Property="Visibility"
+                                    Value="Visible" />
+                        </DataTrigger>
                     </Style.Triggers>
                 </Style>
             </Button.Style>
@@ -456,6 +474,15 @@
                             <Setter TargetName="DownloadButtonLabel"
                                     Property="Text"
                                     Value="Updating..." />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding GameInfo.State}"
+                                     Value="{x:Static models:GameState.Ready}">
+                            <Setter TargetName="DownloadButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/start_button.png" />
+                            <Setter TargetName="DownloadButtonLabel"
+                                    Property="Text"
+                                    Value="START" />
                         </DataTrigger>
                         <Trigger Property="IsMouseOver"
                                  Value="True">
@@ -512,6 +539,28 @@
                             <Setter TargetName="DownloadButtonImage"
                                     Property="Source"
                                     Value="/images/launcher/downloading_button_active.png" />
+                        </MultiDataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=IsMouseOver}"
+                                           Value="True" />
+                                <Condition Binding="{Binding GameInfo.State}"
+                                           Value="{x:Static models:GameState.Ready}" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="DownloadButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/start_button_active.png" />
+                        </MultiDataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=IsPressed}"
+                                           Value="True" />
+                                <Condition Binding="{Binding GameInfo.State}"
+                                           Value="{x:Static models:GameState.Ready}" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="DownloadButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/start_button_active.png" />
                         </MultiDataTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
