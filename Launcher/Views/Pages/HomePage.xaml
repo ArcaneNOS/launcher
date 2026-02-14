@@ -113,6 +113,13 @@
                            FontFamily="Open Sans"
                            FontSize="14"
                            FontWeight="Normal" />
+
+                <Image Source="/images/launcher/separate_news.png"
+                       Margin="-10,30,0,0"
+                       Width="983"
+                       Height="1"
+                       HorizontalAlignment="Left"
+                       Stretch="Fill" />
             </StackPanel>
         </Border>
 
@@ -275,47 +282,95 @@
 
             <!-- Download progress -->
             <StackPanel Grid.Column="0"
-                        Margin="20,15"
-                        Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVisibilityConverter}}">
+                        Margin="60,-160,16,15">
 
-                <Grid>
+                <Grid Margin="0,-40,0,0">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
 
                     <TextBlock Grid.Column="0"
-                               Text="{Binding DownloadProgress.FileName}"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-
-                    <TextBlock Grid.Column="1"
-                               Text="{Binding DownloadProgress.FormattedSpeed}"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                </Grid>
-
-                <ProgressBar Value="{Binding DownloadProgress.ProgressPercentage, Mode=OneWay}"
-                             Margin="0,8,0,0"
-                             Height="8"
-                             Maximum="100" />
-
-                <Grid Margin="0,5,0,0">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <TextBlock Grid.Column="0"
-                               FontSize="12"
-                               Foreground="{DynamicResource TextFillColorTertiaryBrush}">
-                        <Run Text="{Binding DownloadProgress.FormattedDownloaded, Mode=OneWay}" />
-                        <Run Text=" / " />
-                        <Run Text="{Binding DownloadProgress.FormattedTotal, Mode=OneWay}" />
+                               FontFamily="Open Sans"
+                               FontSize="15"
+                               TextTrimming="CharacterEllipsis">
+                        <Run Text="Downloading: "
+                             FontFamily="Open Sans"
+                             Foreground="#FFFFFFFF" />
+                        <Run Text="{Binding DisplayDownloadFileName, Mode=OneWay}"
+                             FontFamily="Open Sans"
+                             Foreground="#A7B1C1" />
+                        <Run Text=" ("
+                             FontFamily="Open Sans"
+                             Foreground="#FFFFFFFF" />
+                        <Run Text="{Binding DisplayDownloadTotalSize, Mode=OneWay}"
+                             FontFamily="Open Sans"
+                             Foreground="#8DC8FF" />
+                        <Run Text=")"
+                             FontFamily="Open Sans"
+                             Foreground="#FFFFFFFF" />
                     </TextBlock>
 
                     <TextBlock Grid.Column="1"
-                               Text="{Binding DownloadProgress.ProgressPercentage, Mode=OneWay, StringFormat={}{0:F1}%}"
-                               FontSize="12"
-                               Foreground="{DynamicResource TextFillColorTertiaryBrush}" />
+                               FontFamily="Open Sans"
+                               FontSize="15"
+                               HorizontalAlignment="Right">
+                        <Run Text="{Binding DisplayDownloadPercent, Mode=OneWay}"
+                             FontFamily="Open Sans"
+                             Foreground="#FFFFFFFF" />
+                        <Run Text=" ("
+                             FontFamily="Open Sans"
+                             Foreground="#FFFFFFFF" />
+                        <Run Text="{Binding DisplayDownloadSpeed, Mode=OneWay}"
+                             FontFamily="Open Sans"
+                             Foreground="#8DC8FF" />
+                        <Run Text=")"
+                             FontFamily="Open Sans"
+                             Foreground="#FFFFFFFF" />
+                    </TextBlock>
+                </Grid>
+
+                <Grid Margin="0,-12,0,0"
+                      HorizontalAlignment="Stretch"
+                      Height="16">
+                    <Image Source="/images/launcher/progressbar_background.png"
+                           Stretch="Fill"
+                           SnapsToDevicePixels="True" />
+
+                    <ProgressBar Value="{Binding DisplayDownloadProgressPercentage, Mode=OneWay}"
+                                 Maximum="100"
+                                 Margin="1,0"
+                                 Height="14"
+                                 Padding="0"
+                                 BorderThickness="0"
+                                 Background="Transparent"
+                                 VerticalAlignment="Center"
+                                 VerticalContentAlignment="Stretch"
+                                 SnapsToDevicePixels="True">
+                        <ProgressBar.Template>
+                            <ControlTemplate TargetType="{x:Type ProgressBar}">
+                                <Grid ClipToBounds="True"
+                                      SnapsToDevicePixels="True">
+                                    <Rectangle x:Name="PART_Track"
+                                               Fill="Transparent" />
+                                    <Grid x:Name="PART_Indicator"
+                                          HorizontalAlignment="Left"
+                                          VerticalAlignment="Stretch"
+                                          ClipToBounds="True">
+                                        <Rectangle Fill="#4FAEFF" />
+                                        <Rectangle Fill="{TemplateBinding Foreground}"
+                                                   Opacity="0.9"
+                                                   HorizontalAlignment="Left"
+                                                   Width="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" />
+                                    </Grid>
+                                </Grid>
+                            </ControlTemplate>
+                        </ProgressBar.Template>
+                        <ProgressBar.Foreground>
+                            <ImageBrush ImageSource="/images/launcher/fill.png"
+                                        Stretch="Fill" />
+                        </ProgressBar.Foreground>
+                    </ProgressBar>
                 </Grid>
             </StackPanel>
 
@@ -331,13 +386,6 @@
                            Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVisibilityConverter}}"
                            Command="{Binding CancelDownloadCommand}" />
 
-                <ui:Button Content="{Binding PlayButtonText}"
-                           Appearance="Primary"
-                           FontSize="16"
-                           Padding="40,12"
-                           Cursor="Hand"
-                           IsEnabled="{Binding CanPlay}"
-                           Command="{Binding PlayCommand}" />
             </StackPanel>
         </Grid>
     </Grid>

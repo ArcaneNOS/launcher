@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Text;
+using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Launcher.Models;
@@ -19,6 +20,7 @@ public partial class HomeViewModel : ViewModelBase
     private readonly List<LatestNewsInfo> _latestNewsArticles = new();
     private readonly List<int> _thumbnailNewsIndices = new();
     private int _selectedNewsIndex = -1;
+    private const string NoDownloadDataText = "none";
 
     // Game state
     [ObservableProperty] private bool _canPlay;
@@ -90,6 +92,50 @@ public partial class HomeViewModel : ViewModelBase
         ? _localization["Login.LoggingIn"]
         : _localization["Login.Login"];
 
+    public double DisplayDownloadProgressPercentage => DownloadProgress is { TotalBytes: > 0 }
+        ? DownloadProgress.ProgressPercentage
+        : 0;
+
+    public string DisplayDownloadPercent => DownloadProgress is { TotalBytes: > 0 }
+        ? $"{DisplayDownloadProgressPercentage:0.0}%"
+        : NoDownloadDataText;
+
+    public string DisplayDownloadFileName
+    {
+        get
+        {
+            var raw = DownloadProgress?.FileName;
+            if (string.IsNullOrWhiteSpace(raw))
+            {
+                return NoDownloadDataText;
+            }
+
+            string fileName;
+            try
+            {
+                var normalized = raw.Replace('\\', '/');
+                fileName = Path.GetFileName(normalized);
+            }
+            catch (ArgumentException)
+            {
+                fileName = raw.Trim();
+            }
+
+            if (string.IsNullOrWhiteSpace(fileName))
+                fileName = raw.Trim();
+
+            return fileName.Length > 28 ? $"{fileName[..28]}..." : fileName;
+        }
+    }
+
+    public string DisplayDownloadTotalSize => DownloadProgress is { TotalBytes: > 0 }
+        ? DownloadProgress.FormattedTotal
+        : NoDownloadDataText;
+
+    public string DisplayDownloadSpeed => DownloadProgress is { SpeedBytesPerSecond: > 0 }
+        ? DownloadProgress.FormattedSpeed
+        : NoDownloadDataText;
+
     private void OnGameStateChanged(object? sender, GameState state)
     {
         GameInfo = _gameService.GameInfo;
@@ -102,6 +148,15 @@ public partial class HomeViewModel : ViewModelBase
     private void OnProgressChanged(object? sender, DownloadProgress progress)
     {
         DownloadProgress = progress;
+    }
+
+    partial void OnDownloadProgressChanged(DownloadProgress? value)
+    {
+        OnPropertyChanged(nameof(DisplayDownloadProgressPercentage));
+        OnPropertyChanged(nameof(DisplayDownloadPercent));
+        OnPropertyChanged(nameof(DisplayDownloadFileName));
+        OnPropertyChanged(nameof(DisplayDownloadTotalSize));
+        OnPropertyChanged(nameof(DisplayDownloadSpeed));
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
