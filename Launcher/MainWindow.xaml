@@ -749,6 +749,185 @@
                             </Setter.Value>
                         </Setter>
                     </Style>
+                    <Style x:Key="SettingsSaveImageButtonStyle"
+                           TargetType="Button">
+                        <Setter Property="Width"
+                                Value="120" />
+                        <Setter Property="Height"
+                                Value="34" />
+                        <Setter Property="Background"
+                                Value="Transparent" />
+                        <Setter Property="BorderBrush"
+                                Value="Transparent" />
+                        <Setter Property="BorderThickness"
+                                Value="0" />
+                        <Setter Property="Cursor"
+                                Value="Hand" />
+                        <Setter Property="FocusVisualStyle"
+                                Value="{x:Null}" />
+                        <Setter Property="Foreground"
+                                Value="#FFFFFFFF" />
+                        <Setter Property="FontFamily"
+                                Value="Open Sans" />
+                        <Setter Property="FontSize"
+                                Value="14" />
+                        <Setter Property="FontWeight"
+                                Value="SemiBold" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Button">
+                                    <Grid>
+                                        <Image x:Name="ButtonBackground"
+                                               Source="/images/launcher/button_save.png"
+                                               Stretch="Fill" />
+                                        <ContentPresenter HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center"
+                                                          Margin="0,0,0,1"
+                                                          RecognizesAccessKey="True" />
+                                    </Grid>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver"
+                                                 Value="True">
+                                            <Setter TargetName="ButtonBackground"
+                                                    Property="Source"
+                                                    Value="/images/launcher/button_save_active.png" />
+                                        </Trigger>
+                                        <Trigger Property="IsPressed"
+                                                 Value="True">
+                                            <Setter TargetName="ButtonBackground"
+                                                    Property="Source"
+                                                    Value="/images/launcher/button_save_active.png" />
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled"
+                                                 Value="False">
+                                            <Setter Property="Opacity"
+                                                    Value="0.7" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                    <Style x:Key="SettingsDefaultImageButtonStyle"
+                           TargetType="Button">
+                        <Setter Property="Width"
+                                Value="120" />
+                        <Setter Property="Height"
+                                Value="34" />
+                        <Setter Property="Background"
+                                Value="Transparent" />
+                        <Setter Property="BorderBrush"
+                                Value="Transparent" />
+                        <Setter Property="BorderThickness"
+                                Value="0" />
+                        <Setter Property="Cursor"
+                                Value="Hand" />
+                        <Setter Property="FocusVisualStyle"
+                                Value="{x:Null}" />
+                        <Setter Property="Foreground"
+                                Value="#FFFFFFFF" />
+                        <Setter Property="FontFamily"
+                                Value="Open Sans" />
+                        <Setter Property="FontSize"
+                                Value="14" />
+                        <Setter Property="FontWeight"
+                                Value="SemiBold" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Button">
+                                    <Grid>
+                                        <Image x:Name="ButtonBackground"
+                                               Source="/images/launcher/button_default.png"
+                                               Stretch="Fill" />
+                                        <ContentPresenter HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center"
+                                                          Margin="0,0,0,1"
+                                                          RecognizesAccessKey="True" />
+                                    </Grid>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver"
+                                                 Value="True">
+                                            <Setter TargetName="ButtonBackground"
+                                                    Property="Source"
+                                                    Value="/images/launcher/button_default_active.png" />
+                                        </Trigger>
+                                        <Trigger Property="IsPressed"
+                                                 Value="True">
+                                            <Setter TargetName="ButtonBackground"
+                                                    Property="Source"
+                                                    Value="/images/launcher/button_default_active.png" />
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled"
+                                                 Value="False">
+                                            <Setter Property="Opacity"
+                                                    Value="0.7" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
+                    <Style x:Key="SettingsBrowseButtonStyle"
+                           TargetType="Button">
+                        <Setter Property="Background"
+                                Value="#0C245C" />
+                        <Setter Property="Foreground"
+                                Value="#FFFFFFFF" />
+                        <Setter Property="BorderBrush"
+                                Value="#6F8DBD" />
+                        <Setter Property="BorderThickness"
+                                Value="1" />
+                        <Setter Property="FontFamily"
+                                Value="Open Sans" />
+                        <Setter Property="FontSize"
+                                Value="12" />
+                        <Setter Property="FontWeight"
+                                Value="SemiBold" />
+                        <Setter Property="Cursor"
+                                Value="Hand" />
+                        <Setter Property="FocusVisualStyle"
+                                Value="{x:Null}" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="BrowseButtonBorder"
+                                            Background="{TemplateBinding Background}"
+                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                            CornerRadius="3">
+                                        <ContentPresenter HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center"
+                                                          RecognizesAccessKey="True" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver"
+                                                 Value="True">
+                                            <Setter TargetName="BrowseButtonBorder"
+                                                    Property="Background"
+                                                    Value="#1D4C9C" />
+                                            <Setter TargetName="BrowseButtonBorder"
+                                                    Property="BorderBrush"
+                                                    Value="#9DBDF0" />
+                                        </Trigger>
+                                        <Trigger Property="IsPressed"
+                                                 Value="True">
+                                            <Setter TargetName="BrowseButtonBorder"
+                                                    Property="Background"
+                                                    Value="#173E80" />
+                                            <Setter TargetName="BrowseButtonBorder"
+                                                    Property="BorderBrush"
+                                                    Value="#7EA5DE" />
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled"
+                                                 Value="False">
+                                            <Setter Property="Opacity"
+                                                    Value="0.7" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
 
                 </Border.Resources>
                 <Grid>
@@ -1046,6 +1225,91 @@
                                 </StackPanel>
                             </ScrollViewer>
 
+                            <ScrollViewer x:Name="UserSettingsContent"
+                                          Grid.Row="1"
+                                          Margin="0,18,0,0"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          CanContentScroll="False"
+                                          Visibility="Collapsed">
+                                <ScrollViewer.Resources>
+                                    <Style TargetType="ScrollBar"
+                                           BasedOn="{StaticResource SettingsOverlayScrollBarStyle}" />
+                                </ScrollViewer.Resources>
+                                <StackPanel Margin="0,0,20,0">
+                                    <TextBlock Text="Client Language"
+                                               Foreground="#FFFFFFFF"
+                                               FontFamily="Open Sans"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Margin="0,0,0,10" />
+
+                                    <Border Background="#DCE6F8"
+                                            CornerRadius="4"
+                                            Padding="12,6"
+                                            Margin="0,0,0,18">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0"
+                                                       Text="Language Selection"
+                                                       Foreground="#17294E"
+                                                       FontFamily="Open Sans"
+                                                       FontSize="12"
+                                                       FontWeight="SemiBold"
+                                                       VerticalAlignment="Center" />
+                                            <ComboBox x:Name="LauncherLanguageComboBox"
+                                                      Grid.Column="1"
+                                                      Width="122"
+                                                      Style="{StaticResource SettingsResolutionComboBoxStyle}"
+                                                      FontSize="12"
+                                                      PreviewMouseLeftButtonDown="ScreenSizeComboBox_PreviewMouseLeftButtonDown"
+                                                      Margin="8,0,0,0" />
+                                        </Grid>
+                                    </Border>
+
+                                    <TextBlock Text="Directory"
+                                               Foreground="#FFFFFFFF"
+                                               FontFamily="Open Sans"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Margin="0,0,0,10" />
+
+                                    <Border Background="#DCE6F8"
+                                            CornerRadius="4"
+                                            Padding="12,6"
+                                            Margin="0,0,0,18">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="InstallPathTextBox"
+                                                     Grid.Column="0"
+                                                     Text=""
+                                                     Background="Transparent"
+                                                     BorderThickness="0"
+                                                     Foreground="#17294E"
+                                                     FontFamily="Open Sans"
+                                                     FontSize="12"
+                                                     FontWeight="SemiBold"
+                                                     VerticalContentAlignment="Center"
+                                                     Margin="0,2,8,2"
+                                                     TextWrapping="NoWrap" />
+                                            <Button x:Name="BrowseInstallPathButton"
+                                                    Grid.Column="1"
+                                                    Width="90"
+                                                    Height="28"
+                                                    Style="{StaticResource SettingsBrowseButtonStyle}"
+                                                    Content="Browse"
+                                                    Click="BrowseInstallPathButton_Click" />
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+
                             <Grid Grid.Row="2"
                                   Margin="0,16,0,0">
                                 <Grid.ColumnDefinitions>
@@ -1057,27 +1321,11 @@
                                 <Rectangle Grid.Column="0"
                                            Fill="Transparent" />
                                 <Button Grid.Column="1"
-                                        Width="120"
-                                        Height="34"
-                                        Background="#2A66BC"
-                                        Foreground="#FFFFFFFF"
-                                        BorderBrush="#6FA8FF"
-                                        BorderThickness="1"
-                                        FontFamily="Open Sans"
-                                        FontSize="14"
-                                        FontWeight="SemiBold"
+                                        Style="{StaticResource SettingsSaveImageButtonStyle}"
                                         Content="SAVE"
                                         Click="SettingsSaveButton_Click" />
                                 <Button Grid.Column="3"
-                                        Width="120"
-                                        Height="34"
-                                        Background="#3A4E78"
-                                        Foreground="#FFFFFFFF"
-                                        BorderBrush="#7D94C0"
-                                        BorderThickness="1"
-                                        FontFamily="Open Sans"
-                                        FontSize="14"
-                                        FontWeight="SemiBold"
+                                        Style="{StaticResource SettingsDefaultImageButtonStyle}"
                                         Content="DEFAULT"
                                         Click="SettingsDefaultButton_Click" />
                             </Grid>

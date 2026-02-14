@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Effects;
@@ -31,6 +32,8 @@ public partial class MainWindow : Window
     private readonly ISocialLinksService _socialLinksService;
     private readonly ISettingsService _settingsService;
     private readonly IConfigDatSettingsService _configDatSettingsService;
+    private readonly ILocalizationService _localizationService;
+    private readonly IReadOnlyList<LauncherLanguageInfo> _availableLauncherLanguages;
     private readonly GeneralSettingsOverlayViewModel _generalSettingsOverlayViewModel = new();
     private readonly Forms.NotifyIcon _trayIcon;
     private readonly BlurEffect _settingsBlurEffect = new() { Radius = 10 };
@@ -39,9 +42,7 @@ public partial class MainWindow : Window
     public List<SettingsPageItem> SettingsPages { get; } = new()
     {
         new() { Title = "General", Id = "General" },
-        new() { Title = "User Settings", Id = "User" },
-        new() { Title = "Download", Id = "Download" },
-        new() { Title = "Notification", Id = "Notification" }
+        new() { Title = "User Settings", Id = "User" }
     };
 
     private readonly ISnackbarService _snackbarService;
@@ -54,6 +55,7 @@ public partial class MainWindow : Window
         ISocialLinksService socialLinksService,
         ISettingsService settingsService,
         IConfigDatSettingsService configDatSettingsService,
+        ILocalizationService localizationService,
         ISnackbarService snackbarService,
         IContentDialogService contentDialogService)
     {
@@ -66,11 +68,17 @@ public partial class MainWindow : Window
         _socialLinksService = socialLinksService;
         _settingsService = settingsService;
         _configDatSettingsService = configDatSettingsService;
+        _localizationService = localizationService;
         _snackbarService = snackbarService;
         _contentDialogService = contentDialogService;
+        _availableLauncherLanguages = _localizationService.AvailableLanguages
+            .Select(c => new LauncherLanguageInfo(c))
+            .ToList();
 
         InitializeComponent();
         GeneralSettingsContent.DataContext = _generalSettingsOverlayViewModel;
+        LauncherLanguageComboBox.ItemsSource = _availableLauncherLanguages;
+        LauncherLanguageComboBox.DisplayMemberPath = nameof(LauncherLanguageInfo.DisplayName);
 
         _snackbarService.SetSnackbarPresenter(SnackbarPresenter);
         _contentDialogService.SetDialogHost(RootContentDialog);
@@ -163,17 +171,20 @@ public partial class MainWindow : Window
     private void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
         var installPath = _settingsService.Settings.InstallPath;
-        if (!_configDatSettingsService.TryLoad(installPath, _settingsService.Settings, out var loadError))
+        var configDatPath = GetConfigDatPath(installPath);
+        if (configDatPath != null &&
+            File.Exists(configDatPath) &&
+            !_configDatSettingsService.TryLoad(installPath, _settingsService.Settings, out var loadError))
         {
             System.Windows.MessageBox.Show(
                 $"Unable to load game settings from Config.dat.\n{loadError}",
                 "Settings",
                 System.Windows.MessageBoxButton.OK,
                 System.Windows.MessageBoxImage.Information);
-            return;
         }
 
         _generalSettingsOverlayViewModel.LoadFrom(_settingsService.Settings);
+        LoadUserSettingsControls();
         SetSettingsOverlayVisible(true);
     }
 
@@ -193,16 +204,19 @@ public partial class MainWindow : Window
     private async void SettingsSaveButton_Click(object sender, RoutedEventArgs e)
     {
         _generalSettingsOverlayViewModel.ApplyTo(_settingsService.Settings);
+        ApplyUserSettingsControls();
 
         var installPath = _settingsService.Settings.InstallPath;
-        if (!_configDatSettingsService.TrySave(installPath, _settingsService.Settings, out var saveError))
+        var configDatPath = GetConfigDatPath(installPath);
+        if (configDatPath != null &&
+            File.Exists(configDatPath) &&
+            !_configDatSettingsService.TrySave(installPath, _settingsService.Settings, out var saveError))
         {
             System.Windows.MessageBox.Show(
                 $"Unable to save game settings to Config.dat.\n{saveError}",
                 "Settings",
                 System.Windows.MessageBoxButton.OK,
                 System.Windows.MessageBoxImage.Warning);
-            return;
         }
 
         await _settingsService.SaveAsync();
@@ -212,19 +226,39 @@ public partial class MainWindow : Window
     {
         _generalSettingsOverlayViewModel.ResetToDefaults();
         _generalSettingsOverlayViewModel.ApplyTo(_settingsService.Settings);
+        ApplyUserSettingsControls();
 
         var installPath = _settingsService.Settings.InstallPath;
-        if (!_configDatSettingsService.TrySave(installPath, _settingsService.Settings, out var saveError))
+        var configDatPath = GetConfigDatPath(installPath);
+        if (configDatPath != null &&
+            File.Exists(configDatPath) &&
+            !_configDatSettingsService.TrySave(installPath, _settingsService.Settings, out var saveError))
         {
             System.Windows.MessageBox.Show(
                 $"Unable to save default settings to Config.dat.\n{saveError}",
                 "Settings",
                 System.Windows.MessageBoxButton.OK,
                 System.Windows.MessageBoxImage.Warning);
-            return;
         }
 
         await _settingsService.SaveAsync();
+    }
+
+    private void BrowseInstallPathButton_Click(object sender, RoutedEventArgs e)
+    {
+        using var dialog = new Forms.FolderBrowserDialog
+        {
+            Description = "Select installation directory",
+            UseDescriptionForTitle = true,
+            SelectedPath = string.IsNullOrWhiteSpace(InstallPathTextBox.Text)
+                ? @"C:\Arcane"
+                : InstallPathTextBox.Text.Trim()
+        };
+
+        if (dialog.ShowDialog() == Forms.DialogResult.OK && !string.IsNullOrWhiteSpace(dialog.SelectedPath))
+        {
+            InstallPathTextBox.Text = dialog.SelectedPath;
+        }
     }
 
     private void LogoutButton_Click(object sender, RoutedEventArgs e)
@@ -376,6 +410,7 @@ public partial class MainWindow : Window
 
         // Hide all content sections
         if (GeneralSettingsContent != null) GeneralSettingsContent.Visibility = Visibility.Collapsed;
+        if (UserSettingsContent != null) UserSettingsContent.Visibility = Visibility.Collapsed;
 
         // Show selected section
         switch (selectedItem.Id)
@@ -385,11 +420,47 @@ public partial class MainWindow : Window
                 if (SettingsTitleText != null) SettingsTitleText.Text = "General";
                 break;
             case "User":
-            case "Download":
-            case "Notification":
-                if (SettingsTitleText != null) SettingsTitleText.Text = selectedItem.Title;
+                if (UserSettingsContent != null) UserSettingsContent.Visibility = Visibility.Visible;
+                if (SettingsTitleText != null) SettingsTitleText.Text = "User Settings";
                 break;
         }
+    }
+
+    private void LoadUserSettingsControls()
+    {
+        var settings = _settingsService.Settings;
+        InstallPathTextBox.Text = settings.InstallPath ?? string.Empty;
+
+        var languageCode = string.IsNullOrWhiteSpace(settings.Language)
+            ? _localizationService.CurrentCulture.TwoLetterISOLanguageName
+            : settings.Language.Trim();
+
+        var selectedLanguage = _availableLauncherLanguages
+            .FirstOrDefault(l => l.Culture.TwoLetterISOLanguageName.Equals(
+                languageCode,
+                StringComparison.OrdinalIgnoreCase));
+
+        LauncherLanguageComboBox.SelectedItem = selectedLanguage ?? _availableLauncherLanguages.FirstOrDefault();
+    }
+
+    private void ApplyUserSettingsControls()
+    {
+        var installPath = InstallPathTextBox.Text?.Trim() ?? string.Empty;
+        _settingsService.SetInstallPath(installPath);
+
+        if (LauncherLanguageComboBox.SelectedItem is not LauncherLanguageInfo selectedLanguage)
+            return;
+
+        var languageCode = selectedLanguage.Culture.TwoLetterISOLanguageName;
+        _settingsService.Settings.Language = languageCode;
+        _localizationService.SetLanguage(languageCode);
+    }
+
+    private static string? GetConfigDatPath(string? installPath)
+    {
+        return string.IsNullOrWhiteSpace(installPath)
+            ? null
+            : Path.Combine(installPath, "Config.dat");
     }
 
     private static bool IsDescendantOf(DependencyObject child, DependencyObject parent)

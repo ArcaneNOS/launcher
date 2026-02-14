@@ -10,6 +10,7 @@ namespace Launcher.ViewModels;
 
 public partial class HomeViewModel : ViewModelBase
 {
+    private const string DefaultInstallPath = @"C:\Arcane";
     private readonly IAuthService _authService;
     private readonly IDownloadService _downloadService;
     private readonly IGameService _gameService;
@@ -205,6 +206,11 @@ public partial class HomeViewModel : ViewModelBase
     {
         try
         {
+            if (GameInfo.State is GameState.NotInstalled or GameState.UpdateAvailable or GameState.Error)
+            {
+                await EnsureInstallPathForDownloadAsync();
+            }
+
             switch (GameInfo.State)
             {
                 case GameState.NotInstalled:
@@ -296,6 +302,18 @@ public partial class HomeViewModel : ViewModelBase
             IsLoggingIn = false;
             OnPropertyChanged(nameof(LoginButtonText));
         }
+    }
+
+    private async Task EnsureInstallPathForDownloadAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(_settingsService.Settings.InstallPath))
+        {
+            return;
+        }
+
+        _settingsService.SetInstallPath(DefaultInstallPath);
+        GameInfo.InstallPath = DefaultInstallPath;
+        await _settingsService.SaveAsync();
     }
 
     [RelayCommand]
