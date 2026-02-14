@@ -276,14 +276,9 @@
         <Grid Grid.Row="1"
               Background="Transparent"
               Margin="0">
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-
             <!-- Download progress -->
-            <StackPanel Grid.Column="0"
-                        Margin="60,-160,16,15">
+            <StackPanel
+                        Margin="60,-190,16,15">
 
                 <Grid Margin="0,-40,0,0">
                     <Grid.ColumnDefinitions>
@@ -315,7 +310,8 @@
                     <TextBlock Grid.Column="1"
                                FontFamily="Open Sans"
                                FontSize="15"
-                               HorizontalAlignment="Right">
+                               HorizontalAlignment="Right"
+                               Margin="0,0,40,0">
                         <Run Text="{Binding DisplayDownloadPercent, Mode=OneWay}"
                              FontFamily="Open Sans"
                              Foreground="#FFFFFFFF" />
@@ -331,7 +327,7 @@
                     </TextBlock>
                 </Grid>
 
-                <Grid Margin="0,-12,0,0"
+                <Grid Margin="0,-12,40,0"
                       HorizontalAlignment="Stretch"
                       Height="16">
                     <Image Source="/images/launcher/progressbar_background.png"
@@ -375,20 +371,6 @@
                 </Grid>
             </StackPanel>
 
-            <!-- Play button -->
-            <StackPanel Grid.Column="1"
-                        Orientation="Horizontal"
-                        Margin="20,15">
-
-                <ui:Button Content="{loc:Loc Home.Cancel}"
-                           Appearance="Secondary"
-                           Margin="0,0,10,0"
-                           Cursor="Hand"
-                           Visibility="{Binding IsDownloading, Converter={StaticResource BoolToVisibilityConverter}}"
-                           Command="{Binding CancelDownloadCommand}" />
-
-            </StackPanel>
-
         </Grid>
 
         <Button Grid.RowSpan="2"
@@ -420,6 +402,16 @@
                             <Setter Property="Visibility"
                                     Value="Visible" />
                         </DataTrigger>
+                        <DataTrigger Binding="{Binding GameInfo.State}"
+                                     Value="{x:Static models:GameState.Downloading}">
+                            <Setter Property="Visibility"
+                                    Value="Visible" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding GameInfo.State}"
+                                     Value="{x:Static models:GameState.Installing}">
+                            <Setter Property="Visibility"
+                                    Value="Visible" />
+                        </DataTrigger>
                     </Style.Triggers>
                 </Style>
             </Button.Style>
@@ -447,6 +439,24 @@
                                     Property="Text"
                                     Value="UPDATE" />
                         </DataTrigger>
+                        <DataTrigger Binding="{Binding GameInfo.State}"
+                                     Value="{x:Static models:GameState.Downloading}">
+                            <Setter TargetName="DownloadButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/downloading_button.png" />
+                            <Setter TargetName="DownloadButtonLabel"
+                                    Property="Text"
+                                    Value="Downloading..." />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding GameInfo.State}"
+                                     Value="{x:Static models:GameState.Installing}">
+                            <Setter TargetName="DownloadButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/downloading_button.png" />
+                            <Setter TargetName="DownloadButtonLabel"
+                                    Property="Text"
+                                    Value="Updating..." />
+                        </DataTrigger>
                         <Trigger Property="IsMouseOver"
                                  Value="True">
                             <Setter TargetName="DownloadButtonImage"
@@ -459,6 +469,50 @@
                                     Property="Source"
                                     Value="/images/launcher/download_button_active.png" />
                         </Trigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=IsMouseOver}"
+                                           Value="True" />
+                                <Condition Binding="{Binding GameInfo.State}"
+                                           Value="{x:Static models:GameState.Downloading}" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="DownloadButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/downloading_button_active.png" />
+                        </MultiDataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=IsMouseOver}"
+                                           Value="True" />
+                                <Condition Binding="{Binding GameInfo.State}"
+                                           Value="{x:Static models:GameState.Installing}" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="DownloadButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/downloading_button_active.png" />
+                        </MultiDataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=IsPressed}"
+                                           Value="True" />
+                                <Condition Binding="{Binding GameInfo.State}"
+                                           Value="{x:Static models:GameState.Downloading}" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="DownloadButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/downloading_button_active.png" />
+                        </MultiDataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=IsPressed}"
+                                           Value="True" />
+                                <Condition Binding="{Binding GameInfo.State}"
+                                           Value="{x:Static models:GameState.Installing}" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="DownloadButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/downloading_button_active.png" />
+                        </MultiDataTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Button.Template>
