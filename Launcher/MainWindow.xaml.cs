@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media.Effects;
 using Launcher.Core;
 using Launcher.Models;
 using Launcher.Services.Interfaces;
@@ -14,6 +15,13 @@ using Drawing = System.Drawing;
 
 namespace Launcher;
 
+public class SettingsPageItem
+{
+    public string Title { get; set; } = string.Empty;
+    public string Id { get; set; } = string.Empty;
+}
+
+
 public partial class MainWindow : Window
 {
     private readonly IContentDialogService _contentDialogService;
@@ -22,8 +30,19 @@ public partial class MainWindow : Window
     private readonly IHeartbeatService _heartbeatService;
     private readonly ISocialLinksService _socialLinksService;
     private readonly ISettingsService _settingsService;
+    private readonly IConfigDatSettingsService _configDatSettingsService;
+    private readonly GeneralSettingsOverlayViewModel _generalSettingsOverlayViewModel = new();
     private readonly Forms.NotifyIcon _trayIcon;
+    private readonly BlurEffect _settingsBlurEffect = new() { Radius = 10 };
     private bool _isShuttingDown;
+
+    public List<SettingsPageItem> SettingsPages { get; } = new()
+    {
+        new() { Title = "General", Id = "General" },
+        new() { Title = "User Settings", Id = "User" },
+        new() { Title = "Download", Id = "Download" },
+        new() { Title = "Notification", Id = "Notification" }
+    };
 
     private readonly ISnackbarService _snackbarService;
 
@@ -34,6 +53,7 @@ public partial class MainWindow : Window
         IHeartbeatService heartbeatService,
         ISocialLinksService socialLinksService,
         ISettingsService settingsService,
+        IConfigDatSettingsService configDatSettingsService,
         ISnackbarService snackbarService,
         IContentDialogService contentDialogService)
     {
@@ -45,10 +65,12 @@ public partial class MainWindow : Window
         _heartbeatService = heartbeatService;
         _socialLinksService = socialLinksService;
         _settingsService = settingsService;
+        _configDatSettingsService = configDatSettingsService;
         _snackbarService = snackbarService;
         _contentDialogService = contentDialogService;
 
         InitializeComponent();
+        GeneralSettingsContent.DataContext = _generalSettingsOverlayViewModel;
 
         _snackbarService.SetSnackbarPresenter(SnackbarPresenter);
         _contentDialogService.SetDialogHost(RootContentDialog);
@@ -58,6 +80,7 @@ public partial class MainWindow : Window
         ContentRendered += OnContentRendered;
         Closing += OnClosing;
         StateChanged += OnStateChanged;
+        PreviewKeyDown += OnPreviewKeyDown;
 
         _trayIcon = new Forms.NotifyIcon
         {
@@ -137,6 +160,73 @@ public partial class MainWindow : Window
         AccountArrowRotate.Angle = AccountButton.IsChecked == true ? 180 : 0;
     }
 
+    private void SettingsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var installPath = _settingsService.Settings.InstallPath;
+        if (!_configDatSettingsService.TryLoad(installPath, _settingsService.Settings, out var loadError))
+        {
+            System.Windows.MessageBox.Show(
+                $"Unable to load game settings from Config.dat.\n{loadError}",
+                "Settings",
+                System.Windows.MessageBoxButton.OK,
+                System.Windows.MessageBoxImage.Information);
+            return;
+        }
+
+        _generalSettingsOverlayViewModel.LoadFrom(_settingsService.Settings);
+        SetSettingsOverlayVisible(true);
+    }
+
+    private void SettingsCloseButton_Click(object sender, RoutedEventArgs e)
+    {
+        SetSettingsOverlayVisible(false);
+    }
+
+    private void SettingsBackdrop_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!ReferenceEquals(e.OriginalSource, sender))
+            return;
+
+        SetSettingsOverlayVisible(false);
+    }
+
+    private async void SettingsSaveButton_Click(object sender, RoutedEventArgs e)
+    {
+        _generalSettingsOverlayViewModel.ApplyTo(_settingsService.Settings);
+
+        var installPath = _settingsService.Settings.InstallPath;
+        if (!_configDatSettingsService.TrySave(installPath, _settingsService.Settings, out var saveError))
+        {
+            System.Windows.MessageBox.Show(
+                $"Unable to save game settings to Config.dat.\n{saveError}",
+                "Settings",
+                System.Windows.MessageBoxButton.OK,
+                System.Windows.MessageBoxImage.Warning);
+            return;
+        }
+
+        await _settingsService.SaveAsync();
+    }
+
+    private async void SettingsDefaultButton_Click(object sender, RoutedEventArgs e)
+    {
+        _generalSettingsOverlayViewModel.ResetToDefaults();
+        _generalSettingsOverlayViewModel.ApplyTo(_settingsService.Settings);
+
+        var installPath = _settingsService.Settings.InstallPath;
+        if (!_configDatSettingsService.TrySave(installPath, _settingsService.Settings, out var saveError))
+        {
+            System.Windows.MessageBox.Show(
+                $"Unable to save default settings to Config.dat.\n{saveError}",
+                "Settings",
+                System.Windows.MessageBoxButton.OK,
+                System.Windows.MessageBoxImage.Warning);
+            return;
+        }
+
+        await _settingsService.SaveAsync();
+    }
+
     private void LogoutButton_Click(object sender, RoutedEventArgs e)
     {
         if (IsGameRunning())
@@ -201,6 +291,31 @@ public partial class MainWindow : Window
         ExternalLinkHelper.Open(_socialLinksService.WebsiteUrl);
     }
 
+    private void ScreenSizeComboBox_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.ComboBox comboBox || e.OriginalSource is not DependencyObject source)
+            return;
+
+        if (comboBox.Template.FindName("PART_Popup", comboBox) is System.Windows.Controls.Primitives.Popup popup &&
+            popup.Child is DependencyObject popupRoot &&
+            IsDescendantOf(source, popupRoot))
+        {
+            return;
+        }
+
+        comboBox.IsDropDownOpen = !comboBox.IsDropDownOpen;
+        e.Handled = true;
+    }
+
+    private void OnPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape || SettingsOverlay.Visibility != Visibility.Visible)
+            return;
+
+        SetSettingsOverlayVisible(false);
+        e.Handled = true;
+    }
+
     private string ResolveAccountDisplayName()
     {
         if (!string.IsNullOrWhiteSpace(_authService.CurrentUsername))
@@ -247,4 +362,48 @@ public partial class MainWindow : Window
         _trayIcon.Dispose();
         Close();
     }
+
+    private void SetSettingsOverlayVisible(bool visible)
+    {
+        SettingsOverlay.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+        LauncherContentLayer.Effect = visible ? _settingsBlurEffect : null;
+    }
+
+    private void SettingsList_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.ListBox listBox || listBox.SelectedItem is not SettingsPageItem selectedItem)
+            return;
+
+        // Hide all content sections
+        if (GeneralSettingsContent != null) GeneralSettingsContent.Visibility = Visibility.Collapsed;
+
+        // Show selected section
+        switch (selectedItem.Id)
+        {
+            case "General":
+                if (GeneralSettingsContent != null) GeneralSettingsContent.Visibility = Visibility.Visible;
+                if (SettingsTitleText != null) SettingsTitleText.Text = "General";
+                break;
+            case "User":
+            case "Download":
+            case "Notification":
+                if (SettingsTitleText != null) SettingsTitleText.Text = selectedItem.Title;
+                break;
+        }
+    }
+
+    private static bool IsDescendantOf(DependencyObject child, DependencyObject parent)
+    {
+        var current = child;
+        while (current != null)
+        {
+            if (ReferenceEquals(current, parent))
+                return true;
+
+            current = System.Windows.Media.VisualTreeHelper.GetParent(current);
+        }
+
+        return false;
+    }
+
 }

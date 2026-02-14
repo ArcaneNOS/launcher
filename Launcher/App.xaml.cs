@@ -79,6 +79,7 @@ public partial class App : System.Windows.Application
         services.AddSingleton<ILocalizationService, LocalizationService>();
         services.AddSingleton<INewsService, NewsService>();
         services.AddSingleton<ISettingsService, SettingsService>();
+        services.AddSingleton<IConfigDatSettingsService, ConfigDatSettingsService>();
         services.AddSingleton<ISocialLinksService, SocialLinksService>();
         services.AddSingleton<ICloudStorageService, BackblazeService>();
         services.AddSingleton<IDownloadService, DownloadService>();
