@@ -303,7 +303,7 @@
                                FontFamily="Open Sans"
                                FontSize="15"
                                TextTrimming="CharacterEllipsis">
-                        <Run Text="Downloading: "
+                        <Run Text="{loc:Loc Home.DownloadPrefix}"
                              FontFamily="Open Sans"
                              Foreground="#FFFFFFFF" />
                         <Run Text="{Binding DisplayDownloadFileName, Mode=OneWay}"
@@ -441,7 +441,7 @@
                                Stretch="Fill" />
 
                         <TextBlock x:Name="DownloadButtonLabel"
-                                   Text="DOWNLOAD"
+                                   Text="{loc:Loc Home.Button.Download}"
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center"
                                    TextAlignment="Center"
@@ -455,7 +455,7 @@
                                      Value="{x:Static models:GameState.UpdateAvailable}">
                             <Setter TargetName="DownloadButtonLabel"
                                     Property="Text"
-                                    Value="UPDATE" />
+                                    Value="{loc:Loc Home.Button.Update}" />
                         </DataTrigger>
                         <DataTrigger Binding="{Binding GameInfo.State}"
                                      Value="{x:Static models:GameState.Downloading}">
@@ -464,7 +464,7 @@
                                     Value="/images/launcher/downloading_button.png" />
                             <Setter TargetName="DownloadButtonLabel"
                                     Property="Text"
-                                    Value="Downloading..." />
+                                    Value="{loc:Loc Home.Button.Downloading}" />
                         </DataTrigger>
                         <DataTrigger Binding="{Binding GameInfo.State}"
                                      Value="{x:Static models:GameState.Installing}">
@@ -473,7 +473,7 @@
                                     Value="/images/launcher/downloading_button.png" />
                             <Setter TargetName="DownloadButtonLabel"
                                     Property="Text"
-                                    Value="Updating..." />
+                                    Value="{loc:Loc Home.Button.Updating}" />
                         </DataTrigger>
                         <DataTrigger Binding="{Binding GameInfo.State}"
                                      Value="{x:Static models:GameState.Ready}">
@@ -482,7 +482,7 @@
                                     Value="/images/launcher/start_button.png" />
                             <Setter TargetName="DownloadButtonLabel"
                                     Property="Text"
-                                    Value="START" />
+                                    Value="{loc:Loc Home.Button.Start}" />
                         </DataTrigger>
                         <Trigger Property="IsMouseOver"
                                  Value="True">

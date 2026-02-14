@@ -221,7 +221,7 @@
             <Grid>
                 <Image Source="/images/launcher/login_button_background.png"
                        Stretch="Fill" />
-                <TextBlock Text="Logout"
+                <TextBlock Text="{loc:Loc Login.Logout}"
                            HorizontalAlignment="Center"
                            VerticalAlignment="Center"
                            Margin="0,0,0,0"
@@ -277,7 +277,7 @@
                        Height="25"
                        Stretch="Fill"
                        RenderOptions.BitmapScalingMode="HighQuality" />
-                <TextBlock Text="Website"
+                <TextBlock Text="{loc:Loc Settings.Website}"
                            Margin="6,0,0,0"
                            VerticalAlignment="Center"
                            Foreground="#EAF1FF"
@@ -943,7 +943,7 @@
                             BorderThickness="0,0,1,0"
                             Padding="16,18">
                         <DockPanel>
-                            <TextBlock Text="Settings"
+                            <TextBlock Text="{loc:Loc Settings.Title}"
                                        DockPanel.Dock="Top"
                                        Foreground="#FFFFFFFF"
                                        FontFamily="Open Sans"
@@ -989,7 +989,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock x:Name="SettingsTitleText"
-                                           Text="General"
+                                           Text="{loc:Loc Settings.General}"
                                            Foreground="#FFFFFFFF"
                                            FontFamily="Open Sans"
                                            FontSize="22"
@@ -1023,7 +1023,7 @@
                                            BasedOn="{StaticResource SettingsOverlayScrollBarStyle}" />
                                 </ScrollViewer.Resources>
                                 <StackPanel Margin="0,0,20,0">
-                                    <TextBlock Text="Full Screen"
+                                    <TextBlock Text="{loc:Loc Settings.General.FullScreen}"
                                                Foreground="#FFFFFFFF"
                                                FontFamily="Open Sans"
                                                FontSize="15"
@@ -1036,14 +1036,14 @@
                                             Margin="0,0,0,18">
                                         <StackPanel>
                                             <RadioButton x:Name="FullscreenOnRadio"
-                                                         Content="On"
+                                                         Content="{loc:Loc Settings.General.On}"
                                                          GroupName="FullscreenModeGroup"
                                                          IsChecked="{Binding IsFullScreenOn, Mode=TwoWay}"
                                                          Style="{StaticResource SettingsDotRadioButtonStyle}"
                                                          FontSize="13"
                                                          Margin="0,0,0,6" />
                                             <RadioButton x:Name="FullscreenOffRadio"
-                                                         Content="Off"
+                                                         Content="{loc:Loc Settings.General.Off}"
                                                          GroupName="FullscreenModeGroup"
                                                          IsChecked="{Binding IsFullScreenOff, Mode=TwoWay}"
                                                          Style="{StaticResource SettingsDotRadioButtonStyle}"
@@ -1051,7 +1051,7 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <TextBlock Text="Environment"
+                                    <TextBlock Text="{loc:Loc Settings.General.Environment}"
                                                Foreground="#FFFFFFFF"
                                                FontFamily="Open Sans"
                                                FontSize="15"
@@ -1064,14 +1064,14 @@
                                             Margin="0,0,0,18">
                                         <StackPanel>
                                             <RadioButton x:Name="GraphicsDirectXRadio"
-                                                         Content="DirectX"
+                                                         Content="{loc:Loc Settings.General.DirectX}"
                                                          GroupName="GraphicsModeGroup"
                                                          IsChecked="{Binding IsGraphicsDirectX, Mode=TwoWay}"
                                                          Style="{StaticResource SettingsDotRadioButtonStyle}"
                                                          FontSize="13"
                                                          Margin="0,0,0,6" />
                                             <RadioButton x:Name="GraphicsOpenGlRadio"
-                                                         Content="OpenGL"
+                                                         Content="{loc:Loc Settings.General.OpenGL}"
                                                          GroupName="GraphicsModeGroup"
                                                          IsChecked="{Binding IsGraphicsOpenGl, Mode=TwoWay}"
                                                          Style="{StaticResource SettingsDotRadioButtonStyle}"
@@ -1079,7 +1079,7 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <TextBlock Text="Screen Size"
+                                    <TextBlock Text="{loc:Loc Settings.General.ScreenSize}"
                                                Foreground="#FFFFFFFF"
                                                FontFamily="Open Sans"
                                                FontSize="15"
@@ -1096,7 +1096,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0"
-                                                       Text="Resolution"
+                                                       Text="{loc:Loc Settings.General.Resolution}"
                                                        Foreground="#17294E"
                                                        FontFamily="Open Sans"
                                                        FontSize="12"
@@ -1113,7 +1113,7 @@
                                         </Grid>
                                     </Border>
 
-                                    <TextBlock Text="Screen Bit"
+                                    <TextBlock Text="{loc:Loc Settings.General.ScreenBit}"
                                                Foreground="#FFFFFFFF"
                                                FontFamily="Open Sans"
                                                FontSize="15"
@@ -1141,7 +1141,7 @@
                                         </StackPanel>
                                     </Border>
 
-                                    <TextBlock Text="Sound Setting"
+                                    <TextBlock Text="{loc:Loc Settings.General.SoundSetting}"
                                                Foreground="#FFFFFFFF"
                                                FontFamily="Open Sans"
                                                FontSize="15"
@@ -1154,26 +1154,26 @@
                                             Margin="0,0,0,18">
                                         <StackPanel>
                                             <CheckBox x:Name="SoundFxCheckBox"
-                                                      Content="Fx On"
+                                                      Content="{loc:Loc Settings.General.SoundFxOn}"
                                                       IsChecked="{Binding SoundFxEnabled, Mode=TwoWay}"
                                                       Style="{StaticResource SettingsDotCheckBoxStyle}"
                                                       FontSize="13"
                                                       Margin="0,0,0,6" />
                                             <CheckBox x:Name="SoundBgmCheckBox"
-                                                      Content="BGM On"
+                                                      Content="{loc:Loc Settings.General.SoundBgmOn}"
                                                       IsChecked="{Binding SoundBgmEnabled, Mode=TwoWay}"
                                                       Style="{StaticResource SettingsDotCheckBoxStyle}"
                                                       FontSize="13"
                                                       Margin="0,0,0,6" />
                                             <CheckBox x:Name="Sound3DCheckBox"
-                                                      Content="3D On"
+                                                      Content="{loc:Loc Settings.General.Sound3DOn}"
                                                       IsChecked="{Binding Sound3DEnabled, Mode=TwoWay}"
                                                       Style="{StaticResource SettingsDotCheckBoxStyle}"
                                                       FontSize="13" />
                                         </StackPanel>
                                     </Border>
 
-                                    <TextBlock Text="FPS (FramePerSecond)"
+                                    <TextBlock Text="{loc:Loc Settings.General.Fps}"
                                                Foreground="#FFFFFFFF"
                                                FontFamily="Open Sans"
                                                FontSize="15"
@@ -1237,7 +1237,7 @@
                                            BasedOn="{StaticResource SettingsOverlayScrollBarStyle}" />
                                 </ScrollViewer.Resources>
                                 <StackPanel Margin="0,0,20,0">
-                                    <TextBlock Text="Client Language"
+                                    <TextBlock Text="{loc:Loc Settings.User.ClientLanguage}"
                                                Foreground="#FFFFFFFF"
                                                FontFamily="Open Sans"
                                                FontSize="15"
@@ -1254,7 +1254,7 @@
                                                 <ColumnDefinition Width="Auto" />
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Grid.Column="0"
-                                                       Text="Language Selection"
+                                                       Text="{loc:Loc Settings.User.LanguageSelection}"
                                                        Foreground="#17294E"
                                                        FontFamily="Open Sans"
                                                        FontSize="12"
@@ -1265,12 +1265,13 @@
                                                       Width="122"
                                                       Style="{StaticResource SettingsResolutionComboBoxStyle}"
                                                       FontSize="12"
+                                                      SelectionChanged="LauncherLanguageComboBox_SelectionChanged"
                                                       PreviewMouseLeftButtonDown="ScreenSizeComboBox_PreviewMouseLeftButtonDown"
                                                       Margin="8,0,0,0" />
                                         </Grid>
                                     </Border>
 
-                                    <TextBlock Text="Directory"
+                                    <TextBlock Text="{loc:Loc Settings.User.Directory}"
                                                Foreground="#FFFFFFFF"
                                                FontFamily="Open Sans"
                                                FontSize="15"
@@ -1303,7 +1304,7 @@
                                                     Width="90"
                                                     Height="28"
                                                     Style="{StaticResource SettingsBrowseButtonStyle}"
-                                                    Content="Browse"
+                                                    Content="{loc:Loc Settings.Browse}"
                                                     Click="BrowseInstallPathButton_Click" />
                                         </Grid>
                                     </Border>
@@ -1322,11 +1323,11 @@
                                            Fill="Transparent" />
                                 <Button Grid.Column="1"
                                         Style="{StaticResource SettingsSaveImageButtonStyle}"
-                                        Content="SAVE"
+                                        Content="{loc:Loc Settings.Save}"
                                         Click="SettingsSaveButton_Click" />
                                 <Button Grid.Column="3"
                                         Style="{StaticResource SettingsDefaultImageButtonStyle}"
-                                        Content="DEFAULT"
+                                        Content="{loc:Loc Settings.Default}"
                                         Click="SettingsDefaultButton_Click" />
                             </Grid>
                         </Grid>
