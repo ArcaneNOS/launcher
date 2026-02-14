@@ -588,7 +588,7 @@
                                      VerticalContentAlignment="Center"
                                      Text="{Binding Username, UpdateSourceTrigger=PropertyChanged}" />
 
-                            <TextBlock Text="Username/Email"
+                            <TextBlock Text="{loc:Loc Login.UsernameEmail}"
                                        Foreground="#2B4368"
                                        FontSize="13"
                                        VerticalAlignment="Center"
@@ -634,7 +634,7 @@
                                          LostFocus="PasswordBox_FocusChanged" />
 
                             <TextBlock x:Name="PasswordPlaceholder"
-                                       Text="Password"
+                                       Text="{loc:Loc Login.Password}"
                                        Foreground="#2B4368"
                                        FontSize="13"
                                        VerticalAlignment="Center"
@@ -654,13 +654,13 @@
 
                         <CheckBox Grid.Column="0"
                                   Style="{StaticResource LoginRememberCheckBoxStyle}"
-                                  Content="Don't log me out?"
+                                  Content="{loc:Loc Login.DontLogMeOut}"
                                   IsChecked="{Binding RememberMe}"
                                   VerticalAlignment="Center" />
 
                         <TextBlock Grid.Column="1"
                                    Style="{StaticResource ForgotPasswordTextStyle}"
-                                   Text="Forgot password?"
+                                   Text="{loc:Loc Login.ForgotPassword}"
                                    VerticalAlignment="Center" />
                     </Grid>
 
@@ -676,14 +676,14 @@
 
                         <ui:Button Grid.Column="0"
                                    Style="{StaticResource LoginImageButtonStyle}"
-                                   Content="LOGIN"
+                                   Content="{Binding LoginButtonText}"
                                    IsEnabled="{Binding IsLoggingIn, Converter={StaticResource InverseBoolConverter}}"
                                    Command="{Binding LoginCommand}" />
 
                         <ui:Button Grid.Column="2"
                                    Style="{StaticResource RegisterImageButtonStyle}"
                                    Margin="-10,0,0,0"
-                                   Content="REGISTRATION" />
+                                   Content="{loc:Loc Login.Registration}" />
                     </Grid>
                 </Grid>
 

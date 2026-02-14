@@ -21,7 +21,6 @@ public partial class HomeViewModel : ViewModelBase
     private readonly List<LatestNewsInfo> _latestNewsArticles = new();
     private readonly List<int> _thumbnailNewsIndices = new();
     private int _selectedNewsIndex = -1;
-    private const string NoDownloadDataText = "none";
 
     // Game state
     [ObservableProperty] private bool _canPlay;
@@ -99,7 +98,7 @@ public partial class HomeViewModel : ViewModelBase
 
     public string DisplayDownloadPercent => DownloadProgress is { TotalBytes: > 0 }
         ? $"{DisplayDownloadProgressPercentage:0.0}%"
-        : NoDownloadDataText;
+        : _localization["Common.None"];
 
     public string DisplayDownloadFileName
     {
@@ -108,7 +107,7 @@ public partial class HomeViewModel : ViewModelBase
             var raw = DownloadProgress?.FileName;
             if (string.IsNullOrWhiteSpace(raw))
             {
-                return NoDownloadDataText;
+                return _localization["Common.None"];
             }
 
             string fileName;
@@ -131,11 +130,11 @@ public partial class HomeViewModel : ViewModelBase
 
     public string DisplayDownloadTotalSize => DownloadProgress is { TotalBytes: > 0 }
         ? DownloadProgress.FormattedTotal
-        : NoDownloadDataText;
+        : _localization["Common.None"];
 
     public string DisplayDownloadSpeed => DownloadProgress is { SpeedBytesPerSecond: > 0 }
         ? DownloadProgress.FormattedSpeed
-        : NoDownloadDataText;
+        : _localization["Common.None"];
 
     private void OnGameStateChanged(object? sender, GameState state)
     {
@@ -164,6 +163,10 @@ public partial class HomeViewModel : ViewModelBase
     {
         UpdatePlayButton();
         OnPropertyChanged(nameof(LoginButtonText));
+        OnPropertyChanged(nameof(DisplayDownloadPercent));
+        OnPropertyChanged(nameof(DisplayDownloadFileName));
+        OnPropertyChanged(nameof(DisplayDownloadTotalSize));
+        OnPropertyChanged(nameof(DisplayDownloadSpeed));
     }
 
     private void UpdatePlayButton()

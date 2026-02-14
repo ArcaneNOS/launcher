@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Effects;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Launcher.Core;
 using Launcher.Models;
 using Launcher.Services.Interfaces;
@@ -16,10 +17,10 @@ using Drawing = System.Drawing;
 
 namespace Launcher;
 
-public class SettingsPageItem
+public partial class SettingsPageItem : ObservableObject
 {
-    public string Title { get; set; } = string.Empty;
-    public string Id { get; set; } = string.Empty;
+    [ObservableProperty] private string _title = string.Empty;
+    [ObservableProperty] private string _id = string.Empty;
 }
 
 
@@ -36,13 +37,16 @@ public partial class MainWindow : Window
     private readonly IReadOnlyList<LauncherLanguageInfo> _availableLauncherLanguages;
     private readonly GeneralSettingsOverlayViewModel _generalSettingsOverlayViewModel = new();
     private readonly Forms.NotifyIcon _trayIcon;
+    private readonly Forms.ToolStripMenuItem _trayOpenLauncherMenuItem;
+    private readonly Forms.ToolStripMenuItem _trayExitMenuItem;
     private readonly BlurEffect _settingsBlurEffect = new() { Radius = 10 };
     private bool _isShuttingDown;
+    private bool _isLoadingUserSettingsControls;
 
     public List<SettingsPageItem> SettingsPages { get; } = new()
     {
-        new() { Title = "General", Id = "General" },
-        new() { Title = "User Settings", Id = "User" }
+        new() { Id = "General" },
+        new() { Id = "User" }
     };
 
     private readonly ISnackbarService _snackbarService;
@@ -74,6 +78,7 @@ public partial class MainWindow : Window
         _availableLauncherLanguages = _localizationService.AvailableLanguages
             .Select(c => new LauncherLanguageInfo(c))
             .ToList();
+        _localizationService.LanguageChanged += OnLanguageChanged;
 
         InitializeComponent();
         GeneralSettingsContent.DataContext = _generalSettingsOverlayViewModel;
@@ -92,16 +97,22 @@ public partial class MainWindow : Window
 
         _trayIcon = new Forms.NotifyIcon
         {
-            Text = "MythicTale Launcher",
+            Text = _localizationService["AppTitle"],
             Icon = Drawing.SystemIcons.Application,
             Visible = false
         };
 
         var trayMenu = new Forms.ContextMenuStrip();
-        trayMenu.Items.Add("Open Launcher", null, (_, _) => RestoreFromTray());
-        trayMenu.Items.Add("Exit", null, (_, _) => TryExitFromTray());
+        _trayOpenLauncherMenuItem = new Forms.ToolStripMenuItem();
+        _trayOpenLauncherMenuItem.Click += (_, _) => RestoreFromTray();
+        _trayExitMenuItem = new Forms.ToolStripMenuItem();
+        _trayExitMenuItem.Click += (_, _) => TryExitFromTray();
+        trayMenu.Items.Add(_trayOpenLauncherMenuItem);
+        trayMenu.Items.Add(_trayExitMenuItem);
         _trayIcon.ContextMenuStrip = trayMenu;
         _trayIcon.DoubleClick += (_, _) => RestoreFromTray();
+
+        RefreshLocalizedStaticTexts();
     }
 
     public MainViewModel ViewModel { get; }
@@ -135,19 +146,23 @@ public partial class MainWindow : Window
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         if (_isShuttingDown)
+        {
+            _localizationService.LanguageChanged -= OnLanguageChanged;
             return;
+        }
 
         if (IsGameRunning())
         {
             e.Cancel = true;
             System.Windows.MessageBox.Show(
-                "Close the game before closing the launcher.",
-                "Launcher",
+                _localizationService["Main.Warning.CloseGameBeforeClosing"],
+                _localizationService["AppTitle"],
                 System.Windows.MessageBoxButton.OK,
                 System.Windows.MessageBoxImage.Information);
             return;
         }
 
+        _localizationService.LanguageChanged -= OnLanguageChanged;
         _trayIcon.Visible = false;
         _trayIcon.Dispose();
     }
@@ -177,8 +192,8 @@ public partial class MainWindow : Window
             !_configDatSettingsService.TryLoad(installPath, _settingsService.Settings, out var loadError))
         {
             System.Windows.MessageBox.Show(
-                $"Unable to load game settings from Config.dat.\n{loadError}",
-                "Settings",
+                _localizationService.GetString("Main.Settings.LoadConfigDatError", loadError),
+                _localizationService["Settings.Title"],
                 System.Windows.MessageBoxButton.OK,
                 System.Windows.MessageBoxImage.Information);
         }
@@ -213,8 +228,8 @@ public partial class MainWindow : Window
             !_configDatSettingsService.TrySave(installPath, _settingsService.Settings, out var saveError))
         {
             System.Windows.MessageBox.Show(
-                $"Unable to save game settings to Config.dat.\n{saveError}",
-                "Settings",
+                _localizationService.GetString("Main.Settings.SaveConfigDatError", saveError),
+                _localizationService["Settings.Title"],
                 System.Windows.MessageBoxButton.OK,
                 System.Windows.MessageBoxImage.Warning);
         }
@@ -235,8 +250,8 @@ public partial class MainWindow : Window
             !_configDatSettingsService.TrySave(installPath, _settingsService.Settings, out var saveError))
         {
             System.Windows.MessageBox.Show(
-                $"Unable to save default settings to Config.dat.\n{saveError}",
-                "Settings",
+                _localizationService.GetString("Main.Settings.SaveDefaultConfigDatError", saveError),
+                _localizationService["Settings.Title"],
                 System.Windows.MessageBoxButton.OK,
                 System.Windows.MessageBoxImage.Warning);
         }
@@ -248,7 +263,7 @@ public partial class MainWindow : Window
     {
         using var dialog = new Forms.FolderBrowserDialog
         {
-            Description = "Select installation directory",
+            Description = _localizationService["Main.Settings.SelectInstallDirectory"],
             UseDescriptionForTitle = true,
             SelectedPath = string.IsNullOrWhiteSpace(InstallPathTextBox.Text)
                 ? @"C:\Arcane"
@@ -266,8 +281,8 @@ public partial class MainWindow : Window
         if (IsGameRunning())
         {
             System.Windows.MessageBox.Show(
-                "Close the game before logging out.",
-                "Launcher",
+                _localizationService["Main.Warning.CloseGameBeforeLogout"],
+                _localizationService["AppTitle"],
                 System.Windows.MessageBoxButton.OK,
                 System.Windows.MessageBoxImage.Information);
             return;
@@ -358,7 +373,7 @@ public partial class MainWindow : Window
         if (!string.IsNullOrWhiteSpace(_settingsService.Settings.LastUsername))
             return _settingsService.Settings.LastUsername.Trim();
 
-        return "Account";
+        return _localizationService["Main.AccountDefault"];
     }
 
     private bool IsGameRunning() => _gameService.GameInfo.State == GameState.Running;
@@ -384,8 +399,8 @@ public partial class MainWindow : Window
         if (IsGameRunning())
         {
             System.Windows.MessageBox.Show(
-                "Close the game before exiting the launcher.",
-                "Launcher",
+                _localizationService["Main.Warning.CloseGameBeforeExit"],
+                _localizationService["AppTitle"],
                 System.Windows.MessageBoxButton.OK,
                 System.Windows.MessageBoxImage.Information);
             return;
@@ -417,30 +432,38 @@ public partial class MainWindow : Window
         {
             case "General":
                 if (GeneralSettingsContent != null) GeneralSettingsContent.Visibility = Visibility.Visible;
-                if (SettingsTitleText != null) SettingsTitleText.Text = "General";
+                if (SettingsTitleText != null) SettingsTitleText.Text = _localizationService["Settings.General"];
                 break;
             case "User":
                 if (UserSettingsContent != null) UserSettingsContent.Visibility = Visibility.Visible;
-                if (SettingsTitleText != null) SettingsTitleText.Text = "User Settings";
+                if (SettingsTitleText != null) SettingsTitleText.Text = _localizationService["Settings.UserSettings"];
                 break;
         }
     }
 
     private void LoadUserSettingsControls()
     {
-        var settings = _settingsService.Settings;
-        InstallPathTextBox.Text = settings.InstallPath ?? string.Empty;
+        _isLoadingUserSettingsControls = true;
+        try
+        {
+            var settings = _settingsService.Settings;
+            InstallPathTextBox.Text = settings.InstallPath ?? string.Empty;
 
-        var languageCode = string.IsNullOrWhiteSpace(settings.Language)
-            ? _localizationService.CurrentCulture.TwoLetterISOLanguageName
-            : settings.Language.Trim();
+            var languageCode = string.IsNullOrWhiteSpace(settings.Language)
+                ? _localizationService.CurrentCulture.TwoLetterISOLanguageName
+                : settings.Language.Trim();
 
-        var selectedLanguage = _availableLauncherLanguages
-            .FirstOrDefault(l => l.Culture.TwoLetterISOLanguageName.Equals(
-                languageCode,
-                StringComparison.OrdinalIgnoreCase));
+            var selectedLanguage = _availableLauncherLanguages
+                .FirstOrDefault(l => l.Culture.TwoLetterISOLanguageName.Equals(
+                    languageCode,
+                    StringComparison.OrdinalIgnoreCase));
 
-        LauncherLanguageComboBox.SelectedItem = selectedLanguage ?? _availableLauncherLanguages.FirstOrDefault();
+            LauncherLanguageComboBox.SelectedItem = selectedLanguage ?? _availableLauncherLanguages.FirstOrDefault();
+        }
+        finally
+        {
+            _isLoadingUserSettingsControls = false;
+        }
     }
 
     private void ApplyUserSettingsControls()
@@ -456,11 +479,63 @@ public partial class MainWindow : Window
         _localizationService.SetLanguage(languageCode);
     }
 
+    private void LauncherLanguageComboBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (_isLoadingUserSettingsControls)
+            return;
+
+        if (LauncherLanguageComboBox.SelectedItem is not LauncherLanguageInfo selectedLanguage)
+            return;
+
+        var languageCode = selectedLanguage.Culture.TwoLetterISOLanguageName;
+        _settingsService.Settings.Language = languageCode;
+        _localizationService.SetLanguage(languageCode);
+    }
+
     private static string? GetConfigDatPath(string? installPath)
     {
         return string.IsNullOrWhiteSpace(installPath)
             ? null
             : Path.Combine(installPath, "Config.dat");
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        RefreshLocalizedStaticTexts();
+    }
+
+    private void RefreshLocalizedStaticTexts()
+    {
+        _trayIcon.Text = _localizationService["AppTitle"];
+        _trayOpenLauncherMenuItem.Text = _localizationService["Main.Tray.OpenLauncher"];
+        _trayExitMenuItem.Text = _localizationService["Main.Tray.Exit"];
+
+        foreach (var page in SettingsPages)
+        {
+            page.Title = page.Id switch
+            {
+                "General" => _localizationService["Settings.General"],
+                "User" => _localizationService["Settings.UserSettings"],
+                _ => page.Title
+            };
+        }
+
+        if (SettingsTitleText != null)
+        {
+            SettingsTitleText.Text = SettingsList?.SelectedItem is SettingsPageItem selected
+                ? selected.Id switch
+                {
+                    "User" => _localizationService["Settings.UserSettings"],
+                    _ => _localizationService["Settings.General"]
+                }
+                : _localizationService["Settings.General"];
+        }
+
+        if (string.IsNullOrWhiteSpace(_authService.CurrentUsername) &&
+            string.IsNullOrWhiteSpace(_settingsService.Settings.LastUsername))
+        {
+            AccountUsernameText.Text = _localizationService["Main.AccountDefault"];
+        }
     }
 
     private static bool IsDescendantOf(DependencyObject child, DependencyObject parent)
