@@ -5,6 +5,7 @@
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       xmlns:loc="clr-namespace:Launcher.Core"
+      xmlns:models="clr-namespace:Launcher.Models"
       xmlns:viewmodels="clr-namespace:Launcher.ViewModels"
       mc:Ignorable="d"
       d:DataContext="{d:DesignInstance viewmodels:HomeViewModel}"
@@ -387,6 +388,80 @@
                            Command="{Binding CancelDownloadCommand}" />
 
             </StackPanel>
+
         </Grid>
+
+        <Button Grid.RowSpan="2"
+                Width="186"
+                Height="54"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Bottom"
+                Margin="0,0,0,82"
+                Panel.ZIndex="6"
+                Background="Transparent"
+                BorderBrush="Transparent"
+                BorderThickness="0"
+                Padding="0"
+                Cursor="Hand"
+                FocusVisualStyle="{x:Null}"
+                Command="{Binding PlayCommand}">
+            <Button.Style>
+                <Style TargetType="Button">
+                    <Setter Property="Visibility"
+                            Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding GameInfo.State}"
+                                     Value="{x:Static models:GameState.NotInstalled}">
+                            <Setter Property="Visibility"
+                                    Value="Visible" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding GameInfo.State}"
+                                     Value="{x:Static models:GameState.UpdateAvailable}">
+                            <Setter Property="Visibility"
+                                    Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Button.Style>
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Grid>
+                        <Image x:Name="DownloadButtonImage"
+                               Source="/images/launcher/download_button.png"
+                               Stretch="Fill" />
+
+                        <TextBlock x:Name="DownloadButtonLabel"
+                                   Text="DOWNLOAD"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   TextAlignment="Center"
+                                   FontFamily="Open Sans"
+                                   FontSize="18"
+                                   FontWeight="SemiBold"
+                                   Foreground="#FFFFFFFF" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding GameInfo.State}"
+                                     Value="{x:Static models:GameState.UpdateAvailable}">
+                            <Setter TargetName="DownloadButtonLabel"
+                                    Property="Text"
+                                    Value="UPDATE" />
+                        </DataTrigger>
+                        <Trigger Property="IsMouseOver"
+                                 Value="True">
+                            <Setter TargetName="DownloadButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/download_button_active.png" />
+                        </Trigger>
+                        <Trigger Property="IsPressed"
+                                 Value="True">
+                            <Setter TargetName="DownloadButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/download_button_active.png" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Button.Template>
+        </Button>
     </Grid>
 </Page>
