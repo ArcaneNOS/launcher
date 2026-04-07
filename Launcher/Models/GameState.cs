@@ -21,6 +21,6 @@ public partial class GameInfo : ObservableObject
     [ObservableProperty] private string _installPath = string.Empty;
     [ObservableProperty] private DateTime? _lastPlayed;
     [ObservableProperty] private string _latestVersion = string.Empty;
-    [ObservableProperty] private string _name = "MythicTale";
+    [ObservableProperty] private string _name = "Arcane";
     [ObservableProperty] private GameState _state = GameState.NotInstalled;
 }

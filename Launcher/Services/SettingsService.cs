@@ -16,14 +16,14 @@ public class SettingsService : ISettingsService
     public SettingsService()
     {
         var appData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var launcherFolder = Path.Combine(appData, "MythicTale", "Launcher");
+        var launcherFolder = Path.Combine(appData, "Arcane", "Launcher");
         Directory.CreateDirectory(launcherFolder);
         _settingsPath = Path.Combine(launcherFolder, "settings.json");
 
         // Default installation path
         Settings.InstallPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
-            "MythicTale");
+            "Arcane");
     }
 
     public LauncherSettings Settings { get; private set; } = new();

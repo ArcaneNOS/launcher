@@ -25,7 +25,7 @@ public class AuthService : IAuthService
 
         var appDataPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "MythicTale", "Launcher");
+            "Arcane", "Launcher");
 
         Directory.CreateDirectory(appDataPath);
         _credentialsPath = Path.Combine(appDataPath, ".credentials");
