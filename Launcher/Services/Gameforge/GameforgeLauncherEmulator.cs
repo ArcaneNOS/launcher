@@ -46,7 +46,7 @@ public class GameforgeLauncherEmulator : IGameforgeLauncherEmulator
         // Setup file logging for debugging
         var appDataPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "MythicTale", "Launcher");
+            "Arcane", "Launcher");
         Directory.CreateDirectory(appDataPath);
         _logPath = Path.Combine(appDataPath, "gf_emulator.log");
         File.WriteAllText(_logPath, $"=== GF Emulator Started {DateTime.Now} ==={Environment.NewLine}");

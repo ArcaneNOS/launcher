@@ -18,7 +18,7 @@ public partial class MainViewModel : ViewModelBase
 
     [ObservableProperty] private bool _isLauncherUpdateAvailable;
 
-    [ObservableProperty] private string _title = "MythicTale Launcher";
+    [ObservableProperty] private string _title = "Arcane Launcher";
 
     public MainViewModel(
         IGameService gameService,
