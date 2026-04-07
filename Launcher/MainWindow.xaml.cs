@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Effects;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Launcher.Core;
 using Launcher.Models;
@@ -30,6 +31,7 @@ public partial class MainWindow : Window
     private readonly IAuthService _authService;
     private readonly IGameService _gameService;
     private readonly IHeartbeatService _heartbeatService;
+    private readonly ILauncherUpdateService _launcherUpdateService;
     private readonly ISocialLinksService _socialLinksService;
     private readonly ISettingsService _settingsService;
     private readonly IConfigDatSettingsService _configDatSettingsService;
@@ -40,6 +42,7 @@ public partial class MainWindow : Window
     private readonly Forms.ToolStripMenuItem _trayOpenLauncherMenuItem;
     private readonly Forms.ToolStripMenuItem _trayExitMenuItem;
     private readonly BlurEffect _settingsBlurEffect = new() { Radius = 10 };
+    private bool _hasPromptedForLauncherUpdate;
     private bool _isShuttingDown;
     private bool _isLoadingUserSettingsControls;
 
@@ -56,6 +59,7 @@ public partial class MainWindow : Window
         IAuthService authService,
         IGameService gameService,
         IHeartbeatService heartbeatService,
+        ILauncherUpdateService launcherUpdateService,
         ISocialLinksService socialLinksService,
         ISettingsService settingsService,
         IConfigDatSettingsService configDatSettingsService,
@@ -69,6 +73,7 @@ public partial class MainWindow : Window
         _authService = authService;
         _gameService = gameService;
         _heartbeatService = heartbeatService;
+        _launcherUpdateService = launcherUpdateService;
         _socialLinksService = socialLinksService;
         _settingsService = settingsService;
         _configDatSettingsService = configDatSettingsService;
@@ -125,6 +130,8 @@ public partial class MainWindow : Window
 
         // Initialize main ViewModel
         await ViewModel.InitializeCommand.ExecuteAsync(null);
+        await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+        await PromptForLauncherUpdateAsync();
     }
 
     private void OnContentRendered(object? sender, EventArgs e)
@@ -338,6 +345,46 @@ public partial class MainWindow : Window
     private void WebsiteButton_Click(object sender, RoutedEventArgs e)
     {
         ExternalLinkHelper.Open(_socialLinksService.WebsiteUrl);
+    }
+
+    private async Task PromptForLauncherUpdateAsync()
+    {
+        if (_hasPromptedForLauncherUpdate || !_launcherUpdateService.IsUpdateAvailable)
+            return;
+
+        _hasPromptedForLauncherUpdate = true;
+
+        var latestVersion = _launcherUpdateService.LatestVersion ?? _localizationService["Unknown"];
+        var shouldInstall = System.Windows.MessageBox.Show(
+            _localizationService.GetString("Info.LauncherUpdatePrompt", latestVersion),
+            _localizationService["Info.UpdateAvailable"],
+            System.Windows.MessageBoxButton.YesNo,
+            System.Windows.MessageBoxImage.Information);
+
+        if (shouldInstall != System.Windows.MessageBoxResult.Yes)
+            return;
+
+        try
+        {
+            IsEnabled = false;
+            Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
+
+            await _launcherUpdateService.DownloadUpdateAsync();
+            _launcherUpdateService.ApplyUpdateAndRestart();
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(
+                _localizationService.GetString("Error.LauncherUpdateFailed", ex.Message),
+                _localizationService["Error.Title"],
+                System.Windows.MessageBoxButton.OK,
+                System.Windows.MessageBoxImage.Error);
+        }
+        finally
+        {
+            Mouse.OverrideCursor = null;
+            IsEnabled = true;
+        }
     }
 
     private void ScreenSizeComboBox_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
