@@ -41,7 +41,8 @@ Launcher/
 ## Quick Start
 
 1. Clone the repository
-2. Configure Backblaze B2 credentials in `Services/BackblazeService.cs`
+2. Configure Backblaze B2 credentials via environment variables:
+   `ARCANE_B2_ENDPOINT_URL`, `ARCANE_B2_BUCKET_NAME`, `ARCANE_B2_ACCESS_KEY_ID`, `ARCANE_B2_SECRET_ACCESS_KEY`, `ARCANE_B2_CDN_BASE_URL`
 3. Build and run: `dotnet run`
 4. Configure production API endpoints and social links before shipping
 
@@ -83,7 +84,7 @@ cd tools
 - Launcher self-update service exists, but there is no completed user-facing flow to download and apply launcher updates.
 - Social links still default to generic platform homepages, and the website link still uses a placeholder/default configuration.
 - Default backend endpoints still point to localhost values until production configuration is supplied.
-- Backblaze B2 credentials are hardcoded in source and must be moved to secure configuration before production release.
+- Backblaze B2 credentials must be supplied through environment or CI secrets and are no longer intended to live in source.
 - `AutoUpdate` and `ParallelDownloads` are exposed in settings, but runtime behavior does not fully honor those settings yet.
 - News content can be displayed and switched, but there is no `read more`, article-open, or `view all news` action yet.
 - The repository still contains legacy or unused code paths such as the old `SettingsPage` / `DownloadViewModel` flow that are not part of the current main launcher UX.
