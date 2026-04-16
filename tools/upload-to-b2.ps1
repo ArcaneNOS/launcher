@@ -6,10 +6,19 @@ param(
 )
 
 # Backblaze B2 Configuration
-$Endpoint = "https://s3.eu-central-003.backblazeb2.com"
-$BucketName = "mythictale-client"
-$AccessKeyId = "[removed]"
-$SecretAccessKey = "[removed]"
+$Endpoint = $env:ARCANE_B2_ENDPOINT_URL
+$BucketName = $env:ARCANE_B2_BUCKET_NAME
+$AccessKeyId = $env:ARCANE_B2_ACCESS_KEY_ID
+$SecretAccessKey = $env:ARCANE_B2_SECRET_ACCESS_KEY
+
+if ([string]::IsNullOrWhiteSpace($Endpoint) -or
+    [string]::IsNullOrWhiteSpace($BucketName) -or
+    [string]::IsNullOrWhiteSpace($AccessKeyId) -or
+    [string]::IsNullOrWhiteSpace($SecretAccessKey)) {
+    Write-Host "ERROR: Missing one or more required environment variables." -ForegroundColor Red
+    Write-Host "Required: ARCANE_B2_ENDPOINT_URL, ARCANE_B2_BUCKET_NAME, ARCANE_B2_ACCESS_KEY_ID, ARCANE_B2_SECRET_ACCESS_KEY" -ForegroundColor Yellow
+    exit 1
+}
 
 # Set AWS environment variables for this session
 $env:AWS_ACCESS_KEY_ID = $AccessKeyId
