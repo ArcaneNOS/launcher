@@ -88,6 +88,55 @@ public sealed class HomeViewModelTests
         Assert.False(autoSignIn.ExecuteCalled);
     }
 
+    [Fact]
+    public void DownloadProgressIsVisibleOnlyDuringActiveDownloadStates()
+    {
+        var viewModel = CreateViewModel(new FakeGameService(GameState.Ready));
+
+        viewModel.GameInfo = new GameInfo { State = GameState.Ready };
+        Assert.False(viewModel.ShowDownloadProgress);
+
+        viewModel.GameInfo = new GameInfo { State = GameState.NotInstalled };
+        Assert.False(viewModel.ShowDownloadProgress);
+
+        viewModel.GameInfo = new GameInfo { State = GameState.UpdateAvailable };
+        Assert.False(viewModel.ShowDownloadProgress);
+
+        viewModel.GameInfo = new GameInfo { State = GameState.Downloading };
+        Assert.True(viewModel.ShowDownloadProgress);
+
+        viewModel.GameInfo = new GameInfo { State = GameState.Installing };
+        Assert.True(viewModel.ShowDownloadProgress);
+    }
+
+    [Fact]
+    public void ReadyPlayButtonTextUsesPlayLabel()
+    {
+        var viewModel = CreateViewModel(new FakeGameService(GameState.Ready));
+
+        viewModel.GameInfo = new GameInfo { State = GameState.Ready };
+        viewModel.IsLoggedIn = true;
+
+        Assert.Equal("Play", viewModel.PlayButtonText);
+    }
+
+    private static HomeViewModel CreateViewModel(FakeGameService gameService)
+    {
+        return new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            new FakeSettingsRepository(new LauncherSettings()),
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+    }
+
     private sealed class FakeGameService : IGameService
     {
         public FakeGameService(GameState state)
@@ -176,6 +225,7 @@ public sealed class HomeViewModelTests
                 Theme = settings.Theme,
                 Language = settings.Language,
                 AutoUpdate = settings.AutoUpdate,
+                GameUpdatesEnabled = settings.GameUpdatesEnabled,
                 MinimizeToTray = settings.MinimizeToTray,
                 MaxDownloadSpeedBytesPerSecond = settings.MaxDownloadSpeedBytesPerSecond,
                 ParallelDownloads = settings.ParallelDownloads,

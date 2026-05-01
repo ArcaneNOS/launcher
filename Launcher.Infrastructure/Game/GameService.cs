@@ -2,9 +2,11 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Launcher.Application.Abstractions;
+using Launcher.Domain;
 using Launcher.Domain.Downloads;
 using Launcher.Domain.Game;
 using Launcher.Domain.Manifests;
+using Launcher.Domain.Settings;
 using Launcher.Infrastructure.Gameforge;
 
 namespace Launcher.Infrastructure.Game;
@@ -46,15 +48,23 @@ public class GameService : IGameService
     {
         try
         {
+            var settings = await _settingsRepository.LoadAsync(cancellationToken);
+            NormalizeInstallPath(settings);
+            _currentInstallPath = settings.InstallPath;
+            GameInfo.InstallPath = settings.InstallPath;
+
+            if (!settings.GameUpdatesEnabled)
+            {
+                GameInfo.State = GameState.Ready;
+                GameStateChanged?.Invoke(this, GameInfo.State);
+                return false;
+            }
+
             _remoteManifest = await _cloudStorage.GetManifestAsync(cancellationToken);
             if (_remoteManifest == null)
                 return false;
 
-            var settings = await _settingsRepository.LoadAsync(cancellationToken);
-            _currentInstallPath = settings.InstallPath;
-
             GameInfo.LatestVersion = _remoteManifest.Version;
-            GameInfo.InstallPath = settings.InstallPath;
 
             var localManifestPath = Path.Combine(GameInfo.InstallPath, "manifest.json");
             if (File.Exists(localManifestPath))
@@ -92,6 +102,18 @@ public class GameService : IGameService
         IProgress<DownloadProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
+        var settings = await _settingsRepository.LoadAsync(cancellationToken);
+        NormalizeInstallPath(settings);
+
+        if (!settings.GameUpdatesEnabled)
+        {
+            _currentInstallPath = settings.InstallPath;
+            GameInfo.InstallPath = settings.InstallPath;
+            GameInfo.State = GameState.Ready;
+            GameStateChanged?.Invoke(this, GameInfo.State);
+            return;
+        }
+
         if (_remoteManifest == null)
         {
             await CheckForUpdatesAsync(cancellationToken);
@@ -99,7 +121,6 @@ public class GameService : IGameService
                 throw new InvalidOperationException("Unable to fetch manifest");
         }
 
-        var settings = await _settingsRepository.LoadAsync(cancellationToken);
         _currentInstallPath = settings.InstallPath;
         GameInfo.InstallPath = settings.InstallPath;
         GameInfo.State = GameState.Downloading;
@@ -122,6 +143,12 @@ public class GameService : IGameService
         IProgress<double>? progress = null,
         CancellationToken cancellationToken = default)
     {
+        var settings = await _settingsRepository.LoadAsync(cancellationToken);
+        NormalizeInstallPath(settings);
+
+        if (!settings.GameUpdatesEnabled)
+            return true;
+
         if (_remoteManifest == null)
         {
             await CheckForUpdatesAsync(cancellationToken);
@@ -129,7 +156,6 @@ public class GameService : IGameService
                 return false;
         }
 
-        var settings = await _settingsRepository.LoadAsync(cancellationToken);
         var installPath = settings.InstallPath;
         var totalFiles = _remoteManifest.Files.Count;
         var verifiedFiles = 0;
@@ -177,8 +203,10 @@ public class GameService : IGameService
     public async Task LaunchGameAsync(string? token = null, string? accountName = null)
     {
         var settings = await _settingsRepository.LoadAsync(CancellationToken.None);
+        NormalizeInstallPath(settings);
         var installPath = settings.InstallPath;
-        var exePath = Path.Combine(installPath, "NostaleClientX.exe");
+        var executableName = ResolveGameExecutableName(settings);
+        var exePath = Path.Combine(installPath, executableName);
 
         if (!File.Exists(exePath))
         {
@@ -187,7 +215,7 @@ public class GameService : IGameService
             throw new FileNotFoundException("Game executable not found", exePath);
         }
 
-        var existingProcesses = Process.GetProcessesByName("NostaleClientX");
+        var existingProcesses = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executableName));
         if (existingProcesses.Length > 0)
         {
             throw new InvalidOperationException("Game is already running. Please close the existing instance first.");
@@ -200,7 +228,8 @@ public class GameService : IGameService
                 accountName ?? "Player",
                 token,
                 installPath,
-                settings.GameLanguage);
+                settings.GameLanguage,
+                executableName);
 
             _gameProcess = await _launcherEmulator.LaunchAsync();
         }
@@ -209,7 +238,7 @@ public class GameService : IGameService
             _gameProcess = Process.Start(new ProcessStartInfo
             {
                 FileName = exePath,
-                Arguments = "EntwellNostaleClient",
+                Arguments = settings.GameUpdatesEnabled ? ArcaneProduct.DefaultGameLaunchArgument : string.Empty,
                 WorkingDirectory = installPath,
                 UseShellExecute = true
             });
@@ -282,5 +311,18 @@ public class GameService : IGameService
         await using var stream = File.OpenRead(filePath);
         var hash = await sha256.ComputeHashAsync(stream, cancellationToken);
         return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    private static void NormalizeInstallPath(LauncherSettings settings)
+    {
+        if (string.IsNullOrWhiteSpace(settings.InstallPath))
+            settings.InstallPath = ArcaneProduct.DefaultGameInstallPath;
+    }
+
+    private static string ResolveGameExecutableName(LauncherSettings settings)
+    {
+        return settings.GameUpdatesEnabled
+            ? ArcaneProduct.DefaultGameExecutableName
+            : ArcaneProduct.LocalGameExecutableName;
     }
 }

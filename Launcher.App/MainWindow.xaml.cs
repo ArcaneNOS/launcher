@@ -6,6 +6,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Launcher.App.Core;
 using Launcher.Application.Abstractions;
 using Launcher.Application.Auth;
+using Launcher.Domain;
 using Launcher.Domain.Game;
 using Launcher.Presentation.ViewModels;
 using Launcher.App.Views.Pages;
@@ -104,7 +105,7 @@ public partial class MainWindow : Window
         _trayIcon = new Forms.NotifyIcon
         {
             Text = _localizationService["AppTitle"],
-            Icon = Drawing.SystemIcons.Application,
+            Icon = LoadAppIcon(),
             Visible = false
         };
 
@@ -245,6 +246,7 @@ public partial class MainWindow : Window
         }
 
         await _settingsState.SaveAsync();
+        SetSettingsOverlayVisible(false);
     }
 
     private async void SettingsDefaultButton_Click(object sender, RoutedEventArgs e)
@@ -458,6 +460,8 @@ public partial class MainWindow : Window
         {
             var settings = _settingsState.Current;
             InstallPathTextBox.Text = settings.InstallPath ?? string.Empty;
+            LauncherUpdatesEnabledCheckBox.IsChecked = settings.AutoUpdate;
+            GameUpdatesEnabledCheckBox.IsChecked = settings.GameUpdatesEnabled;
 
             var languageCode = string.IsNullOrWhiteSpace(settings.Language)
                 ? _localizationService.CurrentCulture.TwoLetterISOLanguageName
@@ -479,7 +483,11 @@ public partial class MainWindow : Window
     private void ApplyUserSettingsControls()
     {
         var installPath = InstallPathTextBox.Text?.Trim() ?? string.Empty;
-        _settingsState.Current.InstallPath = installPath;
+        _settingsState.Current.InstallPath = string.IsNullOrWhiteSpace(installPath)
+            ? ArcaneProduct.DefaultGameInstallPath
+            : installPath;
+        _settingsState.Current.AutoUpdate = LauncherUpdatesEnabledCheckBox.IsChecked == true;
+        _settingsState.Current.GameUpdatesEnabled = GameUpdatesEnabledCheckBox.IsChecked == true;
 
         if (LauncherLanguageComboBox.SelectedItem is not LauncherLanguageInfo selectedLanguage)
             return;
@@ -507,6 +515,21 @@ public partial class MainWindow : Window
         return string.IsNullOrWhiteSpace(installPath)
             ? null
             : Path.Combine(installPath, "Config.dat");
+    }
+
+    private static Drawing.Icon LoadAppIcon()
+    {
+        try
+        {
+            using var stream = System.Windows.Application.GetResourceStream(new Uri("app.ico", UriKind.Relative))?.Stream;
+            return stream is null
+                ? Drawing.SystemIcons.Application
+                : new Drawing.Icon(stream);
+        }
+        catch
+        {
+            return Drawing.SystemIcons.Application;
+        }
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)

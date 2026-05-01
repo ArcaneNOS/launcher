@@ -277,17 +277,17 @@
               Background="Transparent"
               Margin="0">
             <!-- Download progress -->
-            <StackPanel
+            <StackPanel x:Name="DownloadProgressPanel"
                         Margin="60,-190,16,15">
                 <StackPanel.Style>
                     <Style TargetType="StackPanel">
                         <Setter Property="Visibility"
-                                Value="Visible" />
+                                Value="Collapsed" />
                         <Style.Triggers>
-                            <DataTrigger Binding="{Binding GameInfo.State}"
-                                         Value="{x:Static models:GameState.Ready}">
+                            <DataTrigger Binding="{Binding ShowDownloadProgress}"
+                                         Value="True">
                                 <Setter Property="Visibility"
-                                        Value="Collapsed" />
+                                        Value="Visible" />
                             </DataTrigger>
                         </Style.Triggers>
                     </Style>
@@ -441,7 +441,7 @@
                                Stretch="Fill" />
 
                         <TextBlock x:Name="DownloadButtonLabel"
-                                   Text="{loc:Loc Home.Button.Download}"
+                                   Text="{Binding PlayButtonText}"
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center"
                                    TextAlignment="Center"
@@ -480,9 +480,6 @@
                             <Setter TargetName="DownloadButtonImage"
                                     Property="Source"
                                     Value="/images/launcher/start_button.png" />
-                            <Setter TargetName="DownloadButtonLabel"
-                                    Property="Text"
-                                    Value="{loc:Loc Home.Button.Start}" />
                         </DataTrigger>
                         <Trigger Property="IsMouseOver"
                                  Value="True">

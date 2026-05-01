@@ -18,14 +18,35 @@ public class GameforgeLauncherEmulatorFactory : IGameforgeLauncherEmulatorFactor
         _logger = logger;
     }
 
-    public IGameforgeLauncherEmulator Create(string accountName, string token, string installPath, int gameLanguage = 0)
+    public IGameforgeLauncherEmulator Create(
+        string accountName,
+        string token,
+        string installPath,
+        int gameLanguage = 0,
+        string? gameExecutable = null)
     {
         return new GameforgeLauncherEmulator(
             accountName,
             token,
             installPath,
             gameLanguage,
-            _settings,
+            CopySettings(gameExecutable),
             _logger);
+    }
+
+    private GameforgeLauncherSettings CopySettings(string? gameExecutable)
+    {
+        return new GameforgeLauncherSettings
+        {
+            PipeName = _settings.PipeName,
+            ClientApplicationId = _settings.ClientApplicationId,
+            PipeReadyTimeoutMs = _settings.PipeReadyTimeoutMs,
+            ConnectionTimeoutMs = _settings.ConnectionTimeoutMs,
+            DisposeTimeoutMs = _settings.DisposeTimeoutMs,
+            KillGameforgeClient = _settings.KillGameforgeClient,
+            GameExecutable = string.IsNullOrWhiteSpace(gameExecutable)
+                ? _settings.GameExecutable
+                : gameExecutable
+        };
     }
 }

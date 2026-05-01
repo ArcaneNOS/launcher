@@ -57,9 +57,12 @@ public partial class MainViewModel : ViewModelBase
             if (!string.IsNullOrEmpty(settings.Language))
                 _localization.SetLanguage(settings.Language);
 
-            var updateResult = await _checkLauncherUpdateUseCase.ExecuteAsync();
-            if (updateResult.Success)
-                IsLauncherUpdateAvailable = updateResult.Value;
+            if (settings.AutoUpdate)
+            {
+                var updateResult = await _checkLauncherUpdateUseCase.ExecuteAsync();
+                if (updateResult.Success)
+                    IsLauncherUpdateAvailable = updateResult.Value;
+            }
 
             await _gameService.CheckForUpdatesAsync();
             GameInfo = _gameService.GameInfo;
