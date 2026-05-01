@@ -80,10 +80,12 @@ public sealed class CredentialStore : ICredentialStore
     public Task ClearAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var arcanePath = GetArcaneCredentialsPath();
-        if (File.Exists(arcanePath))
+        foreach (var path in new[] { GetArcaneCredentialsPath(), GetLegacyCredentialsPath() })
         {
-            File.Delete(arcanePath);
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
         }
 
         return Task.CompletedTask;

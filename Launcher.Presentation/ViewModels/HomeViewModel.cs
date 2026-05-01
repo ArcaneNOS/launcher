@@ -346,7 +346,7 @@ public partial class HomeViewModel : ViewModelBase
         GameInfo.InstalledVersion = _settings.CachedInstalledVersion;
         GameInfo.InstallPath = _settings.InstallPath;
 
-        if (_settings.AutoLoginEnabled)
+        if (!IsLoggedIn && string.IsNullOrWhiteSpace(_currentToken) && _settings.AutoLoginEnabled)
         {
             var result = await _autoSignInUseCase.ExecuteAsync();
             if (result.Success)
