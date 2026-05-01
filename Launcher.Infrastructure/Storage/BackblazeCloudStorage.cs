@@ -5,6 +5,7 @@ using System.Text.Json;
 using Amazon.S3;
 using Amazon.S3.Model;
 using Amazon.S3.Transfer;
+using Launcher.Application.Abstractions;
 using Launcher.Domain.Downloads;
 using Launcher.Domain.Manifests;
 
@@ -13,7 +14,7 @@ namespace Launcher.Infrastructure.Storage;
 /// <summary>
 ///     Cloud storage service implementation using Backblaze B2 via AWS S3-compatible API.
 /// </summary>
-public class BackblazeCloudStorage
+public class BackblazeCloudStorage : ICloudStorageService
 {
     // Backblaze B2 Configuration
     private const string EndpointUrl = "https://s3.eu-central-003.backblazeb2.com";

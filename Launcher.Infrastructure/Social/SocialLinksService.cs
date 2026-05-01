@@ -1,11 +1,12 @@
 using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
+using Launcher.Application.Abstractions;
 using Launcher.Domain.Social;
 
 namespace Launcher.Infrastructure.Social;
 
-public class SocialLinksService
+public class SocialLinksService : ISocialLinksService
 {
     private const string ConfigFileName = "social_links.json";
     private readonly SocialLinksSettings _links;

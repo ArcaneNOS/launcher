@@ -1,9 +1,10 @@
+using Launcher.Application.Abstractions;
 using Launcher.Domain.Settings;
 using System.IO;
 
 namespace Launcher.Infrastructure.Settings;
 
-public class ConfigDatSettingsService
+public class ConfigDatSettingsService : IConfigDatSettingsService
 {
     private const string DirectXGraphicsMode = "DirectX";
     private const string OpenGlGraphicsMode = "OpenGL";

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Launcher.Application.Abstractions;
 using Velopack;
 using Velopack.Sources;
 
@@ -7,7 +8,7 @@ namespace Launcher.Infrastructure.Updates;
 /// <summary>
 ///     Service for managing launcher self-updates using Velopack.
 /// </summary>
-public class LauncherUpdateService
+public class LauncherUpdateService : ILauncherUpdateService
 {
     // Velopack releases URL - Replace with your own
     private const string UpdateUrl = "https://cdn.mythictale.com/launcher/releases";
