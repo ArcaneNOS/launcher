@@ -2,14 +2,14 @@ use std::collections::BTreeMap;
 
 use anyhow::{Result, bail};
 
-const EN_JSON: &str = include_str!("../../Launcher/Resources/Localization/en.json");
-const DE_JSON: &str = include_str!("../../Launcher/Resources/Localization/de.json");
-const FR_JSON: &str = include_str!("../../Launcher/Resources/Localization/fr.json");
-const ES_JSON: &str = include_str!("../../Launcher/Resources/Localization/es.json");
-const IT_JSON: &str = include_str!("../../Launcher/Resources/Localization/it.json");
-const PL_JSON: &str = include_str!("../../Launcher/Resources/Localization/pl.json");
-const CS_JSON: &str = include_str!("../../Launcher/Resources/Localization/cs.json");
-const TR_JSON: &str = include_str!("../../Launcher/Resources/Localization/tr.json");
+const EN_JSON: &str = include_str!("../../Launcher.Infrastructure/Resources/Localization/en.json");
+const DE_JSON: &str = include_str!("../../Launcher.Infrastructure/Resources/Localization/de.json");
+const FR_JSON: &str = include_str!("../../Launcher.Infrastructure/Resources/Localization/fr.json");
+const ES_JSON: &str = include_str!("../../Launcher.Infrastructure/Resources/Localization/es.json");
+const IT_JSON: &str = include_str!("../../Launcher.Infrastructure/Resources/Localization/it.json");
+const PL_JSON: &str = include_str!("../../Launcher.Infrastructure/Resources/Localization/pl.json");
+const CS_JSON: &str = include_str!("../../Launcher.Infrastructure/Resources/Localization/cs.json");
+const TR_JSON: &str = include_str!("../../Launcher.Infrastructure/Resources/Localization/tr.json");
 
 #[derive(Debug, Clone)]
 pub struct LocalizationService {

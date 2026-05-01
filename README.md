@@ -28,23 +28,24 @@ A modern game launcher built with WPF and .NET 8 for downloading, updating, and 
 ## Project Structure
 
 ```
-Launcher/
-├── Core/               # Extensions, converters, utilities
-├── Models/             # Data models (GameManifest, Settings, etc.)
-├── Services/           # Business logic (Download, Game, Settings)
-├── ViewModels/         # MVVM ViewModels
-├── Views/Pages/        # WPF Pages
-├── Assets/             # Images, icons
-└── tools/              # PowerShell scripts for deployment
+Launcher.App/             # WPF application entry point, windows, pages, and resources
+Launcher.Presentation/    # MVVM view models and UI-facing abstractions
+Launcher.Application/     # Use cases and application service contracts
+Launcher.Domain/          # Core product constants, settings, game, and manifest models
+Launcher.Infrastructure/  # Auth, storage, updates, localization, settings, and system adapters
+Launcher.Tests/           # Automated tests
+images/                   # Launcher artwork and static image assets
+tools/                    # PowerShell scripts for manifest generation and deployment
 ```
 
 ## Quick Start
 
-1. Clone the repository
+1. Clone the repository.
 2. Configure Backblaze B2 credentials via environment variables:
    `ARCANE_B2_ENDPOINT_URL`, `ARCANE_B2_BUCKET_NAME`, `ARCANE_B2_ACCESS_KEY_ID`, `ARCANE_B2_SECRET_ACCESS_KEY`, `ARCANE_B2_CDN_BASE_URL`
-3. Build and run: `dotnet run`
-4. Configure production API endpoints and social links before shipping
+3. Configure local launcher settings as needed under `%LOCALAPPDATA%\Arcane\Launcher\settings.json`.
+4. Build and run: `dotnet run --project Launcher.App\Launcher.App.csproj`
+5. Configure production API endpoints and social links before shipping.
 
 ## Deployment
 

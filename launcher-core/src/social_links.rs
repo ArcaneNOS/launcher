@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-const DEFAULT_SOCIAL_LINKS: &str = include_str!("../../Launcher/social_links.json");
+const DEFAULT_SOCIAL_LINKS: &str = include_str!("../../Launcher.Infrastructure/social_links.json");
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]

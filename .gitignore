@@ -60,5 +60,8 @@ nunit-*.xml
 .idea/
 *.iml
 
+# Local git worktrees
+.worktrees/
+
 # Rust
 target/
