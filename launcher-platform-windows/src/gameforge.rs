@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::windows::named_pipe::ServerOptions;
 use tokio::sync::watch;
@@ -70,12 +70,23 @@ impl GameforgeEmulator {
         let token = self.token.clone();
         let session_id = self.session_id.clone();
         let (shutdown_tx, mut shutdown_rx) = watch::channel(false);
+        let (ready_tx, ready_rx) =
+            tokio::sync::oneshot::channel::<std::result::Result<(), String>>();
 
         tokio::spawn(async move {
+            let mut ready_tx = Some(ready_tx);
             loop {
                 let server = match ServerOptions::new().create(&pipe_name) {
-                    Ok(server) => server,
+                    Ok(server) => {
+                        if let Some(ready_tx) = ready_tx.take() {
+                            let _ = ready_tx.send(Ok(()));
+                        }
+                        server
+                    }
                     Err(error) => {
+                        if let Some(ready_tx) = ready_tx.take() {
+                            let _ = ready_tx.send(Err(error.to_string()));
+                        }
                         warn!("failed to create named pipe server: {error}");
                         break;
                     }
@@ -122,6 +133,12 @@ impl GameforgeEmulator {
                 }
             }
         });
+
+        match ready_rx.await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => bail!("failed to create named pipe server: {error}"),
+            Err(_) => bail!("named pipe server stopped before becoming ready"),
+        }
 
         Ok(shutdown_tx)
     }
@@ -193,5 +210,36 @@ mod tests {
         let request = r#"{"id":1,"jsonrpc":"2.0","method":"ClientLibrary.queryGameAccountName"}"#;
         let response = process_json_rpc_request(request, "Player", "token", "session-id");
         assert!(response.contains("Player"));
+    }
+
+    #[tokio::test]
+    async fn pipe_server_accepts_client_immediately_after_spawn_returns() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::windows::named_pipe::ClientOptions;
+
+        let pipe_name = format!("ArcaneLauncherTest{}", Uuid::new_v4().simple());
+        let settings = GameforgeLauncherSettings {
+            pipe_name: pipe_name.clone(),
+            ..GameforgeLauncherSettings::default()
+        };
+        let emulator = GameforgeEmulator::new(settings, "Player", "token", ".", 0);
+        let shutdown = emulator.spawn_pipe_server().await.unwrap();
+
+        let pipe_path = format!(r"\\.\pipe\{pipe_name}");
+        let mut client = ClientOptions::new().open(pipe_path).unwrap();
+        client
+            .write_all(
+                br#"{"id":1,"jsonrpc":"2.0","method":"ClientLibrary.queryAuthorizationCode"}"#,
+            )
+            .await
+            .unwrap();
+
+        let mut response = vec![0; 512];
+        let bytes_read = client.read(&mut response).await.unwrap();
+        let response = String::from_utf8_lossy(&response[..bytes_read]);
+
+        assert!(response.contains("token"));
+
+        let _ = shutdown.send(true);
     }
 }

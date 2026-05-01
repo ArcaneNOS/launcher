@@ -4,7 +4,13 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::{GameManifest, GameState, ManifestDiffReason, VerificationReport, diff_install};
+use crate::{
+    GameManifest, GameState, ManifestDiffReason, TEMPORARY_GAME_UPDATES_ENABLED,
+    VerificationReport, diff_install,
+};
+
+pub const DEFAULT_GAME_EXECUTABLE: &str = "NostaleClientX.exe";
+pub const LOCAL_OVERRIDE_EXECUTABLE: &str = "localhost.exe";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -68,13 +74,20 @@ impl GameStateMachine {
         install_path: impl Into<PathBuf>,
     ) -> Result<GameInfo> {
         let install_path = install_path.into();
+        if !TEMPORARY_GAME_UPDATES_ENABLED {
+            return self.reconcile_local_install(install_path).await;
+        }
+
         let local_manifest_path = install_path.join("manifest.json");
-        let local_executable = install_path.join("NostaleClientX.exe");
+        let default_executable = install_path.join(DEFAULT_GAME_EXECUTABLE);
+        let local_override_executable = install_path.join(LOCAL_OVERRIDE_EXECUTABLE);
 
         self.info.latest_version = manifest.version.clone();
         self.info.install_path = install_path.display().to_string();
 
-        if !local_manifest_path.exists() || !local_executable.exists() {
+        if !local_manifest_path.exists()
+            || (!default_executable.exists() && !local_override_executable.exists())
+        {
             self.info.state = GameState::NotInstalled;
             self.info.installed_version.clear();
             return Ok(self.info.clone());
@@ -90,6 +103,35 @@ impl GameStateMachine {
             GameState::Ready
         };
 
+        Ok(self.info.clone())
+    }
+
+    pub async fn reconcile_local_install(
+        &mut self,
+        install_path: impl Into<PathBuf>,
+    ) -> Result<GameInfo> {
+        let install_path = install_path.into();
+        let local_manifest_path = install_path.join("manifest.json");
+        let default_executable = install_path.join(DEFAULT_GAME_EXECUTABLE);
+        let local_override_executable = install_path.join(LOCAL_OVERRIDE_EXECUTABLE);
+
+        self.info.install_path = install_path.display().to_string();
+
+        if !default_executable.exists() && !local_override_executable.exists() {
+            self.info.state = GameState::NotInstalled;
+            self.info.installed_version.clear();
+            return Ok(self.info.clone());
+        }
+
+        if local_manifest_path.exists() {
+            if let Ok(local_json) = tokio::fs::read_to_string(&local_manifest_path).await {
+                if let Ok(local_manifest) = serde_json::from_str::<GameManifest>(&local_json) {
+                    self.info.installed_version = local_manifest.version;
+                }
+            }
+        }
+
+        self.info.state = GameState::Ready;
         Ok(self.info.clone())
     }
 
@@ -150,6 +192,10 @@ impl GameStateMachine {
     pub fn requested_action(&self, logged_in: bool) -> GameAction {
         match self.info.state {
             GameState::NotInstalled => GameAction::Install,
+            GameState::UpdateAvailable if !TEMPORARY_GAME_UPDATES_ENABLED && logged_in => {
+                GameAction::Launch
+            }
+            GameState::UpdateAvailable if !TEMPORARY_GAME_UPDATES_ENABLED => GameAction::None,
             GameState::UpdateAvailable => GameAction::Update,
             GameState::Ready if logged_in => GameAction::Launch,
             GameState::Error => GameAction::Repair,
@@ -176,5 +222,85 @@ mod tests {
         );
         assert_eq!(game.requested_action(false), GameAction::None);
         assert_eq!(game.requested_action(true), GameAction::Launch);
+    }
+
+    #[test]
+    fn update_available_state_launches_when_updates_are_temporarily_disabled() {
+        let mut game = GameStateMachine::default();
+        game.set_cached_state(
+            GameState::UpdateAvailable,
+            String::from("1.0.0"),
+            String::from(r"C:\Arcane"),
+        );
+
+        assert_eq!(game.requested_action(false), GameAction::None);
+        assert_eq!(game.requested_action(true), GameAction::Launch);
+    }
+
+    #[tokio::test]
+    async fn reconcile_does_not_report_update_when_updates_are_temporarily_disabled() {
+        let temp = tempfile::tempdir().unwrap();
+        tokio::fs::write(temp.path().join("NostaleClientX.exe"), b"exe")
+            .await
+            .unwrap();
+        tokio::fs::write(
+            temp.path().join("manifest.json"),
+            serde_json::to_vec(&GameManifest {
+                version: String::from("1.0.0"),
+                files: Vec::new(),
+                total_size: 0,
+                release_date: Utc::now(),
+                patch_notes: String::new(),
+            })
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+
+        let remote_manifest = GameManifest {
+            version: String::from("2.0.0"),
+            files: Vec::new(),
+            total_size: 0,
+            release_date: Utc::now(),
+            patch_notes: String::new(),
+        };
+        let mut game = GameStateMachine::default();
+
+        let info = game
+            .reconcile_with_manifest(&remote_manifest, temp.path())
+            .await
+            .unwrap();
+
+        assert_eq!(info.state, GameState::Ready);
+        assert_eq!(info.installed_version, "1.0.0");
+    }
+
+    #[tokio::test]
+    async fn local_reconcile_ignores_unreadable_manifest_when_executable_exists() {
+        let temp = tempfile::tempdir().unwrap();
+        tokio::fs::write(temp.path().join("NostaleClientX.exe"), b"exe")
+            .await
+            .unwrap();
+        tokio::fs::write(temp.path().join("manifest.json"), [0xff, 0xfe, 0x00, 0x00])
+            .await
+            .unwrap();
+
+        let mut game = GameStateMachine::default();
+        let info = game.reconcile_local_install(temp.path()).await.unwrap();
+
+        assert_eq!(info.state, GameState::Ready);
+    }
+
+    #[tokio::test]
+    async fn local_reconcile_accepts_localhost_override_as_installed_game() {
+        let temp = tempfile::tempdir().unwrap();
+        tokio::fs::write(temp.path().join("localhost.exe"), b"exe")
+            .await
+            .unwrap();
+
+        let mut game = GameStateMachine::default();
+        let info = game.reconcile_local_install(temp.path()).await.unwrap();
+
+        assert_eq!(info.state, GameState::Ready);
     }
 }

@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::fs::OpenOptions;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,9 +10,10 @@ use anyhow::{Context, Result};
 use launcher_core::{
     AuthApi, AuthStateMachine, DeviceDescriptor, DownloadProgress, DownloadService, GameAction,
     GameManifest, GameState, GameStateMachine, HeartbeatClient, HeartbeatRequest, HttpAuthApi,
-    LatestNewsInfo, LauncherSettings, LocalizationService, ManifestApiClient, NewsApiClient,
-    NewsCarousel, RememberedSession, SettingsStore, SocialLinksSettings, UpdateApiClient,
-    decode_file, encode_file, verify_signed_manifest,
+    LOCAL_OVERRIDE_EXECUTABLE, LatestNewsInfo, LauncherSettings, LocalizationService,
+    ManifestApiClient, NewsApiClient, NewsCarousel, RememberedSession, SettingsStore,
+    SocialLinksSettings, TEMPORARY_GAME_UPDATES_ENABLED, UpdateApiClient, decode_file, encode_file,
+    verify_signed_manifest,
 };
 use launcher_platform_windows::{
     GameforgeEmulator, GameforgeLauncherSettings, LauncherPaths, MachineFingerprint,
@@ -226,6 +227,7 @@ impl DesktopApp {
         if let Some(config_path) = loaded_settings.game_config_path() {
             if config_path.exists() {
                 let _ = decode_file(&config_path, &mut loaded_settings);
+                loaded_settings.apply_temporary_mode();
             }
         }
         let remembered = self
@@ -377,7 +379,9 @@ impl DesktopApp {
         ui.set_news_thumb_1_visible(thumb_1_visible);
         ui.set_news_thumb_2_visible(thumb_2_visible);
         ui.set_news_thumb_3_visible(thumb_3_visible);
-        ui.set_download_status(state.download_status.clone().into());
+        ui.set_download_status(
+            download_status_for_game(&state.game, &state.download_status).into(),
+        );
         ui.set_download_progress(state.download_progress);
         ui.set_update_banner(state.update_banner.clone().into());
         ui.set_error_message(state.last_error.clone().into());
@@ -406,59 +410,76 @@ impl DesktopApp {
 
         let app = self.clone();
         self.runtime.spawn(async move {
-            let settings = { app.state.lock().settings.clone() };
-            let device = app.device_descriptor();
-            let auth_api = HttpAuthApi::new(settings.auth_server_url.clone())?;
-            let response = auth_api
-                .login(launcher_core::LoginRequest {
-                    username: username.clone(),
-                    password,
-                    device,
-                })
-                .await;
+            let result = async {
+                let settings = { app.state.lock().settings.clone() };
+                let device = app.device_descriptor();
+                let auth_api = HttpAuthApi::new(settings.auth_server_url.clone())?;
+                let response = auth_api
+                    .login(launcher_core::LoginRequest {
+                        username: username.clone(),
+                        password,
+                        device,
+                    })
+                    .await;
 
-            match response {
-                Ok(response) => {
-                    let (remembered, settings_to_save) = {
-                        let mut state = app.state.lock();
-                        let remembered = state
-                            .auth
-                            .apply_login_response(&username, auto_login, response)
-                            .context("failed to apply login response")?;
-                        let selected_language = state.settings.language.clone();
-                        state.settings.auto_login_enabled = auto_login;
-                        state.settings.last_username = Some(username.clone());
-                        if !selected_language.is_empty() {
-                            let _ = state.localization.set_language(&selected_language);
+                match response {
+                    Ok(response) => {
+                        let (remembered, settings_to_save) = {
+                            let mut state = app.state.lock();
+                            let remembered = state
+                                .auth
+                                .apply_login_response(&username, auto_login, response)
+                                .context("failed to apply login response")?;
+                            let selected_language = state.settings.language.clone();
+                            state.settings.auto_login_enabled = auto_login;
+                            state.settings.last_username = Some(username.clone());
+                            if !selected_language.is_empty() {
+                                let _ = state.localization.set_language(&selected_language);
+                            }
+                            (remembered, state.settings.clone())
+                        };
+
+                        if remember_me {
+                            save_encrypted_session(&app.paths.session_path, &remembered).await?;
+                        } else {
+                            clear_session(&app.paths.session_path).await?;
+                            app.state.lock().auth.hydrate_remembered(None);
                         }
-                        (remembered, state.settings.clone())
-                    };
 
-                    if remember_me {
-                        save_encrypted_session(&app.paths.session_path, &remembered).await?;
-                    } else {
-                        clear_session(&app.paths.session_path).await?;
-                        app.state.lock().auth.hydrate_remembered(None);
+                        SettingsStore::new(&app.paths.settings_path)
+                            .save(&settings_to_save)
+                            .await?;
+
+                        app.start_heartbeat_loop();
+                        app.clear_error();
+                        app.refresh_ui();
                     }
-
-                    SettingsStore::new(&app.paths.settings_path)
-                        .save(&settings_to_save)
-                        .await?;
-
-                    app.start_heartbeat_loop();
-                    app.clear_error();
-                    app.refresh_ui();
+                    Err(error) => {
+                        app.update_error(format!("Login failed: {error}"));
+                    }
                 }
-                Err(error) => {
-                    app.update_error(format!("Login failed: {error}"));
-                }
+
+                Ok::<(), anyhow::Error>(())
+            }
+            .await;
+
+            if let Err(error) = result {
+                warn!("login task failed: {error}");
+                app.update_error(format!("Login failed: {error}"));
             }
 
+            app.finish_login_attempt();
+        });
+    }
+
+    fn finish_login_attempt(&self) {
+        let app = self.clone();
+        let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = app.ui.upgrade() {
                 ui.set_is_logging_in(false);
                 ui.set_password("".into());
             }
-            Ok::<(), anyhow::Error>(())
+            app.refresh_ui();
         });
     }
 
@@ -569,6 +590,7 @@ impl DesktopApp {
                 state.settings.sound_bgm_enabled = sound_bgm_enabled;
                 state.settings.sound3d_enabled = sound_3d_enabled;
                 state.settings.fps_limit = fps_limit.clamp(30, 200);
+                state.settings.apply_temporary_mode();
                 let selected_language = state.settings.language.clone();
                 let _ = state.localization.set_language(&selected_language);
             }
@@ -830,14 +852,10 @@ impl DesktopApp {
     async fn load_news(&self) -> Result<()> {
         let settings = { self.state.lock().settings.clone() };
         let client = NewsApiClient::new(vec![settings.news_api_url, settings.auth_server_url])?;
-        let articles = client.get_latest_news(4).await.unwrap_or_else(|_| {
-            vec![LatestNewsInfo {
-                title: String::from("Launcher ready"),
-                summary: String::from("No news endpoint responded, so the launcher is showing a local fallback card."),
-                text: String::from("Configure /api/news/articles on the backend to populate the live news carousel."),
-                image: String::new(),
-            }]
-        });
+        let articles = client
+            .get_latest_news(4)
+            .await
+            .unwrap_or_else(|_| fallback_news_articles());
         let images = fetch_news_images(&articles).await;
 
         {
@@ -851,6 +869,10 @@ impl DesktopApp {
 
     async fn check_for_launcher_updates(&self) -> Result<()> {
         let settings = { self.state.lock().settings.clone() };
+        if !settings.auto_update {
+            return Ok(());
+        }
+
         let client = UpdateApiClient::new(settings.api_base_url.clone())?;
         let current_version = env!("CARGO_PKG_VERSION");
         if let Ok(release) = client.fetch_latest_release().await {
@@ -864,6 +886,28 @@ impl DesktopApp {
 
     async fn reconcile_game_state(&self) -> Result<()> {
         let settings = { self.state.lock().settings.clone() };
+        if !TEMPORARY_GAME_UPDATES_ENABLED {
+            let mut game = { self.state.lock().game.clone() };
+            game.reconcile_local_install(PathBuf::from(&settings.install_path))
+                .await?;
+
+            {
+                let mut state = self.state.lock();
+                state.current_manifest = None;
+                state.game = game;
+                state.settings.cached_game_state = state.game.info().state;
+                state.settings.cached_installed_version =
+                    state.game.info().installed_version.clone();
+            }
+
+            let settings = { self.state.lock().settings.clone() };
+            SettingsStore::new(&self.paths.settings_path)
+                .save(&settings)
+                .await?;
+            self.refresh_ui();
+            return Ok(());
+        }
+
         let manifest_client = ManifestApiClient::new(settings.api_base_url.clone())?;
         let signed_manifest = match manifest_client.fetch_signed_manifest().await {
             Ok(manifest) => manifest,
@@ -1026,11 +1070,12 @@ impl DesktopApp {
                 .context("missing authenticated session")?
         };
 
+        let install_path = PathBuf::from(&settings.install_path);
         let emulator = GameforgeEmulator::new(
-            GameforgeLauncherSettings::default(),
+            gameforge_settings_for_install_path(&install_path),
             session.account_name.clone(),
             session.tokens.access_token.clone(),
-            PathBuf::from(&settings.install_path),
+            install_path,
             settings.normalized_game_language(),
         );
 
@@ -1155,6 +1200,7 @@ fn load_or_default_settings(paths: &LauncherPaths) -> Result<LauncherSettings> {
     if let Some(config_path) = settings.game_config_path() {
         if config_path.exists() {
             let _ = decode_file(&config_path, &mut settings);
+            settings.apply_temporary_mode();
         }
     }
     Ok(settings)
@@ -1205,11 +1251,87 @@ async fn persist_settings(path: &std::path::Path, settings: &LauncherSettings) -
     Ok(())
 }
 
+fn fallback_news_articles() -> Vec<LatestNewsInfo> {
+    vec![
+        LatestNewsInfo {
+            title: String::from("Arcane Is Open"),
+            summary: String::from(
+                "The launcher is connected to your local Arcane install and ready to play.",
+            ),
+            text: String::from(
+                "Log in, press Play, and the launcher will start the local client from C:/Arcane using the localhost game executable.",
+            ),
+            image: String::from("embedded://news/arcane-open"),
+        },
+        LatestNewsInfo {
+            title: String::from("Local Client Build"),
+            summary: String::from(
+                "This build temporarily bypasses live game downloads and launcher updates.",
+            ),
+            text: String::from(
+                "The install directory is locked to C:/Arcane while the local test flow is active, so settings stay consistent between launches.",
+            ),
+            image: String::from("embedded://news/local-client"),
+        },
+        LatestNewsInfo {
+            title: String::from("Community Links"),
+            summary: String::from(
+                "Use the launcher header links to reach Arcane channels quickly.",
+            ),
+            text: String::from(
+                "Facebook, Twitch, Discord, and the website link remain available from the home screen and account dropdown.",
+            ),
+            image: String::from("embedded://news/community"),
+        },
+        LatestNewsInfo {
+            title: String::from("Settings Ready"),
+            summary: String::from("Video, sound, language, and FPS options are saved locally."),
+            text: String::from(
+                "Client preferences are written back to the launcher settings and Config.dat when the file is available.",
+            ),
+            image: String::from("embedded://news/settings"),
+        },
+    ]
+}
+
+fn embedded_news_image(url: &str) -> Option<Result<CachedImage>> {
+    let bytes = match url {
+        "embedded://news/arcane-open" => {
+            include_bytes!("../../images/launcher/bg_launcher.png").as_slice()
+        }
+        "embedded://news/local-client" => {
+            include_bytes!("../../images/login/bg_login.png").as_slice()
+        }
+        "embedded://news/community" => include_bytes!("../../images/logo.png").as_slice(),
+        "embedded://news/settings" => {
+            include_bytes!("../../images/login/bottom_left_element.png").as_slice()
+        }
+        _ => return None,
+    };
+
+    Some(decode_cached_image(bytes))
+}
+
+fn decode_cached_image(bytes: &[u8]) -> Result<CachedImage> {
+    let decoded = image::load_from_memory(bytes)?.to_rgba8();
+    Ok(CachedImage {
+        width: decoded.width(),
+        height: decoded.height(),
+        rgba: decoded.into_raw(),
+    })
+}
+
 async fn fetch_news_images(articles: &[LatestNewsInfo]) -> HashMap<String, CachedImage> {
     let mut images = HashMap::new();
     for article in articles {
         let url = article.image.trim();
         if url.is_empty() || images.contains_key(url) {
+            continue;
+        }
+        if let Some(image) = embedded_news_image(url) {
+            if let Ok(image) = image {
+                images.insert(url.to_owned(), image);
+            }
             continue;
         }
         if let Ok(image) = fetch_remote_image(url).await {
@@ -1221,12 +1343,7 @@ async fn fetch_news_images(articles: &[LatestNewsInfo]) -> HashMap<String, Cache
 
 async fn fetch_remote_image(url: &str) -> Result<CachedImage> {
     let bytes = reqwest::get(url).await?.error_for_status()?.bytes().await?;
-    let decoded = image::load_from_memory(&bytes)?.to_rgba8();
-    Ok(CachedImage {
-        width: decoded.width(),
-        height: decoded.height(),
-        rgba: decoded.into_raw(),
-    })
+    decode_cached_image(&bytes)
 }
 
 fn image_for_url(cache: &HashMap<String, CachedImage>, url: &str) -> slint::Image {
@@ -1241,6 +1358,14 @@ fn image_for_url(cache: &HashMap<String, CachedImage>, url: &str) -> slint::Imag
             slint::Image::from_rgba8(buffer)
         })
         .unwrap_or_default()
+}
+
+fn gameforge_settings_for_install_path(install_path: &Path) -> GameforgeLauncherSettings {
+    let mut settings = GameforgeLauncherSettings::default();
+    if !TEMPORARY_GAME_UPDATES_ENABLED && install_path.join(LOCAL_OVERRIDE_EXECUTABLE).exists() {
+        settings.game_executable = String::from(LOCAL_OVERRIDE_EXECUTABLE);
+    }
+    settings
 }
 
 fn language_display_name(code: &str) -> &'static str {
@@ -1274,6 +1399,7 @@ fn language_code_from_display_name(name: &str) -> String {
 fn play_button_variant(game: &GameStateMachine) -> &'static str {
     match game.info().state {
         GameState::Ready | GameState::Running => "start",
+        GameState::UpdateAvailable if !TEMPORARY_GAME_UPDATES_ENABLED => "start",
         GameState::Downloading | GameState::Installing => "downloading",
         _ => "download",
     }
@@ -1283,14 +1409,18 @@ fn play_button_text(game: &GameStateMachine, logged_in: bool) -> String {
     match game.requested_action(logged_in) {
         GameAction::Install => String::from("Download"),
         GameAction::Update => String::from("Update"),
-        GameAction::Launch => String::from("Start"),
+        GameAction::Launch => String::from("Play"),
         GameAction::Repair => String::from("Repair"),
         GameAction::None => match game.info().state {
             launcher_core::GameState::Downloading => String::from("Downloading"),
             launcher_core::GameState::Installing => String::from("Updating"),
             launcher_core::GameState::Running => String::from("Running"),
             launcher_core::GameState::Repairing => String::from("Repairing"),
-            _ => String::from("Start"),
+            launcher_core::GameState::Ready => String::from("Play"),
+            launcher_core::GameState::UpdateAvailable if !TEMPORARY_GAME_UPDATES_ENABLED => {
+                String::from("Play")
+            }
+            _ => String::from("Play"),
         },
     }
 }
@@ -1303,6 +1433,24 @@ fn play_button_enabled(game: &GameStateMachine, logged_in: bool) -> bool {
             | launcher_core::GameState::Running
             | launcher_core::GameState::Repairing
     ) && !matches!(game.requested_action(logged_in), GameAction::None)
+}
+
+fn download_status_for_game(game: &GameStateMachine, current_status: &str) -> String {
+    match game.info().state {
+        launcher_core::GameState::Ready | launcher_core::GameState::UpdateAvailable
+            if !TEMPORARY_GAME_UPDATES_ENABLED =>
+        {
+            String::from("Ready")
+        }
+        launcher_core::GameState::Running => String::from("Game running"),
+        launcher_core::GameState::Downloading | launcher_core::GameState::Installing => {
+            current_status.to_owned()
+        }
+        launcher_core::GameState::NotInstalled if !TEMPORARY_GAME_UPDATES_ENABLED => {
+            String::from("Waiting for C:/Arcane")
+        }
+        _ => current_status.to_owned(),
+    }
 }
 
 fn configure_logging(paths: &LauncherPaths) -> Result<()> {
@@ -1319,6 +1467,124 @@ fn configure_logging(paths: &LauncherPaths) -> Result<()> {
         .finish();
     let _ = tracing::subscriber::set_global_default(subscriber);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn update_available_button_is_presented_as_play() {
+        let mut game = GameStateMachine::default();
+        game.set_cached_state(
+            GameState::UpdateAvailable,
+            String::from("1.0.0"),
+            String::from(r"C:\Arcane"),
+        );
+
+        assert_eq!(play_button_text(&game, false), "Play");
+        assert_eq!(play_button_text(&game, true), "Play");
+        assert_eq!(play_button_variant(&game), "start");
+        assert!(!play_button_enabled(&game, false));
+        assert!(play_button_enabled(&game, true));
+    }
+
+    #[test]
+    fn ready_button_is_labeled_play() {
+        let mut game = GameStateMachine::default();
+        game.set_cached_state(
+            GameState::Ready,
+            String::from("1.0.0"),
+            String::from(r"C:\Arcane"),
+        );
+
+        assert_eq!(play_button_text(&game, false), "Play");
+        assert_eq!(play_button_text(&game, true), "Play");
+    }
+
+    #[test]
+    fn fallback_news_articles_are_real_sample_content() {
+        let articles = fallback_news_articles();
+
+        assert!(articles.len() >= 4);
+        assert!(
+            articles
+                .iter()
+                .all(|article| !article.title.trim().is_empty())
+        );
+        assert!(
+            articles
+                .iter()
+                .all(|article| !article.image.trim().is_empty())
+        );
+        assert!(
+            !articles
+                .iter()
+                .any(|article| article.title == "Launcher ready")
+        );
+    }
+
+    #[test]
+    fn embedded_sample_news_images_decode() {
+        for article in fallback_news_articles() {
+            let image = embedded_news_image(article.image.trim())
+                .expect("sample news image must be bundled")
+                .expect("sample news image must decode");
+
+            assert!(image.width > 0);
+            assert!(image.height > 0);
+            assert!(!image.rgba.is_empty());
+        }
+    }
+
+    #[test]
+    fn temporary_launch_prefers_localhost_override_when_present() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("localhost.exe"), b"exe").unwrap();
+        std::fs::write(temp.path().join("NostaleClientX.exe"), b"exe").unwrap();
+        std::fs::write(temp.path().join("manifest.json"), b"{}").unwrap();
+
+        let settings = gameforge_settings_for_install_path(temp.path());
+
+        assert_eq!(settings.game_executable, "localhost.exe");
+    }
+
+    #[test]
+    fn ready_local_install_status_is_ready_not_idle() {
+        let mut game = GameStateMachine::default();
+        game.set_cached_state(
+            GameState::Ready,
+            String::from("1.0.0"),
+            String::from(r"C:\Arcane"),
+        );
+
+        assert_eq!(download_status_for_game(&game, "Idle"), "Ready");
+    }
+
+    #[test]
+    fn download_progress_bar_markup_is_hidden() {
+        let slint = include_str!("../ui/app.slint");
+        let marker = "source: @image-url(\"../../images/launcher/progressbar_background.png\")";
+        let marker_index = slint.find(marker).expect("progress bar background marker");
+        let progress_block_start = slint[..marker_index]
+            .rfind("Rectangle {")
+            .expect("progress bar rectangle");
+        let progress_block = &slint[progress_block_start..marker_index];
+
+        assert!(progress_block.contains("visible: false;"));
+    }
+
+    #[test]
+    fn login_completion_is_dispatched_on_event_loop() {
+        let source = include_str!("main.rs");
+        let production_source = source
+            .split("#[cfg(test)]")
+            .next()
+            .expect("production source before test module");
+
+        assert!(production_source.contains("fn finish_login_attempt"));
+        assert!(production_source.contains("slint::invoke_from_event_loop"));
+    }
 }
 
 fn main() -> Result<()> {
