@@ -7,8 +7,8 @@ namespace Launcher.Presentation.ViewModels;
 
 public partial class LoginViewModel : ViewModelBase
 {
-    private readonly IAutoSignInUseCase _autoSignInUseCase;
     private readonly ILocalizationService _localization;
+    private readonly ILoadSavedCredentialsUseCase _loadSavedCredentialsUseCase;
     private readonly ISignInUseCase _signInUseCase;
 
     [ObservableProperty] private bool _autoLogin;
@@ -21,11 +21,11 @@ public partial class LoginViewModel : ViewModelBase
 
     public LoginViewModel(
         ISignInUseCase signInUseCase,
-        IAutoSignInUseCase autoSignInUseCase,
+        ILoadSavedCredentialsUseCase loadSavedCredentialsUseCase,
         ILocalizationService localization)
     {
         _signInUseCase = signInUseCase;
-        _autoSignInUseCase = autoSignInUseCase;
+        _loadSavedCredentialsUseCase = loadSavedCredentialsUseCase;
         _localization = localization;
 
         _localization.LanguageChanged += (_, _) => OnPropertyChanged(nameof(LoginButtonText));
@@ -37,9 +37,16 @@ public partial class LoginViewModel : ViewModelBase
 
     public string? CurrentToken { get; private set; }
 
-    public Task InitializeAsync()
+    public async Task InitializeAsync(bool suppressAutoLogin = false)
     {
-        return AutoSignInAsync(showErrors: false);
+        var result = await _loadSavedCredentialsUseCase.ExecuteAsync();
+        if (result.Success)
+        {
+            Username = result.Value.Credentials.Username;
+            Password = result.Value.Credentials.Password;
+            RememberMe = true;
+            AutoLogin = result.Value.AutoLoginEnabled;
+        }
     }
 
     [RelayCommand(AllowConcurrentExecutions = true)]
@@ -92,41 +99,6 @@ public partial class LoginViewModel : ViewModelBase
 
         if (!RememberMe)
             Username = string.Empty;
-    }
-
-    private async Task AutoSignInAsync(bool showErrors)
-    {
-        if (IsLoggingIn)
-            return;
-
-        ClearError();
-        IsLoggingIn = true;
-        OnPropertyChanged(nameof(LoginButtonText));
-
-        try
-        {
-            var result = await _autoSignInUseCase.ExecuteAsync();
-            if (!result.Success)
-            {
-                if (showErrors)
-                    SetError(LocalizeError(result.Error?.Code, result.Error?.Message));
-                return;
-            }
-
-            ApplySuccessfulLogin(result.Value, result.Value.AccountName ?? Username);
-            RememberMe = true;
-            AutoLogin = true;
-        }
-        catch (Exception ex)
-        {
-            if (showErrors)
-                SetError(_localization["Login.ConnectionError"] + " " + ex.Message);
-        }
-        finally
-        {
-            IsLoggingIn = false;
-            OnPropertyChanged(nameof(LoginButtonText));
-        }
     }
 
     private void ApplySuccessfulLogin(AuthResult result, string fallbackUsername)

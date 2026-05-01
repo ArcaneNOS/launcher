@@ -13,12 +13,45 @@ public sealed class LoginViewModelTests
     {
         var viewModel = new LoginViewModel(
             new FakeSignInUseCase(),
-            new FakeAutoSignInUseCase(),
+            new FakeLoadSavedCredentialsUseCase(),
             new FakeLocalizationService());
 
         await viewModel.LoginCommand.ExecuteAsync(null);
 
         Assert.False(string.IsNullOrWhiteSpace(viewModel.ErrorMessage));
+    }
+
+    [Fact]
+    public async Task InitializePrefillsSavedCredentialsWithoutAutoLogin()
+    {
+        var viewModel = new LoginViewModel(
+            new FakeSignInUseCase(),
+            new FakeLoadSavedCredentialsUseCase("erwann", "secret", autoLoginEnabled: false),
+            new FakeLocalizationService());
+
+        await viewModel.InitializeAsync();
+
+        Assert.Equal("erwann", viewModel.Username);
+        Assert.Equal("secret", viewModel.Password);
+        Assert.True(viewModel.RememberMe);
+        Assert.False(viewModel.AutoLogin);
+        Assert.False(viewModel.IsLoggedIn);
+    }
+
+    [Fact]
+    public async Task InitializeSuppressedAutoLoginDoesNotAuthenticate()
+    {
+        var viewModel = new LoginViewModel(
+            new FakeSignInUseCase(),
+            new FakeLoadSavedCredentialsUseCase("erwann", "secret", autoLoginEnabled: true),
+            new FakeLocalizationService());
+
+        await viewModel.InitializeAsync(suppressAutoLogin: true);
+
+        Assert.Equal("erwann", viewModel.Username);
+        Assert.Equal("secret", viewModel.Password);
+        Assert.True(viewModel.AutoLogin);
+        Assert.False(viewModel.IsLoggedIn);
     }
 
     private sealed class FakeSignInUseCase : ISignInUseCase
@@ -29,11 +62,38 @@ public sealed class LoginViewModelTests
         }
     }
 
-    private sealed class FakeAutoSignInUseCase : IAutoSignInUseCase
+    private sealed class FakeLoadSavedCredentialsUseCase : ILoadSavedCredentialsUseCase
     {
-        public Task<ApplicationResult<AuthResult>> ExecuteAsync(CancellationToken cancellationToken = default)
+        private readonly string? _username;
+        private readonly string? _password;
+        private readonly bool _autoLoginEnabled;
+
+        public FakeLoadSavedCredentialsUseCase()
         {
-            return Task.FromResult(ApplicationResult<AuthResult>.Fail("Auth.AutoLoginDisabled", "Auto-login is disabled."));
+        }
+
+        public FakeLoadSavedCredentialsUseCase(string username, string password, bool autoLoginEnabled)
+        {
+            _username = username;
+            _password = password;
+            _autoLoginEnabled = autoLoginEnabled;
+        }
+
+        public Task<ApplicationResult<SavedSignInPreferences>> ExecuteAsync(CancellationToken cancellationToken = default)
+        {
+            if (_username is null || _password is null)
+            {
+                return Task.FromResult(
+                    ApplicationResult<SavedSignInPreferences>.Fail(
+                        "Auth.NoSavedCredentials",
+                        "No saved credentials are available."));
+            }
+
+            return Task.FromResult(
+                ApplicationResult<SavedSignInPreferences>.Ok(
+                    new SavedSignInPreferences(
+                        new SavedCredentials(_username, _password),
+                        _autoLoginEnabled)));
         }
     }
 

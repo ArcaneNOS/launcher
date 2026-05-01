@@ -43,7 +43,7 @@ public partial class LoginWindow : Window
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         FitToCursorMonitor();
-        await ViewModel.InitializeAsync();
+        await ViewModel.InitializeAsync(SuppressAutoLogin);
 
         if (!string.IsNullOrEmpty(ViewModel.Password))
             PasswordBox.Password = ViewModel.Password;

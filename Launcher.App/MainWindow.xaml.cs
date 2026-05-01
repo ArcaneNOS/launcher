@@ -191,8 +191,10 @@ public partial class MainWindow : Window
         AccountArrowRotate.Angle = AccountButton.IsChecked == true ? 180 : 0;
     }
 
-    private void SettingsButton_Click(object sender, RoutedEventArgs e)
+    private async void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
+        await _settingsState.LoadAsync();
+
         var installPath = _settingsState.Current.InstallPath;
         var configDatPath = GetConfigDatPath(installPath);
         if (configDatPath != null &&

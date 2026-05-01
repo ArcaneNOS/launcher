@@ -5,7 +5,7 @@ namespace Launcher.Application.Game;
 
 public interface IPlayGameUseCase
 {
-    Task<ApplicationResult<GameInfo>> ExecuteAsync(
+    Task<ApplicationResult<PlayGameResult>> ExecuteAsync(
         string? token = null,
         string? accountName = null,
         CancellationToken cancellationToken = default);
