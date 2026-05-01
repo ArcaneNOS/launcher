@@ -1,0 +1,541 @@
+using System.IO;
+using System.Text;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Launcher.Application.Abstractions;
+using Launcher.Application.Auth;
+using Launcher.Domain.Downloads;
+using Launcher.Domain.Game;
+using Launcher.Domain.News;
+using Launcher.Domain.Settings;
+using Launcher.Presentation.Abstractions;
+
+namespace Launcher.Presentation.ViewModels;
+
+public partial class HomeViewModel : ViewModelBase
+{
+    private const string DefaultInstallPath = @"C:\Arcane";
+    private readonly IAutoSignInUseCase _autoSignInUseCase;
+    private readonly IDownloadService _downloadService;
+    private readonly IGameService _gameService;
+    private readonly IHeartbeatClient _heartbeatClient;
+    private readonly ILocalizationService _localization;
+    private readonly INewsService _newsService;
+    private readonly ISettingsRepository _settingsRepository;
+    private readonly ISignInUseCase _signInUseCase;
+    private readonly ISignOutUseCase _signOutUseCase;
+    private readonly IUiDispatcher _uiDispatcher;
+    private readonly List<LatestNewsInfo> _latestNewsArticles = new();
+    private readonly List<int> _thumbnailNewsIndices = new();
+    private LauncherSettings _settings = new();
+    private string? _currentToken;
+    private int _selectedNewsIndex = -1;
+
+    [ObservableProperty] private bool _canPlay;
+    [ObservableProperty] private DownloadProgress? _downloadProgress;
+    [ObservableProperty] private GameInfo _gameInfo = new();
+    [ObservableProperty] private bool _isDownloading;
+    [ObservableProperty] private bool _isLoggedIn;
+    [ObservableProperty] private bool _isLoggingIn;
+    [ObservableProperty] private bool _isVerifying;
+    [ObservableProperty] private string _latestNewsSummary = string.Empty;
+    [ObservableProperty] private string _latestNewsText = string.Empty;
+    [ObservableProperty] private string _latestNewsTitle = string.Empty;
+    [ObservableProperty] private string _latestNewsImageUrl = string.Empty;
+    [ObservableProperty] private string _latestNewsThumbnail1Url = string.Empty;
+    [ObservableProperty] private int _latestNewsThumbnail1Index = -1;
+    [ObservableProperty] private string _latestNewsThumbnail2Url = string.Empty;
+    [ObservableProperty] private int _latestNewsThumbnail2Index = -1;
+    [ObservableProperty] private string _latestNewsThumbnail3Url = string.Empty;
+    [ObservableProperty] private int _latestNewsThumbnail3Index = -1;
+    [ObservableProperty] private string _loggedInUsername = string.Empty;
+    [ObservableProperty] private string _password = string.Empty;
+    [ObservableProperty] private string _playButtonText = string.Empty;
+    [ObservableProperty] private bool _rememberMe;
+    [ObservableProperty] private string _username = string.Empty;
+
+    private bool _isInitialized;
+
+    public HomeViewModel(
+        IGameService gameService,
+        IDownloadService downloadService,
+        ILocalizationService localization,
+        INewsService newsService,
+        ISettingsRepository settingsRepository,
+        ISignInUseCase signInUseCase,
+        IAutoSignInUseCase autoSignInUseCase,
+        ISignOutUseCase signOutUseCase,
+        IHeartbeatClient heartbeatClient,
+        IUiDispatcher uiDispatcher)
+    {
+        _gameService = gameService;
+        _downloadService = downloadService;
+        _localization = localization;
+        _newsService = newsService;
+        _settingsRepository = settingsRepository;
+        _signInUseCase = signInUseCase;
+        _autoSignInUseCase = autoSignInUseCase;
+        _signOutUseCase = signOutUseCase;
+        _heartbeatClient = heartbeatClient;
+        _uiDispatcher = uiDispatcher;
+
+        _gameService.GameStateChanged += OnGameStateChanged;
+        _downloadService.ProgressChanged += OnProgressChanged;
+        _localization.LanguageChanged += OnLanguageChanged;
+        _heartbeatClient.SessionInvalidated += OnSessionInvalidated;
+
+        PlayButtonText = _localization["Home.Install"];
+    }
+
+    public string LoginButtonText => IsLoggingIn
+        ? _localization["Login.LoggingIn"]
+        : _localization["Login.Login"];
+
+    public double DisplayDownloadProgressPercentage => DownloadProgress is { TotalBytes: > 0 }
+        ? DownloadProgress.ProgressPercentage
+        : 0;
+
+    public string DisplayDownloadPercent => DownloadProgress is { TotalBytes: > 0 }
+        ? $"{DisplayDownloadProgressPercentage:0.0}%"
+        : _localization["Common.None"];
+
+    public string DisplayDownloadFileName
+    {
+        get
+        {
+            var raw = DownloadProgress?.FileName;
+            if (string.IsNullOrWhiteSpace(raw))
+                return _localization["Common.None"];
+
+            string fileName;
+            try
+            {
+                var normalized = raw.Replace('\\', '/');
+                fileName = Path.GetFileName(normalized);
+            }
+            catch (ArgumentException)
+            {
+                fileName = raw.Trim();
+            }
+
+            if (string.IsNullOrWhiteSpace(fileName))
+                fileName = raw.Trim();
+
+            return fileName.Length > 28 ? $"{fileName[..28]}..." : fileName;
+        }
+    }
+
+    public string DisplayDownloadTotalSize => DownloadProgress is { TotalBytes: > 0 }
+        ? DownloadProgress.FormattedTotal
+        : _localization["Common.None"];
+
+    public string DisplayDownloadSpeed => DownloadProgress is { SpeedBytesPerSecond: > 0 }
+        ? DownloadProgress.FormattedSpeed
+        : _localization["Common.None"];
+
+    private void OnSessionInvalidated(object? sender, string message)
+    {
+        _uiDispatcher.Invoke(() =>
+        {
+            _signOutUseCase.Execute();
+            _heartbeatClient.Stop();
+            _currentToken = null;
+            IsLoggedIn = false;
+            LoggedInUsername = string.Empty;
+            SetError(message);
+        });
+    }
+
+    private void OnGameStateChanged(object? sender, GameState state)
+    {
+        GameInfo = _gameService.GameInfo;
+        UpdatePlayButton();
+
+        if (state is GameState.Ready or GameState.NotInstalled or GameState.UpdateAvailable)
+            SaveCachedState();
+    }
+
+    private void OnProgressChanged(object? sender, DownloadProgress progress)
+    {
+        DownloadProgress = progress;
+    }
+
+    partial void OnDownloadProgressChanged(DownloadProgress? value)
+    {
+        OnPropertyChanged(nameof(DisplayDownloadProgressPercentage));
+        OnPropertyChanged(nameof(DisplayDownloadPercent));
+        OnPropertyChanged(nameof(DisplayDownloadFileName));
+        OnPropertyChanged(nameof(DisplayDownloadTotalSize));
+        OnPropertyChanged(nameof(DisplayDownloadSpeed));
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        UpdatePlayButton();
+        OnPropertyChanged(nameof(LoginButtonText));
+        OnPropertyChanged(nameof(DisplayDownloadPercent));
+        OnPropertyChanged(nameof(DisplayDownloadFileName));
+        OnPropertyChanged(nameof(DisplayDownloadTotalSize));
+        OnPropertyChanged(nameof(DisplayDownloadSpeed));
+    }
+
+    private void UpdatePlayButton()
+    {
+        var baseCanPlay = GameInfo.State switch
+        {
+            GameState.NotInstalled => true,
+            GameState.UpdateAvailable => true,
+            GameState.Ready => true,
+            GameState.Error => true,
+            _ => false
+        };
+
+        PlayButtonText = GameInfo.State switch
+        {
+            GameState.NotInstalled => _localization["Home.Install"],
+            GameState.UpdateAvailable => _localization["Home.Update"],
+            GameState.Downloading => _localization["Home.Downloading"],
+            GameState.Installing => _localization["Home.Installing"],
+            GameState.Ready => _localization["Home.Play"],
+            GameState.Running => _localization["Home.Running"],
+            GameState.Repairing => _localization["Home.Repairing"],
+            GameState.Error => _localization["Home.Repair"],
+            _ => _localization["Home.Play"]
+        };
+
+        CanPlay = baseCanPlay && (GameInfo.State != GameState.Ready || IsLoggedIn);
+        IsDownloading = GameInfo.State is GameState.Downloading or GameState.Installing;
+    }
+
+    partial void OnIsLoggedInChanged(bool value)
+    {
+        UpdatePlayButton();
+    }
+
+    [RelayCommand]
+    private async Task PlayAsync()
+    {
+        try
+        {
+            if (GameInfo.State is GameState.NotInstalled or GameState.UpdateAvailable or GameState.Error)
+                await EnsureInstallPathForDownloadAsync();
+
+            switch (GameInfo.State)
+            {
+                case GameState.NotInstalled:
+                    await _gameService.InstallGameAsync(new Progress<DownloadProgress>(p => DownloadProgress = p));
+                    break;
+                case GameState.UpdateAvailable:
+                    await _gameService.UpdateGameAsync(new Progress<DownloadProgress>(p => DownloadProgress = p));
+                    break;
+                case GameState.Ready:
+                    if (string.IsNullOrWhiteSpace(_currentToken))
+                    {
+                        SetError(_localization["Login.SessionExpired"]);
+                        IsLoggedIn = false;
+                        return;
+                    }
+
+                    await _gameService.LaunchGameAsync(_currentToken, LoggedInUsername);
+                    break;
+                case GameState.Error:
+                    await _gameService.RepairGameAsync(new Progress<DownloadProgress>(p => DownloadProgress = p));
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            SetError(ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private async Task CancelDownloadAsync()
+    {
+        if (_downloadService.IsDownloading)
+            await _downloadService.CancelDownloadAsync();
+    }
+
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private async Task LoginAsync()
+    {
+        if (IsLoggingIn)
+            return;
+
+        if (string.IsNullOrWhiteSpace(Username) || string.IsNullOrWhiteSpace(Password))
+        {
+            SetError(_localization["Login.InvalidCredentials"]);
+            return;
+        }
+
+        ClearError();
+        IsLoggingIn = true;
+        OnPropertyChanged(nameof(LoginButtonText));
+        await Task.Yield();
+
+        try
+        {
+            var result = await _signInUseCase.ExecuteAsync(
+                new SignInRequest(Username, Password, RememberMe, RememberMe));
+
+            if (!result.Success)
+            {
+                SetError(LocalizeError(result.Error?.Code, result.Error?.Message));
+                return;
+            }
+
+            Password = string.Empty;
+            ApplySuccessfulLogin(result.Value, Username);
+        }
+        catch (Exception ex)
+        {
+            SetError(_localization["Login.ConnectionError"] + " " + ex.Message);
+        }
+        finally
+        {
+            IsLoggingIn = false;
+            OnPropertyChanged(nameof(LoginButtonText));
+        }
+    }
+
+    private async Task EnsureInstallPathForDownloadAsync()
+    {
+        if (!string.IsNullOrWhiteSpace(_settings.InstallPath))
+            return;
+
+        _settings.InstallPath = DefaultInstallPath;
+        GameInfo.InstallPath = DefaultInstallPath;
+        await _settingsRepository.SaveAsync(_settings, CancellationToken.None);
+    }
+
+    [RelayCommand]
+    private void Logout()
+    {
+        _signOutUseCase.Execute();
+        _heartbeatClient.Stop();
+        _currentToken = null;
+        IsLoggedIn = false;
+        LoggedInUsername = string.Empty;
+        Password = string.Empty;
+
+        if (!RememberMe)
+            Username = string.Empty;
+    }
+
+    public async Task InitializeAsync()
+    {
+        await LoadLatestNewsAsync();
+
+        if (_isInitialized)
+            return;
+
+        _isInitialized = true;
+        _settings = await _settingsRepository.LoadAsync(CancellationToken.None);
+        GameInfo.State = _settings.CachedGameState;
+        GameInfo.InstalledVersion = _settings.CachedInstalledVersion;
+        GameInfo.InstallPath = _settings.InstallPath;
+
+        if (_settings.AutoLoginEnabled)
+        {
+            var result = await _autoSignInUseCase.ExecuteAsync();
+            if (result.Success)
+            {
+                RememberMe = true;
+                ApplySuccessfulLogin(result.Value, result.Value.AccountName ?? _settings.LastUsername ?? string.Empty);
+            }
+        }
+
+        UpdatePlayButton();
+
+        using var delayCts = new CancellationTokenSource();
+        _ = ShowDelayedVerifyingIndicator(delayCts.Token);
+
+        try
+        {
+            await _gameService.CheckForUpdatesAsync();
+        }
+        finally
+        {
+            delayCts.Cancel();
+            IsVerifying = false;
+        }
+
+        GameInfo = _gameService.GameInfo;
+        UpdatePlayButton();
+        SaveCachedState();
+    }
+
+    private async Task ShowDelayedVerifyingIndicator(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(200, cancellationToken);
+            IsVerifying = true;
+        }
+        catch (TaskCanceledException)
+        {
+        }
+    }
+
+    private async void SaveCachedState()
+    {
+        _settings.CachedGameState = GameInfo.State;
+        _settings.CachedInstalledVersion = GameInfo.InstalledVersion;
+        await _settingsRepository.SaveAsync(_settings, CancellationToken.None);
+    }
+
+    private async Task LoadLatestNewsAsync()
+    {
+        var latestNews = await _newsService.GetLatestNewsAsync(4);
+        _latestNewsArticles.Clear();
+        _latestNewsArticles.AddRange(latestNews);
+        _thumbnailNewsIndices.Clear();
+
+        if (_latestNewsArticles.Count == 0)
+        {
+            LatestNewsTitle = string.Empty;
+            LatestNewsSummary = string.Empty;
+            LatestNewsText = string.Empty;
+            LatestNewsImageUrl = string.Empty;
+            LatestNewsThumbnail1Url = string.Empty;
+            LatestNewsThumbnail1Index = -1;
+            LatestNewsThumbnail2Url = string.Empty;
+            LatestNewsThumbnail2Index = -1;
+            LatestNewsThumbnail3Url = string.Empty;
+            LatestNewsThumbnail3Index = -1;
+            _selectedNewsIndex = -1;
+            return;
+        }
+
+        _selectedNewsIndex = 0;
+        _thumbnailNewsIndices.AddRange(
+            _latestNewsArticles
+                .Select((news, index) => new { news, index })
+                .Where(x => x.index != _selectedNewsIndex && !string.IsNullOrWhiteSpace(x.news.Image))
+                .Select(x => x.index)
+                .Take(3));
+
+        RefreshNewsDisplay();
+    }
+
+    [RelayCommand]
+    private void SelectNews(object? thumbnailSlotParameter)
+    {
+        var thumbnailSlot = thumbnailSlotParameter switch
+        {
+            int i => i,
+            string s when int.TryParse(s, out var parsed) => parsed,
+            _ => -1
+        };
+
+        if (thumbnailSlot < 0 || thumbnailSlot >= _thumbnailNewsIndices.Count || _selectedNewsIndex < 0)
+            return;
+
+        var nextSelectedIndex = _thumbnailNewsIndices[thumbnailSlot];
+        _thumbnailNewsIndices.RemoveAt(thumbnailSlot);
+
+        if (_selectedNewsIndex >= 0 && _selectedNewsIndex < _latestNewsArticles.Count)
+        {
+            var previousMain = _latestNewsArticles[_selectedNewsIndex];
+            if (!string.IsNullOrWhiteSpace(previousMain.Image))
+            {
+                _thumbnailNewsIndices.Remove(_selectedNewsIndex);
+                _thumbnailNewsIndices.Add(_selectedNewsIndex);
+            }
+        }
+
+        _selectedNewsIndex = nextSelectedIndex;
+
+        while (_thumbnailNewsIndices.Count > 3)
+            _thumbnailNewsIndices.RemoveAt(0);
+
+        RefreshNewsDisplay();
+    }
+
+    private void RefreshNewsDisplay()
+    {
+        if (_selectedNewsIndex < 0 || _selectedNewsIndex >= _latestNewsArticles.Count)
+            return;
+
+        var selectedNews = _latestNewsArticles[_selectedNewsIndex];
+        LatestNewsTitle = selectedNews.Title;
+        LatestNewsSummary = selectedNews.Summary;
+        LatestNewsText = FormatNewsBody(selectedNews.Text);
+        LatestNewsImageUrl = selectedNews.Image;
+
+        LatestNewsThumbnail1Index = _thumbnailNewsIndices.Count > 0 ? _thumbnailNewsIndices[0] : -1;
+        LatestNewsThumbnail2Index = _thumbnailNewsIndices.Count > 1 ? _thumbnailNewsIndices[1] : -1;
+        LatestNewsThumbnail3Index = _thumbnailNewsIndices.Count > 2 ? _thumbnailNewsIndices[2] : -1;
+
+        LatestNewsThumbnail1Url = LatestNewsThumbnail1Index >= 0 && LatestNewsThumbnail1Index < _latestNewsArticles.Count
+            ? _latestNewsArticles[LatestNewsThumbnail1Index].Image
+            : string.Empty;
+        LatestNewsThumbnail2Url = LatestNewsThumbnail2Index >= 0 && LatestNewsThumbnail2Index < _latestNewsArticles.Count
+            ? _latestNewsArticles[LatestNewsThumbnail2Index].Image
+            : string.Empty;
+        LatestNewsThumbnail3Url = LatestNewsThumbnail3Index >= 0 && LatestNewsThumbnail3Index < _latestNewsArticles.Count
+            ? _latestNewsArticles[LatestNewsThumbnail3Index].Image
+            : string.Empty;
+    }
+
+    private void ApplySuccessfulLogin(AuthResult result, string fallbackUsername)
+    {
+        _currentToken = result.Token;
+        IsLoggedIn = true;
+        LoggedInUsername = result.AccountName ?? fallbackUsername;
+
+        if (!string.IsNullOrWhiteSpace(result.Token))
+            _heartbeatClient.Start(result.Token);
+    }
+
+    private string LocalizeError(string? code, string? fallback)
+    {
+        return code switch
+        {
+            "Auth.InvalidCredentials" => _localization["Login.InvalidCredentials"],
+            _ => fallback ?? _localization["Login.ConnectionError"]
+        };
+    }
+
+    private static string FormatNewsBody(string value, int maxCharsPerLine = 78)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return string.Empty;
+
+        var outputLines = new List<string>();
+        var paragraphs = value.Replace("\r\n", "\n").Split('\n');
+
+        foreach (var paragraphRaw in paragraphs)
+        {
+            var normalizedParagraph = string.Join(' ', paragraphRaw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+            if (string.IsNullOrWhiteSpace(normalizedParagraph))
+                continue;
+
+            var lineBuilder = new StringBuilder();
+            var words = normalizedParagraph.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            foreach (var word in words)
+            {
+                if (lineBuilder.Length == 0)
+                {
+                    lineBuilder.Append(word);
+                    continue;
+                }
+
+                if (lineBuilder.Length + 1 + word.Length <= maxCharsPerLine)
+                {
+                    lineBuilder.Append(' ').Append(word);
+                    continue;
+                }
+
+                outputLines.Add(lineBuilder.ToString());
+                lineBuilder.Clear();
+                lineBuilder.Append(word);
+            }
+
+            if (lineBuilder.Length > 0)
+                outputLines.Add(lineBuilder.ToString());
+        }
+
+        return string.Join(Environment.NewLine, outputLines);
+    }
+}
