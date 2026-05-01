@@ -20,8 +20,8 @@ public class BackblazeCloudStorage : ICloudStorageService
     private const string EndpointUrl = "https://s3.eu-central-003.backblazeb2.com";
     private const string AccessKeyId = "0038fae004e67010000000002";
     private const string SecretAccessKey = "K003ARfqWATw1wV+zNCrfBcwCjiqSQI";
-    private const string BucketName = "mythictale-client";
-    private const string CdnBaseUrl = "https://f003.backblazeb2.com/file/mythictale-client";
+    private const string BucketName = "arcane-client";
+    private const string CdnBaseUrl = "https://f003.backblazeb2.com/file/arcane-client";
     private readonly string _bucketName;
     private readonly string _cdnBaseUrl;
     private readonly AmazonS3Client _s3Client;

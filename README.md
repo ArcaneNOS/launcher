@@ -1,4 +1,4 @@
-# MythicTale Launcher
+# Arcane Launcher
 
 A modern game launcher built with WPF and .NET 8 for downloading, updating, and launching game clients with Gameforge-style authentication.
 
@@ -28,25 +28,22 @@ A modern game launcher built with WPF and .NET 8 for downloading, updating, and 
 ## Project Structure
 
 ```
-Launcher/
-├── Core/               # Extensions, converters, utilities
-├── Models/             # Data models (GameManifest, Settings, etc.)
-├── Services/           # Business logic (Download, Game, Settings)
-├── ViewModels/         # MVVM ViewModels
-├── Views/Pages/        # WPF Pages
-├── Assets/             # Images, icons
-└── tools/              # PowerShell scripts for deployment
+Launcher.App/             # WPF application entry point, windows, pages, and resources
+Launcher.Presentation/    # MVVM view models and UI-facing abstractions
+Launcher.Application/     # Use cases and application service contracts
+Launcher.Domain/          # Core product constants, settings, game, and manifest models
+Launcher.Infrastructure/  # Auth, storage, updates, localization, settings, and system adapters
+Launcher.Tests/           # Automated tests
+images/                   # Launcher artwork and static image assets
+tools/                    # PowerShell scripts for manifest generation and deployment
 ```
 
 ## Quick Start
 
-1. Clone the repository
-2. Configure Backblaze B2 credentials in `Services/BackblazeService.cs`
-3. Build and run: `dotnet run`
-
-See [SETUP.md](SETUP.md) for detailed configuration instructions.
-
-See [AUTHENTICATION.md](AUTHENTICATION.md) for the authentication flow documentation.
+1. Clone the repository.
+2. Configure service endpoints and storage constants in the relevant `Launcher.Infrastructure` adapters.
+3. Configure local launcher settings as needed under `%LOCALAPPDATA%\Arcane\Launcher\settings.json`.
+4. Build and run: `dotnet run --project Launcher.App\Launcher.App.csproj`
 
 ## Deployment
 
