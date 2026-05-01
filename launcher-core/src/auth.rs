@@ -71,6 +71,55 @@ pub struct LoginResponse {
     pub refresh_expires_at: Option<DateTime<Utc>>,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct LegacyLoginRequest<'a> {
+    username: &'a str,
+    password: &'a str,
+    hwid: &'a str,
+    is_virtual_machine: bool,
+    vm_type: Option<&'a str>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LegacyLoginResponse {
+    success: bool,
+    token: Option<String>,
+    account_name: Option<String>,
+    account_id: Option<i64>,
+    error: Option<String>,
+}
+
+impl LegacyLoginResponse {
+    fn into_login_response(self) -> Result<LoginResponse> {
+        if !self.success {
+            bail!(
+                "{}",
+                self.error
+                    .unwrap_or_else(|| String::from("authentication failed"))
+            );
+        }
+
+        let access_token = self.token.with_context(|| {
+            self.error
+                .unwrap_or_else(|| String::from("missing auth token"))
+        })?;
+        let expires_at =
+            jwt_expiry(&access_token).unwrap_or_else(|_| Utc::now() + Duration::hours(12));
+
+        Ok(LoginResponse {
+            access_token: access_token.clone(),
+            // The current localhost API returns a single game/session token.
+            refresh_token: access_token,
+            account_name: self.account_name.unwrap_or_default(),
+            account_id: self.account_id,
+            expires_at: Some(expires_at),
+            refresh_expires_at: None,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RefreshResponse {
@@ -119,13 +168,31 @@ impl AuthApi for HttpAuthApi {
         let response = self
             .client
             .post(self.login_url())
-            .json(&request)
+            .json(&LegacyLoginRequest {
+                username: &request.username,
+                password: &request.password,
+                hwid: &request.device.hwid,
+                is_virtual_machine: request.device.is_virtual_machine,
+                vm_type: request.device.vm_type.as_deref(),
+            })
             .send()
             .await?;
-        if !response.status().is_success() {
-            bail!("authentication failed with status {}", response.status());
+        let status = response.status();
+        let body = response.bytes().await?;
+
+        if !status.is_success() {
+            if let Ok(error_response) = serde_json::from_slice::<LegacyLoginResponse>(&body) {
+                if let Some(error) = error_response.error {
+                    bail!("{error}");
+                }
+            }
+
+            bail!("authentication failed with status {status}");
         }
-        Ok(response.json().await?)
+
+        serde_json::from_slice::<LegacyLoginResponse>(&body)
+            .context("failed to parse auth response")?
+            .into_login_response()
     }
 
     async fn refresh(&self, request: RefreshRequest) -> Result<RefreshResponse> {
@@ -391,5 +458,116 @@ mod tests {
         assert_eq!(remembered.username_hint, "arcane@example.com");
         assert_eq!(remembered.refresh_token, "refresh-token");
         assert!(auth.current().is_some());
+    }
+
+    #[tokio::test]
+    async fn http_login_uses_legacy_localhost_contract() {
+        use serde_json::json;
+        use wiremock::matchers::{body_json, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        let token = jwt_with_exp(Utc::now().timestamp() + 3600);
+
+        Mock::given(method("POST"))
+            .and(path("/api/auth/login"))
+            .and(body_json(json!({
+                "Username": "admin",
+                "Password": "secret",
+                "Hwid": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                "IsVirtualMachine": false,
+                "VmType": null
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "success": true,
+                "token": token,
+                "accountName": "admin",
+                "accountId": 1,
+                "error": null
+            })))
+            .mount(&server)
+            .await;
+
+        let api = HttpAuthApi::new(server.uri()).unwrap();
+        let response = api
+            .login(LoginRequest {
+                username: String::from("admin"),
+                password: String::from("secret"),
+                device: DeviceDescriptor {
+                    hwid: String::from(
+                        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                    ),
+                    is_virtual_machine: false,
+                    vm_type: None,
+                },
+            })
+            .await
+            .unwrap();
+
+        assert_eq!(response.access_token, token);
+        assert_eq!(response.account_name, "admin");
+        assert_eq!(response.account_id, Some(1));
+    }
+
+    #[tokio::test]
+    async fn http_login_surfaces_legacy_error_body() {
+        use serde_json::json;
+        use wiremock::matchers::{method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/auth/login"))
+            .respond_with(ResponseTemplate::new(401).set_body_json(json!({
+                "success": false,
+                "token": null,
+                "accountName": null,
+                "accountId": 0,
+                "error": "Invalid username or password"
+            })))
+            .mount(&server)
+            .await;
+
+        let api = HttpAuthApi::new(server.uri()).unwrap();
+        let error = api
+            .login(LoginRequest {
+                username: String::from("admin"),
+                password: String::from("wrong"),
+                device: DeviceDescriptor {
+                    hwid: String::from(
+                        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                    ),
+                    is_virtual_machine: false,
+                    vm_type: None,
+                },
+            })
+            .await
+            .unwrap_err();
+
+        assert!(error.to_string().contains("Invalid username or password"));
+    }
+
+    #[test]
+    fn legacy_opaque_token_can_start_session() {
+        let response = LegacyLoginResponse {
+            success: true,
+            token: Some(String::from("opaque-localhost-token")),
+            account_name: Some(String::from("admin")),
+            account_id: Some(1),
+            error: None,
+        }
+        .into_login_response()
+        .unwrap();
+
+        let mut auth = AuthStateMachine::default();
+        let remembered = auth
+            .apply_login_response("admin", true, response)
+            .expect("opaque localhost token should be accepted");
+
+        assert_eq!(remembered.refresh_token, "opaque-localhost-token");
+        assert_eq!(
+            auth.current().unwrap().tokens.access_token,
+            "opaque-localhost-token"
+        );
     }
 }

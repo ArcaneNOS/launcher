@@ -2,7 +2,7 @@ use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "PascalCase")]
 pub struct HeartbeatRequest {
     pub hwid: String,
     pub token: String,
@@ -51,5 +51,42 @@ impl HeartbeatClient {
         }
 
         Ok(response.json().await?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn heartbeat_uses_legacy_localhost_contract() {
+        use serde_json::json;
+        use wiremock::matchers::{body_json, method, path};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/api/session/heartbeat"))
+            .and(body_json(json!({
+                "Hwid": "machine-id",
+                "Token": "session-token"
+            })))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "valid": true,
+                "message": null
+            })))
+            .mount(&server)
+            .await;
+
+        let client = HeartbeatClient::new(server.uri()).unwrap();
+        let status = client
+            .send(&HeartbeatRequest {
+                hwid: String::from("machine-id"),
+                token: String::from("session-token"),
+            })
+            .await
+            .unwrap();
+
+        assert!(status.valid);
     }
 }

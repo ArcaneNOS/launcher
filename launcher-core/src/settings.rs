@@ -1,9 +1,12 @@
-use std::env;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use tokio::fs;
+
+pub const TEMPORARY_GAME_INSTALL_PATH: &str = r"C:\Arcane";
+pub const TEMPORARY_LAUNCHER_UPDATES_ENABLED: bool = false;
+pub const TEMPORARY_GAME_UPDATES_ENABLED: bool = false;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -60,17 +63,12 @@ pub struct LauncherSettings {
 
 impl Default for LauncherSettings {
     fn default() -> Self {
-        let default_install_root =
-            env::var("PROGRAMFILES").unwrap_or_else(|_| String::from(r"C:\Program Files"));
         let default_api_base = String::from("http://localhost:6000");
         Self {
-            install_path: PathBuf::from(default_install_root)
-                .join("Arcane")
-                .display()
-                .to_string(),
+            install_path: String::from(TEMPORARY_GAME_INSTALL_PATH),
             theme: LauncherTheme::Dark,
             language: String::new(),
-            auto_update: true,
+            auto_update: TEMPORARY_LAUNCHER_UPDATES_ENABLED,
             minimize_to_tray: true,
             max_download_speed_bytes_per_second: 0,
             parallel_downloads: 4,
@@ -97,6 +95,11 @@ impl Default for LauncherSettings {
 }
 
 impl LauncherSettings {
+    pub fn apply_temporary_mode(&mut self) {
+        self.install_path = String::from(TEMPORARY_GAME_INSTALL_PATH);
+        self.auto_update = TEMPORARY_LAUNCHER_UPDATES_ENABLED;
+    }
+
     pub fn normalized_parallel_downloads(&self) -> usize {
         self.parallel_downloads.clamp(1, 8) as usize
     }
@@ -136,8 +139,9 @@ impl SettingsStore {
         let json = fs::read_to_string(&self.path)
             .await
             .with_context(|| format!("failed to read settings file {}", self.path.display()))?;
-        let settings = serde_json::from_str::<LauncherSettings>(&json)
+        let mut settings = serde_json::from_str::<LauncherSettings>(&json)
             .with_context(|| format!("failed to parse settings file {}", self.path.display()))?;
+        settings.apply_temporary_mode();
         Ok(settings)
     }
 
@@ -148,8 +152,10 @@ impl SettingsStore {
             })?;
         }
 
-        let json =
-            serde_json::to_string_pretty(settings).context("failed to serialize settings")?;
+        let mut settings_to_save = settings.clone();
+        settings_to_save.apply_temporary_mode();
+        let json = serde_json::to_string_pretty(&settings_to_save)
+            .context("failed to serialize settings")?;
         fs::write(&self.path, json)
             .await
             .with_context(|| format!("failed to write settings file {}", self.path.display()))?;
@@ -180,5 +186,34 @@ mod tests {
         assert_eq!(loaded.language, "fr");
         assert!(loaded.auto_login_enabled);
         assert_eq!(loaded.fps_limit, 144);
+    }
+
+    #[test]
+    fn temporary_mode_defaults_to_arcane_with_updates_disabled() {
+        let settings = LauncherSettings::default();
+
+        assert_eq!(settings.install_path, r"C:\Arcane");
+        assert!(!settings.auto_update);
+    }
+
+    #[tokio::test]
+    async fn temporary_mode_overrides_persisted_install_path_and_auto_update() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("settings.json");
+        let store = SettingsStore::new(&path);
+
+        let settings = LauncherSettings {
+            install_path: String::from(r"D:\OtherGame"),
+            auto_update: true,
+            ..LauncherSettings::default()
+        };
+
+        let json = serde_json::to_string_pretty(&settings).unwrap();
+        fs::write(&path, json).await.unwrap();
+
+        let loaded = store.load().await.unwrap();
+
+        assert_eq!(loaded.install_path, r"C:\Arcane");
+        assert!(!loaded.auto_update);
     }
 }
