@@ -16,27 +16,25 @@ namespace Launcher.Infrastructure.Storage;
 /// </summary>
 public class BackblazeCloudStorage : ICloudStorageService
 {
-    // Backblaze B2 Configuration
-    private const string EndpointUrl = "https://s3.eu-central-003.backblazeb2.com";
-    private const string AccessKeyId = "0038fae004e67010000000002";
-    private const string SecretAccessKey = "K003ARfqWATw1wV+zNCrfBcwCjiqSQI";
-    private const string BucketName = "arcane-client";
-    private const string CdnBaseUrl = "https://f003.backblazeb2.com/file/arcane-client";
     private readonly string _bucketName;
     private readonly string _cdnBaseUrl;
     private readonly AmazonS3Client _s3Client;
 
     public BackblazeCloudStorage()
     {
+        var endpointUrl = GetRequiredEnvironmentVariable("ARCANE_B2_ENDPOINT_URL");
+        var accessKeyId = GetRequiredEnvironmentVariable("ARCANE_B2_ACCESS_KEY_ID");
+        var secretAccessKey = GetRequiredEnvironmentVariable("ARCANE_B2_SECRET_ACCESS_KEY");
+        _bucketName = GetRequiredEnvironmentVariable("ARCANE_B2_BUCKET_NAME");
+        _cdnBaseUrl = GetRequiredEnvironmentVariable("ARCANE_B2_CDN_BASE_URL");
+
         var config = new AmazonS3Config
         {
-            ServiceURL = EndpointUrl,
+            ServiceURL = endpointUrl,
             ForcePathStyle = true
         };
 
-        _s3Client = new AmazonS3Client(AccessKeyId, SecretAccessKey, config);
-        _bucketName = BucketName;
-        _cdnBaseUrl = CdnBaseUrl;
+        _s3Client = new AmazonS3Client(accessKeyId, secretAccessKey, config);
     }
 
     public async Task<GameManifest?> GetManifestAsync(CancellationToken cancellationToken = default)
@@ -174,5 +172,15 @@ public class BackblazeCloudStorage : ICloudStorageService
     public string GetCdnUrl(string remotePath)
     {
         return $"{_cdnBaseUrl}/{remotePath}";
+    }
+
+    private static string GetRequiredEnvironmentVariable(string name)
+    {
+        var value = Environment.GetEnvironmentVariable(name);
+        if (string.IsNullOrWhiteSpace(value))
+            throw new InvalidOperationException(
+                $"Missing required Backblaze configuration environment variable '{name}'.");
+
+        return value.Trim();
     }
 }

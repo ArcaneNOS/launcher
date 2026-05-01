@@ -16,6 +16,7 @@ public partial class MainViewModel : ViewModelBase
 
     [ObservableProperty] private GameInfo _gameInfo = new();
     [ObservableProperty] private bool _isLauncherUpdateAvailable;
+
     [ObservableProperty] private string _title = "Arcane Launcher";
 
     public MainViewModel(

@@ -29,7 +29,7 @@ public sealed class SettingsOverlayXamlTests
     }
 
     [Fact]
-    public void SettingsSaveButtonClosesOverlayAfterSaving()
+    public void SettingsSaveButtonClosesOverlayBeforeAsyncSaveWork()
     {
         var codeBehind = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "MainWindow.xaml.cs"));
 
@@ -39,8 +39,12 @@ public sealed class SettingsOverlayXamlTests
         Assert.True(defaultHandlerStart > saveHandlerStart);
 
         var saveHandler = codeBehind[saveHandlerStart..defaultHandlerStart];
-        Assert.Contains("await _settingsState.SaveAsync();", saveHandler);
-        Assert.Contains("SetSettingsOverlayVisible(false);", saveHandler);
+        var closeCallIndex = saveHandler.IndexOf("SetSettingsOverlayVisible(false);", StringComparison.Ordinal);
+        var saveCallIndex = saveHandler.IndexOf("await _settingsState.SaveAsync();", StringComparison.Ordinal);
+
+        Assert.True(closeCallIndex >= 0);
+        Assert.True(saveCallIndex >= 0);
+        Assert.True(closeCallIndex < saveCallIndex);
     }
 
     private static string FindRepositoryRoot()
