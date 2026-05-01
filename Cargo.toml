@@ -1,0 +1,73 @@
+[workspace]
+members = [
+    "launcher-core",
+    "launcher-platform-windows",
+    "launcher-desktop",
+    "launcher-updater",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Proprietary"
+authors = ["Hugo M"]
+rust-version = "1.94"
+
+[workspace.dependencies]
+anyhow = "1.0.100"
+async-trait = "0.1.89"
+base64 = "0.22.1"
+chrono = { version = "0.4.42", features = ["clock", "serde"] }
+dirs = "6.0.0"
+ed25519-dalek = "2.2.0"
+futures = "0.3.31"
+hex = "0.4.3"
+once_cell = "1.21.3"
+parking_lot = "0.12.5"
+reqwest = { version = "0.13.2", default-features = false, features = ["charset", "gzip", "brotli", "deflate", "http2", "json", "rustls", "stream"] }
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.145"
+sha2 = "0.10.9"
+slint = "1.15.1"
+thiserror = "2.0.17"
+tokio = { version = "1.52.0", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+tracing = "0.1.41"
+tracing-subscriber = { version = "0.3.20", features = ["env-filter", "fmt", "json"] }
+url = "2.5.7"
+uuid = { version = "1.18.1", features = ["serde", "v4"] }
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_WindowsProgramming",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+winreg = "0.55.0"
+wmi = "0.18.0"
+
+[workspace.dependencies.tempfile]
+version = "3.23.0"
+
+[workspace.dependencies.wiremock]
+version = "0.6.5"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+debug = false
+
+[profile.dev.package.slint]
+opt-level = 2

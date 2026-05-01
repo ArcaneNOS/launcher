@@ -41,9 +41,11 @@ tools/                    # PowerShell scripts for manifest generation and deplo
 ## Quick Start
 
 1. Clone the repository.
-2. Configure service endpoints and storage constants in the relevant `Launcher.Infrastructure` adapters.
+2. Configure Backblaze B2 credentials via environment variables:
+   `ARCANE_B2_ENDPOINT_URL`, `ARCANE_B2_BUCKET_NAME`, `ARCANE_B2_ACCESS_KEY_ID`, `ARCANE_B2_SECRET_ACCESS_KEY`, `ARCANE_B2_CDN_BASE_URL`
 3. Configure local launcher settings as needed under `%LOCALAPPDATA%\Arcane\Launcher\settings.json`.
 4. Build and run: `dotnet run --project Launcher.App\Launcher.App.csproj`
+5. Configure production API endpoints and social links before shipping.
 
 ## Deployment
 
@@ -62,6 +64,40 @@ cd tools
 - Windows 10/11
 - .NET 8 Runtime
 - AWS CLI (for uploads only)
+
+## Delivery Status
+
+### Completed
+
+- Launcher visual design is implemented for the login window, main home screen, and custom settings overlay.
+- Authentication is connected to the backend login endpoint and passes launcher-specific device data such as HWID and VM detection.
+- Remember me and optional auto-login are implemented with Windows DPAPI-protected local credential storage.
+- Game install, update, repair, and launch flows are implemented through the remote manifest and game client launcher integration.
+- Downloaded files are integrity-checked after transfer, and local manifest state is cached for faster startup.
+- Latest news is connected to an API endpoint and rendered inside the launcher with thumbnail-based article switching.
+- Launcher settings are persisted locally, including install path, language, theme, minimize-to-tray, and game preferences.
+- `Config.dat` integration is implemented for fullscreen mode, graphics mode, resolution, bit depth, sound, and FPS settings.
+- Multi-language support, single-instance protection, tray behavior, logout/relogin flow, and external website/social link handling are implemented.
+
+### Not Completed / Requires Follow-Up
+
+- `Forgot password` and `Registration` are present in the login UI but are not wired to any action yet.
+- Launcher self-update service exists, but there is no completed user-facing flow to download and apply launcher updates.
+- Social links still default to generic platform homepages, and the website link still uses a placeholder/default configuration.
+- Default backend endpoints still point to localhost values until production configuration is supplied.
+- Backblaze B2 credentials must be supplied through environment or CI secrets and are no longer intended to live in source.
+- `AutoUpdate` and `ParallelDownloads` are exposed in settings, but runtime behavior does not fully honor those settings yet.
+- News content can be displayed and switched, but there is no `read more`, article-open, or `view all news` action yet.
+- The repository still contains legacy or unused code paths such as the old `SettingsPage` / `DownloadViewModel` flow that are not part of the current main launcher UX.
+
+### Recommended Next Priorities
+
+- Move storage credentials, production endpoints, and social URLs out of source code and into secure deployment configuration.
+- Finish the login-side actions for registration and password recovery.
+- Complete the launcher self-update UX and make it respect the saved auto-update preference.
+- Standardize product naming and default paths so the launcher ships under one final brand only.
+- Either implement real parallel/throttled downloads or remove those settings from the UI until they are truly supported.
+- Add direct article actions for news so launcher content can open the full post or website article.
 
 ## License
 

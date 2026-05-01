@@ -2,6 +2,7 @@ using System.IO;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media.Effects;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Launcher.App.Core;
 using Launcher.Application.Abstractions;
@@ -33,6 +34,7 @@ public partial class MainWindow : Window
     private readonly ISignOutUseCase _signOutUseCase;
     private readonly IGameService _gameService;
     private readonly IHeartbeatClient _heartbeatClient;
+    private readonly ILauncherUpdateService _launcherUpdateService;
     private readonly ISocialLinksService _socialLinksService;
     private readonly LauncherSettingsState _settingsState;
     private readonly IConfigDatSettingsService _configDatSettingsService;
@@ -43,6 +45,7 @@ public partial class MainWindow : Window
     private readonly Forms.ToolStripMenuItem _trayOpenLauncherMenuItem;
     private readonly Forms.ToolStripMenuItem _trayExitMenuItem;
     private readonly BlurEffect _settingsBlurEffect = new() { Radius = 10 };
+    private bool _hasPromptedForLauncherUpdate;
     private bool _isShuttingDown;
     private bool _isLoadingUserSettingsControls;
 
@@ -59,6 +62,7 @@ public partial class MainWindow : Window
         ISignOutUseCase signOutUseCase,
         IGameService gameService,
         IHeartbeatClient heartbeatClient,
+        ILauncherUpdateService launcherUpdateService,
         ISocialLinksService socialLinksService,
         LauncherSettingsState settingsState,
         IConfigDatSettingsService configDatSettingsService,
@@ -74,6 +78,7 @@ public partial class MainWindow : Window
         _signOutUseCase = signOutUseCase;
         _gameService = gameService;
         _heartbeatClient = heartbeatClient;
+        _launcherUpdateService = launcherUpdateService;
         _socialLinksService = socialLinksService;
         _settingsState = settingsState;
         _configDatSettingsService = configDatSettingsService;
@@ -134,6 +139,8 @@ public partial class MainWindow : Window
 
         // Initialize main ViewModel
         await ViewModel.InitializeCommand.ExecuteAsync(null);
+        await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+        await PromptForLauncherUpdateAsync();
     }
 
     private void OnContentRendered(object? sender, EventArgs e)
@@ -229,6 +236,7 @@ public partial class MainWindow : Window
 
     private async void SettingsSaveButton_Click(object sender, RoutedEventArgs e)
     {
+        SetSettingsOverlayVisible(false);
         _generalSettingsOverlayViewModel.ApplyTo(_settingsState.Current);
         ApplyUserSettingsControls();
 
@@ -246,7 +254,6 @@ public partial class MainWindow : Window
         }
 
         await _settingsState.SaveAsync();
-        SetSettingsOverlayVisible(false);
     }
 
     private async void SettingsDefaultButton_Click(object sender, RoutedEventArgs e)
@@ -350,6 +357,46 @@ public partial class MainWindow : Window
     private void WebsiteButton_Click(object sender, RoutedEventArgs e)
     {
         ExternalLinkHelper.Open(_socialLinksService.WebsiteUrl);
+    }
+
+    private async Task PromptForLauncherUpdateAsync()
+    {
+        if (_hasPromptedForLauncherUpdate || !_launcherUpdateService.IsUpdateAvailable)
+            return;
+
+        _hasPromptedForLauncherUpdate = true;
+
+        var latestVersion = _launcherUpdateService.LatestVersion ?? _localizationService["Unknown"];
+        var shouldInstall = System.Windows.MessageBox.Show(
+            _localizationService.GetString("Info.LauncherUpdatePrompt", latestVersion),
+            _localizationService["Info.UpdateAvailable"],
+            System.Windows.MessageBoxButton.YesNo,
+            System.Windows.MessageBoxImage.Information);
+
+        if (shouldInstall != System.Windows.MessageBoxResult.Yes)
+            return;
+
+        try
+        {
+            IsEnabled = false;
+            Mouse.OverrideCursor = System.Windows.Input.Cursors.Wait;
+
+            await _launcherUpdateService.DownloadUpdateAsync();
+            _launcherUpdateService.ApplyUpdateAndRestart();
+        }
+        catch (Exception ex)
+        {
+            System.Windows.MessageBox.Show(
+                _localizationService.GetString("Error.LauncherUpdateFailed", ex.Message),
+                _localizationService["Error.Title"],
+                System.Windows.MessageBoxButton.OK,
+                System.Windows.MessageBoxImage.Error);
+        }
+        finally
+        {
+            Mouse.OverrideCursor = null;
+            IsEnabled = true;
+        }
     }
 
     private void ScreenSizeComboBox_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
