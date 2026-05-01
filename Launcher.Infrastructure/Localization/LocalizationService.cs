@@ -2,10 +2,11 @@ using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text.Json;
+using Launcher.Application.Abstractions;
 
 namespace Launcher.Infrastructure.Localization;
 
-public class LocalizationService
+public class LocalizationService : ILocalizationService
 {
     private readonly Dictionary<string, Dictionary<string, string>> _translations;
 

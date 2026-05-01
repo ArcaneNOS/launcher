@@ -6,7 +6,7 @@ using Launcher.Domain.News;
 
 namespace Launcher.Infrastructure.News;
 
-public class NewsService
+public class NewsService : INewsService
 {
     private readonly HttpClient _httpClient;
     private readonly ISettingsRepository _settingsRepository;
