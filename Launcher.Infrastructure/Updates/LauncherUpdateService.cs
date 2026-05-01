@@ -11,7 +11,7 @@ namespace Launcher.Infrastructure.Updates;
 public class LauncherUpdateService : ILauncherUpdateService
 {
     // Velopack releases URL - Replace with your own
-    private const string UpdateUrl = "https://cdn.mythictale.com/launcher/releases";
+    private const string UpdateUrl = "https://cdn.arcane.to/launcher/releases";
     private readonly UpdateManager _updateManager;
     private UpdateInfo? _updateInfo;
 

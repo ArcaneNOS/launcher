@@ -7,7 +7,7 @@ param(
 
 # Backblaze B2 Configuration
 $Endpoint = "https://s3.eu-central-003.backblazeb2.com"
-$BucketName = "mythictale-client"
+$BucketName = "arcane-client"
 $AccessKeyId = "[removed]"
 $SecretAccessKey = "[removed]"
 
