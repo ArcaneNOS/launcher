@@ -55,6 +55,39 @@ public sealed class HomeViewModelTests
         Assert.Equal("new-user", settings.Current.LastUsername);
     }
 
+    [Fact]
+    public async Task InitializeDoesNotAutoSignInWhenAuthenticatedSessionAlreadyExists()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            AutoLoginEnabled = true,
+            CachedGameState = GameState.Ready
+        });
+        var gameService = new FakeGameService(GameState.Ready);
+        var autoSignIn = new ThrowingAutoSignInUseCase();
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            autoSignIn,
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        viewModel.ApplyAuthenticatedSession("active-token", "Erwann");
+        await viewModel.InitializeAsync();
+
+        Assert.True(viewModel.IsLoggedIn);
+        Assert.Equal("Erwann", viewModel.LoggedInUsername);
+        Assert.False(autoSignIn.ExecuteCalled);
+    }
+
     private sealed class FakeGameService : IGameService
     {
         public FakeGameService(GameState state)
@@ -175,9 +208,23 @@ public sealed class HomeViewModelTests
 
     private sealed class FakeAutoSignInUseCase : IAutoSignInUseCase
     {
+        public bool ExecuteCalled { get; private set; }
+
         public Task<ApplicationResult<AuthResult>> ExecuteAsync(CancellationToken cancellationToken = default)
         {
+            ExecuteCalled = true;
             return Task.FromResult(ApplicationResult<AuthResult>.Fail("Auth.AutoLoginDisabled", "Auto-login disabled."));
+        }
+    }
+
+    private sealed class ThrowingAutoSignInUseCase : IAutoSignInUseCase
+    {
+        public bool ExecuteCalled { get; private set; }
+
+        public Task<ApplicationResult<AuthResult>> ExecuteAsync(CancellationToken cancellationToken = default)
+        {
+            ExecuteCalled = true;
+            throw new InvalidOperationException("Auto sign-in should not run when an authenticated session exists.");
         }
     }
 

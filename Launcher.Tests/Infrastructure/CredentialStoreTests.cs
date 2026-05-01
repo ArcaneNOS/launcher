@@ -43,6 +43,26 @@ public sealed class CredentialStoreTests : IDisposable
         Assert.True(File.Exists(credentialsPath));
     }
 
+    [Fact]
+    public async Task ClearRemovesLegacyCredentialsSoTheyCannotBeMigratedBack()
+    {
+        var paths = new FakeAppDataPathProvider(_root);
+        var protector = new FakeProtector();
+        Directory.CreateDirectory(paths.LegacyLauncherFolder);
+        var legacyCredentialsPath = Path.Combine(paths.LegacyLauncherFolder, ".credentials");
+        await File.WriteAllBytesAsync(
+            legacyCredentialsPath,
+            protector.Protect("""{"Username":"legacy","Password":"secret"}"""u8.ToArray()));
+        var store = new CredentialStore(paths, protector);
+
+        await store.ClearAsync(CancellationToken.None);
+        var credentials = await store.LoadAsync(CancellationToken.None);
+
+        Assert.Null(credentials);
+        Assert.False(File.Exists(legacyCredentialsPath));
+        Assert.False(File.Exists(Path.Combine(paths.ArcaneLauncherFolder, ".credentials")));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root))
