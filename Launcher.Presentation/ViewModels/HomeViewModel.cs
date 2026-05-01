@@ -478,6 +478,16 @@ public partial class HomeViewModel : ViewModelBase
             : string.Empty;
     }
 
+    public void ApplyAuthenticatedSession(string? token, string username)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+            return;
+
+        _currentToken = token;
+        IsLoggedIn = true;
+        LoggedInUsername = username;
+        _heartbeatClient.Start(token);
+    }
     private void ApplySuccessfulLogin(AuthResult result, string fallbackUsername)
     {
         _currentToken = result.Token;
