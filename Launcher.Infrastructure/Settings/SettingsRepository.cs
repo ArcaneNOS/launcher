@@ -1,12 +1,17 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Launcher.Application.Abstractions;
+using Launcher.Domain;
+using Launcher.Domain.Game;
 using Launcher.Domain.Settings;
 
 namespace Launcher.Infrastructure.Settings;
 
 public sealed class SettingsRepository : ISettingsRepository
 {
+    private const bool ForceLauncherUpdatesDisabled = true;
+    private const bool ForceGameUpdatesDisabled = true;
+
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
         WriteIndented = true
@@ -26,21 +31,21 @@ public sealed class SettingsRepository : ISettingsRepository
 
         if (File.Exists(arcanePath))
         {
-            return await ReadSettingsOrDefaultAsync(arcanePath, cancellationToken);
+            return Normalize(await ReadSettingsOrDefaultAsync(arcanePath, cancellationToken));
         }
 
         if (File.Exists(legacyPath))
         {
-            return await ReadSettingsOrDefaultAsync(legacyPath, cancellationToken);
+            return Normalize(await ReadSettingsOrDefaultAsync(legacyPath, cancellationToken));
         }
 
-        return new LauncherSettings();
+        return Normalize(new LauncherSettings());
     }
 
     public async Task SaveAsync(LauncherSettings settings, CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(_paths.ArcaneLauncherFolder);
-        var json = JsonSerializer.Serialize(settings, SerializerOptions);
+        var json = JsonSerializer.Serialize(Normalize(settings), SerializerOptions);
         await File.WriteAllTextAsync(GetArcaneSettingsPath(), json, cancellationToken);
     }
 
@@ -58,6 +63,24 @@ public sealed class SettingsRepository : ISettingsRepository
             Debug.WriteLine($"[SettingsRepository] Failed to read settings: {ex.Message}");
             return new LauncherSettings();
         }
+    }
+
+    private static LauncherSettings Normalize(LauncherSettings settings)
+    {
+        if (string.IsNullOrWhiteSpace(settings.InstallPath))
+            settings.InstallPath = ArcaneProduct.DefaultGameInstallPath;
+
+        if (ForceLauncherUpdatesDisabled)
+            settings.AutoUpdate = false;
+
+        if (ForceGameUpdatesDisabled)
+        {
+            settings.GameUpdatesEnabled = false;
+            if (settings.CachedGameState is GameState.NotInstalled or GameState.UpdateAvailable or GameState.Error)
+                settings.CachedGameState = GameState.Ready;
+        }
+
+        return settings;
     }
 
     private string GetArcaneSettingsPath()

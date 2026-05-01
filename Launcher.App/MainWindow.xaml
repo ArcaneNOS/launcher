@@ -7,6 +7,7 @@
                  xmlns:loc="clr-namespace:Launcher.App.Core"
                  mc:Ignorable="d"
                  Title="{loc:Loc AppTitle}"
+                 Icon="app.ico"
                  Height="700"
                  Width="1100"
                  MinHeight="500"
@@ -1307,6 +1308,30 @@
                                                     Content="{loc:Loc Settings.Browse}"
                                                     Click="BrowseInstallPathButton_Click" />
                                         </Grid>
+                                    </Border>
+
+                                    <TextBlock Text="{loc:Loc Settings.User.Updates}"
+                                               Foreground="#FFFFFFFF"
+                                               FontFamily="Open Sans"
+                                               FontSize="15"
+                                               FontWeight="SemiBold"
+                                               Margin="0,0,0,10" />
+
+                                    <Border Background="#DCE6F8"
+                                            CornerRadius="4"
+                                            Padding="14,10"
+                                            Margin="0,0,0,18">
+                                        <StackPanel>
+                                            <CheckBox x:Name="LauncherUpdatesEnabledCheckBox"
+                                                      Content="{loc:Loc Settings.User.LauncherUpdates}"
+                                                      Style="{StaticResource SettingsDotCheckBoxStyle}"
+                                                      FontSize="13"
+                                                      Margin="0,0,0,6" />
+                                            <CheckBox x:Name="GameUpdatesEnabledCheckBox"
+                                                      Content="{loc:Loc Settings.User.GameUpdates}"
+                                                      Style="{StaticResource SettingsDotCheckBoxStyle}"
+                                                      FontSize="13" />
+                                        </StackPanel>
                                     </Border>
                                 </StackPanel>
                             </ScrollViewer>

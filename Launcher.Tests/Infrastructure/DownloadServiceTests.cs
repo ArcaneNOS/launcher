@@ -145,7 +145,11 @@ public sealed class DownloadServiceTests : IDisposable
 
         public FakeSettingsRepository(string installPath)
         {
-            _settings = new LauncherSettings { InstallPath = installPath };
+            _settings = new LauncherSettings
+            {
+                InstallPath = installPath,
+                GameUpdatesEnabled = true
+            };
         }
 
         public Task<LauncherSettings> LoadAsync(CancellationToken cancellationToken)
@@ -165,7 +169,8 @@ public sealed class DownloadServiceTests : IDisposable
             string accountName,
             string token,
             string installPath,
-            int gameLanguage = 0)
+            int gameLanguage = 0,
+            string? gameExecutable = null)
         {
             throw new UnreachableException();
         }

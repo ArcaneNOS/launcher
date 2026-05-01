@@ -5,6 +5,7 @@ using CommunityToolkit.Mvvm.Input;
 using Launcher.Application.Abstractions;
 using Launcher.Application.Auth;
 using Launcher.Application.Game;
+using Launcher.Domain;
 using Launcher.Domain.Downloads;
 using Launcher.Domain.Game;
 using Launcher.Domain.News;
@@ -15,7 +16,6 @@ namespace Launcher.Presentation.ViewModels;
 
 public partial class HomeViewModel : ViewModelBase
 {
-    private const string DefaultInstallPath = @"C:\Arcane";
     private readonly IAutoSignInUseCase _autoSignInUseCase;
     private readonly IDownloadService _downloadService;
     private readonly IGameService _gameService;
@@ -139,6 +139,14 @@ public partial class HomeViewModel : ViewModelBase
     public string DisplayDownloadSpeed => DownloadProgress is { SpeedBytesPerSecond: > 0 }
         ? DownloadProgress.FormattedSpeed
         : _localization["Common.None"];
+
+    public bool ShowDownloadProgress => GameInfo.State is GameState.Downloading or GameState.Installing;
+
+    partial void OnGameInfoChanged(GameInfo value)
+    {
+        OnPropertyChanged(nameof(ShowDownloadProgress));
+        UpdatePlayButton();
+    }
 
     private void OnSessionInvalidated(object? sender, string message)
     {
@@ -313,9 +321,9 @@ public partial class HomeViewModel : ViewModelBase
             return;
         }
 
-        settings.InstallPath = DefaultInstallPath;
+        settings.InstallPath = ArcaneProduct.DefaultGameInstallPath;
         _settings = settings;
-        GameInfo.InstallPath = DefaultInstallPath;
+        GameInfo.InstallPath = ArcaneProduct.DefaultGameInstallPath;
         await _settingsRepository.SaveAsync(settings, CancellationToken.None);
     }
 

@@ -37,7 +37,7 @@ public class NewsService : INewsService
                 return news;
         }
 
-        return Array.Empty<LatestNewsInfo>();
+        return GetSampleArticles(safeLimit);
     }
 
     private async Task<IReadOnlyList<LatestNewsInfo>> TryGetLatestNewsFromBaseUrlAsync(string baseUrl, int limit)
@@ -74,6 +74,43 @@ public class NewsService : INewsService
     {
         return value.EndsWith("/", StringComparison.Ordinal) ? value : $"{value}/";
     }
+
+    private static IReadOnlyList<LatestNewsInfo> GetSampleArticles(int limit)
+    {
+        return SampleArticles.Take(limit).ToList();
+    }
+
+    private static readonly LatestNewsInfo[] SampleArticles =
+    [
+        new()
+        {
+            Title = "Arcane launcher ready",
+            Summary = "The launcher is configured for local play.",
+            Text = "Log in, press Play, and the launcher will start the configured local game executable.",
+            Image = "/images/launcher/bg_launcher.png"
+        },
+        new()
+        {
+            Title = "Local update mode",
+            Summary = "Downloads are temporarily disabled.",
+            Text = "Game update checks are off for now, so the launcher keeps the play flow focused on the installed client.",
+            Image = "/images/login/bg_login.png"
+        },
+        new()
+        {
+            Title = "Settings restored",
+            Summary = "Game settings can be changed from the launcher.",
+            Text = "Fullscreen, rendering, resolution, bit depth, sound, FPS, language, install path, and update toggles are available from settings.",
+            Image = "/images/launcher/account_background.png"
+        },
+        new()
+        {
+            Title = "Arcane news",
+            Summary = "Live articles will appear here when the backend is available.",
+            Text = "Configure /api/news/articles on the backend to replace these sample cards with live launcher news.",
+            Image = "/images/logo.png"
+        }
+    ];
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {

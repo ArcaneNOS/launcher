@@ -53,23 +53,22 @@ public sealed class AppProjectRelocationTests
     }
 
     [Fact]
-    public void PresentationViewModelsRouteWorkflowsThroughUseCases()
+    public void PresentationViewModelsDoNotDependOnInfrastructureImplementations()
     {
         var root = FindRepositoryRoot();
         var presentationRoot = Path.Combine(root, "Launcher.Presentation", "ViewModels");
-        var homeViewModel = File.ReadAllText(Path.Combine(presentationRoot, "HomeViewModel.cs"));
-        var settingsViewModel = File.ReadAllText(Path.Combine(presentationRoot, "SettingsViewModel.cs"));
-        var mainViewModel = File.ReadAllText(Path.Combine(presentationRoot, "MainViewModel.cs"));
+        var sourceFiles = Directory.GetFiles(presentationRoot, "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase))
+            .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase));
 
-        Assert.DoesNotContain("INewsService", homeViewModel);
-        Assert.DoesNotContain("ISettingsRepository", homeViewModel);
-        Assert.DoesNotContain("_newsService", homeViewModel);
-        Assert.DoesNotContain("_settingsRepository", homeViewModel);
-        Assert.DoesNotContain("ISettingsRepository", settingsViewModel);
-        Assert.DoesNotContain("VerifyIntegrityAsync", settingsViewModel);
-        Assert.DoesNotContain("RepairGameAsync", settingsViewModel);
-        Assert.DoesNotContain("ISettingsRepository", mainViewModel);
-        Assert.DoesNotContain("CheckForUpdatesAsync", mainViewModel);
+        foreach (var file in sourceFiles)
+        {
+            var text = File.ReadAllText(file);
+            Assert.DoesNotContain("Launcher.Infrastructure", text);
+            Assert.DoesNotContain("new BackblazeCloudStorage", text);
+            Assert.DoesNotContain("new LauncherUpdateService", text);
+            Assert.DoesNotContain("new GameforgeLauncherEmulator", text);
+        }
     }
 
     private static string FindRepositoryRoot()

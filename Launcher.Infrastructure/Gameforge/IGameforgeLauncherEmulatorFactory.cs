@@ -12,5 +12,11 @@ public interface IGameforgeLauncherEmulatorFactory
     /// <param name="token">The authentication token.</param>
     /// <param name="installPath">The game installation path.</param>
     /// <param name="gameLanguage">The game language code (default: 0).</param>
-    IGameforgeLauncherEmulator Create(string accountName, string token, string installPath, int gameLanguage = 0);
+    /// <param name="gameExecutable">Optional executable override for local update-disabled mode.</param>
+    IGameforgeLauncherEmulator Create(
+        string accountName,
+        string token,
+        string installPath,
+        int gameLanguage = 0,
+        string? gameExecutable = null);
 }
