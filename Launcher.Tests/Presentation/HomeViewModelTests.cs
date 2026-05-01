@@ -1,0 +1,284 @@
+using System.Globalization;
+using Launcher.Application.Abstractions;
+using Launcher.Application.Auth;
+using Launcher.Application.Common;
+using Launcher.Application.Game;
+using Launcher.Domain.Downloads;
+using Launcher.Domain.Game;
+using Launcher.Domain.Manifests;
+using Launcher.Domain.News;
+using Launcher.Domain.Settings;
+using Launcher.Presentation.Abstractions;
+using Launcher.Presentation.ViewModels;
+
+namespace Launcher.Tests.Presentation;
+
+public sealed class HomeViewModelTests
+{
+    [Fact]
+    public async Task PlayUsesFreshSettingsWhenEnsuringInstallPath()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = string.Empty,
+            LastUsername = "old-user",
+            CachedGameState = GameState.NotInstalled
+        });
+        var gameService = new FakeGameService(GameState.NotInstalled);
+        var playGameUseCase = new FakePlayGameUseCase(gameService.GameInfo);
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            playGameUseCase,
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        await viewModel.InitializeAsync();
+        settings.Replace(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            LastUsername = "new-user",
+            CachedGameState = GameState.NotInstalled
+        });
+
+        await viewModel.PlayCommand.ExecuteAsync(null);
+
+        Assert.True(playGameUseCase.ExecuteCalled);
+        Assert.Equal(@"D:\Arcane", settings.Current.InstallPath);
+        Assert.Equal("new-user", settings.Current.LastUsername);
+    }
+
+    private sealed class FakeGameService : IGameService
+    {
+        public FakeGameService(GameState state)
+        {
+            GameInfo.State = state;
+        }
+
+        public GameInfo GameInfo { get; } = new();
+        public event EventHandler<GameState>? GameStateChanged
+        {
+            add { }
+            remove { }
+        }
+        public Task<bool> CheckForUpdatesAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task InstallGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task UpdateGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task<bool> VerifyIntegrityAsync(IProgress<double>? progress = null, CancellationToken cancellationToken = default) => Task.FromResult(true);
+        public Task RepairGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task LaunchGameAsync(string? token = null, string? accountName = null) => Task.CompletedTask;
+        public Task UninstallGameAsync() => Task.CompletedTask;
+    }
+
+    private sealed class FakeDownloadService : IDownloadService
+    {
+        public bool IsDownloading => false;
+        public DownloadProgress? CurrentProgress => null;
+        public event EventHandler<DownloadProgress>? ProgressChanged
+        {
+            add { }
+            remove { }
+        }
+        public event EventHandler<string>? DownloadCompleted
+        {
+            add { }
+            remove { }
+        }
+        public event EventHandler<Exception>? DownloadFailed
+        {
+            add { }
+            remove { }
+        }
+        public Task StartDownloadAsync(GameManifest manifest, string destinationPath, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task PauseDownloadAsync() => Task.CompletedTask;
+        public Task ResumeDownloadAsync() => Task.CompletedTask;
+        public Task CancelDownloadAsync() => Task.CompletedTask;
+    }
+
+    private sealed class FakeNewsService : INewsService
+    {
+        public Task<IReadOnlyList<LatestNewsInfo>> GetLatestNewsAsync(int limit = 1)
+        {
+            return Task.FromResult<IReadOnlyList<LatestNewsInfo>>([]);
+        }
+    }
+
+    private sealed class FakeSettingsRepository : ISettingsRepository
+    {
+        public FakeSettingsRepository(LauncherSettings settings)
+        {
+            Current = Clone(settings);
+        }
+
+        public LauncherSettings Current { get; private set; }
+
+        public Task<LauncherSettings> LoadAsync(CancellationToken cancellationToken)
+        {
+            return Task.FromResult(Clone(Current));
+        }
+
+        public Task SaveAsync(LauncherSettings settings, CancellationToken cancellationToken)
+        {
+            Current = Clone(settings);
+            return Task.CompletedTask;
+        }
+
+        public void Replace(LauncherSettings settings)
+        {
+            Current = Clone(settings);
+        }
+
+        private static LauncherSettings Clone(LauncherSettings settings)
+        {
+            return new LauncherSettings
+            {
+                InstallPath = settings.InstallPath,
+                Theme = settings.Theme,
+                Language = settings.Language,
+                AutoUpdate = settings.AutoUpdate,
+                MinimizeToTray = settings.MinimizeToTray,
+                MaxDownloadSpeedBytesPerSecond = settings.MaxDownloadSpeedBytesPerSecond,
+                ParallelDownloads = settings.ParallelDownloads,
+                CachedGameState = settings.CachedGameState,
+                CachedInstalledVersion = settings.CachedInstalledVersion,
+                AutoLoginEnabled = settings.AutoLoginEnabled,
+                LastUsername = settings.LastUsername,
+                AuthServerUrl = settings.AuthServerUrl,
+                NewsApiUrl = settings.NewsApiUrl,
+                GameLanguage = settings.GameLanguage,
+                FullScreen = settings.FullScreen,
+                GraphicsMode = settings.GraphicsMode,
+                ScreenSize = settings.ScreenSize,
+                ScreenBitDepth = settings.ScreenBitDepth,
+                SoundFxEnabled = settings.SoundFxEnabled,
+                SoundBgmEnabled = settings.SoundBgmEnabled,
+                Sound3DEnabled = settings.Sound3DEnabled,
+                FpsLimit = settings.FpsLimit
+            };
+        }
+    }
+
+    private sealed class FakeSignInUseCase : ISignInUseCase
+    {
+        public Task<ApplicationResult<AuthResult>> ExecuteAsync(SignInRequest request, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(ApplicationResult<AuthResult>.Fail("Auth.InvalidCredentials", "Invalid credentials."));
+        }
+    }
+
+    private sealed class FakeAutoSignInUseCase : IAutoSignInUseCase
+    {
+        public Task<ApplicationResult<AuthResult>> ExecuteAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(ApplicationResult<AuthResult>.Fail("Auth.AutoLoginDisabled", "Auto-login disabled."));
+        }
+    }
+
+    private sealed class FakeSignOutUseCase : ISignOutUseCase
+    {
+        public void Execute()
+        {
+        }
+    }
+
+    private sealed class FakeHeartbeatClient : IHeartbeatClient
+    {
+        public bool IsRunning { get; private set; }
+        public event EventHandler<string>? SessionInvalidated
+        {
+            add { }
+            remove { }
+        }
+        public void Start(string token) => IsRunning = true;
+        public void Stop() => IsRunning = false;
+    }
+
+    private sealed class ImmediateUiDispatcher : IUiDispatcher
+    {
+        public void Invoke(Action action) => action();
+    }
+
+    private sealed class FakePlayGameUseCase : IPlayGameUseCase
+    {
+        private readonly GameInfo _gameInfo;
+
+        public FakePlayGameUseCase(GameInfo gameInfo)
+        {
+            _gameInfo = gameInfo;
+        }
+
+        public bool ExecuteCalled { get; private set; }
+
+        public Task<ApplicationResult<PlayGameResult>> ExecuteAsync(
+            string? token = null,
+            string? accountName = null,
+            CancellationToken cancellationToken = default)
+        {
+            ExecuteCalled = true;
+            return Task.FromResult(ApplicationResult<PlayGameResult>.Ok(new PlayGameResult(_gameInfo, null)));
+        }
+    }
+
+    private sealed class FakeInitializeHomeUseCase : IInitializeHomeUseCase
+    {
+        private readonly GameInfo _gameInfo;
+
+        public FakeInitializeHomeUseCase(GameInfo gameInfo)
+        {
+            _gameInfo = gameInfo;
+        }
+
+        public Task<ApplicationResult<GameInfo>> ExecuteAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(ApplicationResult<GameInfo>.Ok(_gameInfo));
+        }
+    }
+
+    private sealed class FakeLocalizationService : ILocalizationService
+    {
+        public CultureInfo CurrentCulture { get; private set; } = new("en");
+        public IReadOnlyList<CultureInfo> AvailableLanguages { get; } = [new("en")];
+        public string this[string key] => GetString(key);
+        public event EventHandler? LanguageChanged;
+
+        public void SetLanguage(string cultureCode)
+        {
+            CurrentCulture = new CultureInfo(cultureCode);
+            LanguageChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        public string GetString(string key)
+        {
+            return key switch
+            {
+                "Home.Install" => "Install",
+                "Home.Update" => "Update",
+                "Home.Downloading" => "Downloading",
+                "Home.Installing" => "Installing",
+                "Home.Play" => "Play",
+                "Home.Running" => "Running",
+                "Home.Repairing" => "Repairing",
+                "Home.Repair" => "Repair",
+                "Login.LoggingIn" => "Logging in...",
+                "Login.Login" => "Login",
+                "Login.InvalidCredentials" => "Invalid credentials.",
+                "Login.ConnectionError" => "Connection error.",
+                "Login.SessionExpired" => "Session expired.",
+                "Common.None" => "None",
+                _ => $"[{key}]"
+            };
+        }
+
+        public string GetString(string key, params object[] args)
+        {
+            return string.Format(GetString(key), args);
+        }
+    }
+}

@@ -110,9 +110,21 @@ public sealed class DownloadServiceTests : IDisposable
     {
         public bool IsDownloading => false;
         public DownloadProgress? CurrentProgress => null;
-        public event EventHandler<DownloadProgress>? ProgressChanged;
-        public event EventHandler<string>? DownloadCompleted;
-        public event EventHandler<Exception>? DownloadFailed;
+        public event EventHandler<DownloadProgress>? ProgressChanged
+        {
+            add { }
+            remove { }
+        }
+        public event EventHandler<string>? DownloadCompleted
+        {
+            add { }
+            remove { }
+        }
+        public event EventHandler<Exception>? DownloadFailed
+        {
+            add { }
+            remove { }
+        }
 
         public Task StartDownloadAsync(
             GameManifest manifest,

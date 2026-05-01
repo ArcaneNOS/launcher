@@ -89,6 +89,7 @@ public partial class App : System.Windows.Application
         services.AddSingleton<ISettingsRepository, SettingsRepository>();
         services.AddSingleton<IProtectedDataProtector, WindowsProtectedDataProtector>();
         services.AddSingleton<ICredentialStore, CredentialStore>();
+        services.AddSingleton<IAuthTokenValidator, JwtAuthTokenValidator>();
         services.AddSingleton<HwidService>();
         services.AddSingleton<IAuthGateway, AuthGateway>();
         services.AddSingleton<IHeartbeatClient, HeartbeatClient>();
@@ -105,6 +106,7 @@ public partial class App : System.Windows.Application
 
         services.AddSingleton<ISignInUseCase, SignInUseCase>();
         services.AddSingleton<IAutoSignInUseCase, AutoSignInUseCase>();
+        services.AddSingleton<ILoadSavedCredentialsUseCase, LoadSavedCredentialsUseCase>();
         services.AddSingleton<ISignOutUseCase, SignOutUseCase>();
         services.AddSingleton<IInitializeHomeUseCase, InitializeHomeUseCase>();
         services.AddSingleton<IPlayGameUseCase, PlayGameUseCase>();

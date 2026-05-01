@@ -1,6 +1,6 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-# 
+#
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Domain", "Launcher.Domain\Launcher.Domain.csproj", "{91E49B24-4E4C-4C9E-AAA4-5DFF39ACBEEE}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Application", "Launcher.Application\Launcher.Application.csproj", "{006E9602-D315-437D-A221-05DEF5B846BD}"

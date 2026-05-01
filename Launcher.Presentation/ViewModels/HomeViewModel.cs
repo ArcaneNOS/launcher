@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Launcher.Application.Abstractions;
 using Launcher.Application.Auth;
+using Launcher.Application.Game;
 using Launcher.Domain.Downloads;
 using Launcher.Domain.Game;
 using Launcher.Domain.News;
@@ -19,8 +20,10 @@ public partial class HomeViewModel : ViewModelBase
     private readonly IDownloadService _downloadService;
     private readonly IGameService _gameService;
     private readonly IHeartbeatClient _heartbeatClient;
+    private readonly IInitializeHomeUseCase _initializeHomeUseCase;
     private readonly ILocalizationService _localization;
     private readonly INewsService _newsService;
+    private readonly IPlayGameUseCase _playGameUseCase;
     private readonly ISettingsRepository _settingsRepository;
     private readonly ISignInUseCase _signInUseCase;
     private readonly ISignOutUseCase _signOutUseCase;
@@ -66,7 +69,9 @@ public partial class HomeViewModel : ViewModelBase
         IAutoSignInUseCase autoSignInUseCase,
         ISignOutUseCase signOutUseCase,
         IHeartbeatClient heartbeatClient,
-        IUiDispatcher uiDispatcher)
+        IUiDispatcher uiDispatcher,
+        IPlayGameUseCase playGameUseCase,
+        IInitializeHomeUseCase initializeHomeUseCase)
     {
         _gameService = gameService;
         _downloadService = downloadService;
@@ -78,6 +83,8 @@ public partial class HomeViewModel : ViewModelBase
         _signOutUseCase = signOutUseCase;
         _heartbeatClient = heartbeatClient;
         _uiDispatcher = uiDispatcher;
+        _playGameUseCase = playGameUseCase;
+        _initializeHomeUseCase = initializeHomeUseCase;
 
         _gameService.GameStateChanged += OnGameStateChanged;
         _downloadService.ProgressChanged += OnProgressChanged;
@@ -220,28 +227,26 @@ public partial class HomeViewModel : ViewModelBase
             if (GameInfo.State is GameState.NotInstalled or GameState.UpdateAvailable or GameState.Error)
                 await EnsureInstallPathForDownloadAsync();
 
-            switch (GameInfo.State)
+            var result = await _playGameUseCase.ExecuteAsync(_currentToken, LoggedInUsername);
+            if (!result.Success)
             {
-                case GameState.NotInstalled:
-                    await _gameService.InstallGameAsync(new Progress<DownloadProgress>(p => DownloadProgress = p));
-                    break;
-                case GameState.UpdateAvailable:
-                    await _gameService.UpdateGameAsync(new Progress<DownloadProgress>(p => DownloadProgress = p));
-                    break;
-                case GameState.Ready:
-                    if (string.IsNullOrWhiteSpace(_currentToken))
-                    {
-                        SetError(_localization["Login.SessionExpired"]);
-                        IsLoggedIn = false;
-                        return;
-                    }
+                if (result.Error?.Code == "Auth.SessionExpired")
+                {
+                    _currentToken = null;
+                    IsLoggedIn = false;
+                    SetError(_localization["Login.SessionExpired"]);
+                    return;
+                }
 
-                    await _gameService.LaunchGameAsync(_currentToken, LoggedInUsername);
-                    break;
-                case GameState.Error:
-                    await _gameService.RepairGameAsync(new Progress<DownloadProgress>(p => DownloadProgress = p));
-                    break;
+                SetError(result.Error?.Message ?? _localization["Login.ConnectionError"]);
+                return;
             }
+
+            if (result.Value.RefreshedAuthentication is not null)
+                ApplySuccessfulLogin(result.Value.RefreshedAuthentication, LoggedInUsername);
+
+            GameInfo = result.Value.GameInfo;
+            UpdatePlayButton();
         }
         catch (Exception ex)
         {
@@ -300,12 +305,18 @@ public partial class HomeViewModel : ViewModelBase
 
     private async Task EnsureInstallPathForDownloadAsync()
     {
-        if (!string.IsNullOrWhiteSpace(_settings.InstallPath))
+        var settings = await _settingsRepository.LoadAsync(CancellationToken.None);
+        if (!string.IsNullOrWhiteSpace(settings.InstallPath))
+        {
+            _settings = settings;
+            GameInfo.InstallPath = settings.InstallPath;
             return;
+        }
 
-        _settings.InstallPath = DefaultInstallPath;
+        settings.InstallPath = DefaultInstallPath;
+        _settings = settings;
         GameInfo.InstallPath = DefaultInstallPath;
-        await _settingsRepository.SaveAsync(_settings, CancellationToken.None);
+        await _settingsRepository.SaveAsync(settings, CancellationToken.None);
     }
 
     [RelayCommand]
@@ -352,7 +363,14 @@ public partial class HomeViewModel : ViewModelBase
 
         try
         {
-            await _gameService.CheckForUpdatesAsync();
+            var initializationResult = await _initializeHomeUseCase.ExecuteAsync();
+            if (!initializationResult.Success)
+            {
+                SetError(initializationResult.Error?.Message ?? _localization["Error.Initialization"]);
+                return;
+            }
+
+            GameInfo = initializationResult.Value;
         }
         finally
         {
@@ -360,7 +378,6 @@ public partial class HomeViewModel : ViewModelBase
             IsVerifying = false;
         }
 
-        GameInfo = _gameService.GameInfo;
         UpdatePlayButton();
         SaveCachedState();
     }
@@ -377,11 +394,18 @@ public partial class HomeViewModel : ViewModelBase
         }
     }
 
-    private async void SaveCachedState()
+    private void SaveCachedState()
     {
-        _settings.CachedGameState = GameInfo.State;
-        _settings.CachedInstalledVersion = GameInfo.InstalledVersion;
-        await _settingsRepository.SaveAsync(_settings, CancellationToken.None);
+        _ = SaveCachedStateAsync();
+    }
+
+    private async Task SaveCachedStateAsync()
+    {
+        var settings = await _settingsRepository.LoadAsync(CancellationToken.None);
+        settings.CachedGameState = GameInfo.State;
+        settings.CachedInstalledVersion = GameInfo.InstalledVersion;
+        await _settingsRepository.SaveAsync(settings, CancellationToken.None);
+        _settings = settings;
     }
 
     private async Task LoadLatestNewsAsync()
