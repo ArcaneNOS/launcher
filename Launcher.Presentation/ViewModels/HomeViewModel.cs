@@ -343,10 +343,11 @@ public partial class HomeViewModel : ViewModelBase
 
     public async Task InitializeAsync()
     {
-        await LoadLatestNewsAsync();
-
         if (_isInitialized)
+        {
+            RefreshLatestNewsInBackground();
             return;
+        }
 
         _isInitialized = true;
         _settings = await _settingsRepository.LoadAsync(CancellationToken.None);
@@ -365,6 +366,7 @@ public partial class HomeViewModel : ViewModelBase
         }
 
         UpdatePlayButton();
+        RefreshLatestNewsInBackground();
 
         using var delayCts = new CancellationTokenSource();
         _ = ShowDelayedVerifyingIndicator(delayCts.Token);
@@ -416,9 +418,28 @@ public partial class HomeViewModel : ViewModelBase
         _settings = settings;
     }
 
+    private void RefreshLatestNewsInBackground()
+    {
+        _ = LoadLatestNewsAsync();
+    }
+
     private async Task LoadLatestNewsAsync()
     {
-        var latestNews = await _newsService.GetLatestNewsAsync(4);
+        IReadOnlyList<LatestNewsInfo> latestNews;
+        try
+        {
+            latestNews = await _newsService.GetLatestNewsAsync(4);
+        }
+        catch
+        {
+            latestNews = Array.Empty<LatestNewsInfo>();
+        }
+
+        _uiDispatcher.Invoke(() => ApplyLatestNews(latestNews));
+    }
+
+    private void ApplyLatestNews(IReadOnlyList<LatestNewsInfo> latestNews)
+    {
         _latestNewsArticles.Clear();
         _latestNewsArticles.AddRange(latestNews);
         _thumbnailNewsIndices.Clear();

@@ -15,20 +15,20 @@ public class NewsService : INewsService
     {
         _settingsRepository = settingsRepository;
         _httpClient = httpClientFactory.CreateClient();
-        _httpClient.Timeout = TimeSpan.FromSeconds(15);
+        _httpClient.Timeout = TimeSpan.FromSeconds(3);
     }
 
     public async Task<IReadOnlyList<LatestNewsInfo>> GetLatestNewsAsync(int limit = 1)
     {
         var safeLimit = Math.Clamp(limit, 1, 50);
         var settings = await _settingsRepository.LoadAsync(CancellationToken.None);
-        var baseUrls = new[]
-        {
-            settings.NewsApiUrl?.Trim(),
-            settings.AuthServerUrl?.Trim()
-        }
-        .Where(s => !string.IsNullOrWhiteSpace(s))
-        .Distinct(StringComparer.OrdinalIgnoreCase);
+        var newsApiUrl = settings.NewsApiUrl?.Trim();
+        var authServerUrl = settings.AuthServerUrl?.Trim();
+        var baseUrls = !string.IsNullOrWhiteSpace(newsApiUrl)
+            ? [newsApiUrl]
+            : new[] { authServerUrl }
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .Distinct(StringComparer.OrdinalIgnoreCase);
 
         foreach (var baseUrl in baseUrls)
         {
