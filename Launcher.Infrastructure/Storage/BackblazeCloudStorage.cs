@@ -16,17 +16,19 @@ namespace Launcher.Infrastructure.Storage;
 /// </summary>
 public class BackblazeCloudStorage : ICloudStorageService
 {
-    private readonly string _bucketName;
-    private readonly string _cdnBaseUrl;
-    private readonly AmazonS3Client _s3Client;
+    private readonly Lazy<(AmazonS3Client Client, string Bucket, string CdnBaseUrl)> _client = new(InitializeClient);
 
-    public BackblazeCloudStorage()
+    private AmazonS3Client _s3Client => _client.Value.Client;
+    private string _bucketName => _client.Value.Bucket;
+    private string _cdnBaseUrl => _client.Value.CdnBaseUrl;
+
+    private static (AmazonS3Client, string, string) InitializeClient()
     {
         var endpointUrl = GetRequiredEnvironmentVariable("ARCANE_B2_ENDPOINT_URL");
         var accessKeyId = GetRequiredEnvironmentVariable("ARCANE_B2_ACCESS_KEY_ID");
         var secretAccessKey = GetRequiredEnvironmentVariable("ARCANE_B2_SECRET_ACCESS_KEY");
-        _bucketName = GetRequiredEnvironmentVariable("ARCANE_B2_BUCKET_NAME");
-        _cdnBaseUrl = GetRequiredEnvironmentVariable("ARCANE_B2_CDN_BASE_URL");
+        var bucketName = GetRequiredEnvironmentVariable("ARCANE_B2_BUCKET_NAME");
+        var cdnBaseUrl = GetRequiredEnvironmentVariable("ARCANE_B2_CDN_BASE_URL");
 
         var config = new AmazonS3Config
         {
@@ -34,7 +36,7 @@ public class BackblazeCloudStorage : ICloudStorageService
             ForcePathStyle = true
         };
 
-        _s3Client = new AmazonS3Client(accessKeyId, secretAccessKey, config);
+        return (new AmazonS3Client(accessKeyId, secretAccessKey, config), bucketName, cdnBaseUrl);
     }
 
     public async Task<GameManifest?> GetManifestAsync(CancellationToken cancellationToken = default)
