@@ -127,6 +127,51 @@ public sealed class HomeViewModelTests
     }
 
     [Fact]
+    public async Task InitializeKeepsHomeHiddenUntilBackgroundNewsCompletes()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Ready
+        });
+        var gameService = new FakeGameService(GameState.Ready);
+        var newsService = new ControlledNewsService();
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            newsService,
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        await viewModel.InitializeAsync();
+
+        Assert.True(viewModel.IsNewsLoading);
+        Assert.False(viewModel.IsHomeReady);
+
+        newsService.Complete(
+        [
+            new LatestNewsInfo
+            {
+                Title = "Loaded news",
+                Summary = "Ready",
+                Text = "The news body is now available.",
+                Image = "/images/news.png"
+            }
+        ]);
+
+        await WaitUntilAsync(() => !viewModel.IsNewsLoading);
+        Assert.True(viewModel.IsHomeReady);
+        Assert.Equal("Loaded news", viewModel.LatestNewsTitle);
+    }
+
+    [Fact]
     public void DownloadProgressIsVisibleOnlyDuringActiveDownloadStates()
     {
         var viewModel = CreateViewModel(new FakeGameService(GameState.Ready));
@@ -240,6 +285,21 @@ public sealed class HomeViewModelTests
         {
             ExecuteCalled = true;
             return _completion.Task;
+        }
+    }
+
+    private sealed class ControlledNewsService : INewsService
+    {
+        private readonly TaskCompletionSource<IReadOnlyList<LatestNewsInfo>> _completion = new();
+
+        public Task<IReadOnlyList<LatestNewsInfo>> GetLatestNewsAsync(int limit = 1)
+        {
+            return _completion.Task;
+        }
+
+        public void Complete(IReadOnlyList<LatestNewsInfo> news)
+        {
+            _completion.SetResult(news);
         }
     }
 
@@ -439,6 +499,16 @@ public sealed class HomeViewModelTests
         public string GetString(string key, params object[] args)
         {
             return string.Format(GetString(key), args);
+        }
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition)
+    {
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        while (!condition())
+        {
+            cts.Token.ThrowIfCancellationRequested();
+            await Task.Delay(10, cts.Token);
         }
     }
 }

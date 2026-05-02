@@ -40,6 +40,8 @@ public partial class HomeViewModel : ViewModelBase
     [ObservableProperty] private bool _isDownloading;
     [ObservableProperty] private bool _isLoggedIn;
     [ObservableProperty] private bool _isLoggingIn;
+    [ObservableProperty] private bool _isNewsLoading;
+    [ObservableProperty] private bool _isHomeReady;
     [ObservableProperty] private bool _isVerifying;
     [ObservableProperty] private string _latestNewsSummary = string.Empty;
     [ObservableProperty] private string _latestNewsText = string.Empty;
@@ -420,6 +422,7 @@ public partial class HomeViewModel : ViewModelBase
 
     private void RefreshLatestNewsInBackground()
     {
+        IsNewsLoading = true;
         _ = LoadLatestNewsAsync();
     }
 
@@ -435,7 +438,12 @@ public partial class HomeViewModel : ViewModelBase
             latestNews = Array.Empty<LatestNewsInfo>();
         }
 
-        _uiDispatcher.Invoke(() => ApplyLatestNews(latestNews));
+        _uiDispatcher.Invoke(() =>
+        {
+            ApplyLatestNews(latestNews);
+            IsHomeReady = true;
+            IsNewsLoading = false;
+        });
     }
 
     private void ApplyLatestNews(IReadOnlyList<LatestNewsInfo> latestNews)
