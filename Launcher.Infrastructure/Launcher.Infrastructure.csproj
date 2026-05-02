@@ -11,9 +11,8 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Resources\Localization\*.json" />
-    <Content Include="social_links.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
+    <EmbeddedResource Include="social_links.json" />
+    <None Remove="social_links.json" />
   </ItemGroup>
 
   <ItemGroup>

@@ -80,6 +80,10 @@ public sealed class SettingsRepository : ISettingsRepository
                 settings.CachedGameState = GameState.Ready;
         }
 
+        var defaults = new LauncherSettings();
+        settings.AuthServerUrl = defaults.AuthServerUrl;
+        settings.NewsApiUrl = defaults.NewsApiUrl;
+
         return settings;
     }
 
