@@ -254,6 +254,7 @@ public partial class MainWindow : Window
         }
 
         await _settingsState.SaveAsync();
+        await _gameService.CheckForUpdatesAsync();
     }
 
     private async void SettingsDefaultButton_Click(object sender, RoutedEventArgs e)
