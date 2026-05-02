@@ -33,6 +33,7 @@
                 Padding="12,9"
                 CornerRadius="16"
                 Background="Transparent"
+                Visibility="{Binding IsHomeReady, Converter={StaticResource BoolToVisibilityConverter}}"
                 Panel.ZIndex="4">
             <StackPanel Orientation="Vertical"
                         HorizontalAlignment="Left">
@@ -131,6 +132,7 @@
                HorizontalAlignment="Center"
                VerticalAlignment="Top"
                Margin="0,28,0,0"
+               Visibility="{Binding IsHomeReady, Converter={StaticResource BoolToVisibilityConverter}}"
                Panel.ZIndex="3" />
 
         <Border Grid.RowSpan="2"
@@ -146,11 +148,16 @@
                     <Setter Property="Visibility"
                             Value="Collapsed" />
                     <Style.Triggers>
-                        <DataTrigger Binding="{Binding LatestNewsImageUrl, Converter={StaticResource NullToBoolConverter}}"
-                                     Value="True">
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsHomeReady}"
+                                           Value="True" />
+                                <Condition Binding="{Binding LatestNewsImageUrl, Converter={StaticResource NullToBoolConverter}}"
+                                           Value="True" />
+                            </MultiDataTrigger.Conditions>
                             <Setter Property="Visibility"
-                                    Value="Visible" />
-                        </DataTrigger>
+                                     Value="Visible" />
+                        </MultiDataTrigger>
                     </Style.Triggers>
                 </Style>
             </Border.Style>
@@ -275,7 +282,8 @@
         <!-- Bottom bar -->
         <Grid Grid.Row="1"
               Background="Transparent"
-              Margin="0">
+              Margin="0"
+              Visibility="{Binding IsHomeReady, Converter={StaticResource BoolToVisibilityConverter}}">
             <!-- Download progress -->
             <StackPanel x:Name="DownloadProgressPanel"
                         Margin="60,-190,16,15">
@@ -386,6 +394,9 @@
 
         </Grid>
 
+        <Grid Grid.RowSpan="2"
+              Panel.ZIndex="6"
+              Visibility="{Binding IsHomeReady, Converter={StaticResource BoolToVisibilityConverter}}">
         <Button Grid.RowSpan="2"
                 Width="186"
                 Height="54"
@@ -563,5 +574,33 @@
                 </ControlTemplate>
             </Button.Template>
         </Button>
+        </Grid>
+
+        <Grid Grid.RowSpan="2"
+              Panel.ZIndex="30"
+              Background="#66040B1C"
+              Visibility="{Binding IsHomeReady, Converter={StaticResource InverseBoolToVisibilityConverter}}">
+            <StackPanel HorizontalAlignment="Center"
+                        VerticalAlignment="Center">
+                <Image Source="/images/logo.png"
+                       Width="220"
+                       Height="96"
+                       Margin="0,0,0,18"
+                       Stretch="Uniform" />
+                <ProgressBar Width="180"
+                             Height="6"
+                             IsIndeterminate="True"
+                             BorderThickness="0"
+                             Background="#263B60"
+                             Foreground="#8DC8FF" />
+                <TextBlock Text="Loading news..."
+                           Margin="0,14,0,0"
+                           HorizontalAlignment="Center"
+                           Foreground="#DDE8FF"
+                           FontFamily="Open Sans"
+                           FontSize="15"
+                           FontWeight="SemiBold" />
+            </StackPanel>
+        </Grid>
     </Grid>
 </Page>
