@@ -3,17 +3,15 @@ namespace Launcher.Tests.App;
 public sealed class SettingsOverlayXamlTests
 {
     [Fact]
-    public void SettingsOverlayExposesLauncherAndGameUpdateToggles()
+    public void SettingsOverlayDoesNotExposeUpdateToggles()
     {
         var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "MainWindow.xaml"));
         var codeBehind = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "MainWindow.xaml.cs"));
 
-        Assert.Contains("x:Name=\"LauncherUpdatesEnabledCheckBox\"", xaml);
-        Assert.Contains("x:Name=\"GameUpdatesEnabledCheckBox\"", xaml);
-        Assert.Contains("LauncherUpdatesEnabledCheckBox.IsChecked = settings.AutoUpdate", codeBehind);
-        Assert.Contains("_settingsState.Current.AutoUpdate = LauncherUpdatesEnabledCheckBox.IsChecked == true", codeBehind);
-        Assert.Contains("GameUpdatesEnabledCheckBox.IsChecked = settings.GameUpdatesEnabled", codeBehind);
-        Assert.Contains("_settingsState.Current.GameUpdatesEnabled = GameUpdatesEnabledCheckBox.IsChecked == true", codeBehind);
+        Assert.DoesNotContain("LauncherUpdatesEnabledCheckBox", xaml);
+        Assert.DoesNotContain("GameUpdatesEnabledCheckBox", xaml);
+        Assert.DoesNotContain("LauncherUpdatesEnabledCheckBox", codeBehind);
+        Assert.DoesNotContain("GameUpdatesEnabledCheckBox", codeBehind);
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Text.Json;
 using Launcher.Application.Abstractions;
 using Launcher.Domain.Social;
@@ -8,7 +9,7 @@ namespace Launcher.Infrastructure.Social;
 
 public class SocialLinksService : ISocialLinksService
 {
-    private const string ConfigFileName = "social_links.json";
+    private const string EmbeddedResourceName = "Launcher.Infrastructure.social_links.json";
     private readonly SocialLinksSettings _links;
 
     public SocialLinksService()
@@ -24,14 +25,16 @@ public class SocialLinksService : ISocialLinksService
     private static SocialLinksSettings LoadLinks()
     {
         var defaults = new SocialLinksSettings();
-        var configPath = Path.Combine(AppContext.BaseDirectory, ConfigFileName);
 
         try
         {
-            if (!File.Exists(configPath))
+            using var stream = typeof(SocialLinksService).Assembly
+                .GetManifestResourceStream(EmbeddedResourceName);
+            if (stream == null)
                 return defaults;
 
-            var json = File.ReadAllText(configPath);
+            using var reader = new StreamReader(stream);
+            var json = reader.ReadToEnd();
             var parsed = JsonSerializer.Deserialize<SocialLinksSettings>(json);
             if (parsed == null)
                 return defaults;
