@@ -89,6 +89,44 @@ public sealed class HomeViewModelTests
     }
 
     [Fact]
+    public async Task InitializeDoesNotWaitForNewsBeforeAutoSignIn()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            AutoLoginEnabled = true,
+            CachedGameState = GameState.Ready
+        });
+        var gameService = new FakeGameService(GameState.Ready);
+        var newsService = new BlockingNewsService();
+        var autoSignIn = new FakeAutoSignInUseCase(
+            ApplicationResult<AuthResult>.Ok(AuthResult.Successful("token", "Erwann", 42)));
+        var heartbeatClient = new FakeHeartbeatClient();
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            newsService,
+            settings,
+            new FakeSignInUseCase(),
+            autoSignIn,
+            new FakeSignOutUseCase(),
+            heartbeatClient,
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        var initializeTask = viewModel.InitializeAsync();
+        var completedTask = await Task.WhenAny(initializeTask, Task.Delay(500));
+
+        Assert.Same(initializeTask, completedTask);
+        Assert.True(viewModel.IsLoggedIn);
+        Assert.Equal("Erwann", viewModel.LoggedInUsername);
+        Assert.True(heartbeatClient.IsRunning);
+        Assert.True(newsService.ExecuteCalled);
+    }
+
+    [Fact]
     public void DownloadProgressIsVisibleOnlyDuringActiveDownloadStates()
     {
         var viewModel = CreateViewModel(new FakeGameService(GameState.Ready));
@@ -192,6 +230,19 @@ public sealed class HomeViewModelTests
         }
     }
 
+    private sealed class BlockingNewsService : INewsService
+    {
+        private readonly TaskCompletionSource<IReadOnlyList<LatestNewsInfo>> _completion = new();
+
+        public bool ExecuteCalled { get; private set; }
+
+        public Task<IReadOnlyList<LatestNewsInfo>> GetLatestNewsAsync(int limit = 1)
+        {
+            ExecuteCalled = true;
+            return _completion.Task;
+        }
+    }
+
     private sealed class FakeSettingsRepository : ISettingsRepository
     {
         public FakeSettingsRepository(LauncherSettings settings)
@@ -258,12 +309,24 @@ public sealed class HomeViewModelTests
 
     private sealed class FakeAutoSignInUseCase : IAutoSignInUseCase
     {
+        private readonly ApplicationResult<AuthResult> _result;
+
+        public FakeAutoSignInUseCase()
+            : this(ApplicationResult<AuthResult>.Fail("Auth.AutoLoginDisabled", "Auto-login disabled."))
+        {
+        }
+
+        public FakeAutoSignInUseCase(ApplicationResult<AuthResult> result)
+        {
+            _result = result;
+        }
+
         public bool ExecuteCalled { get; private set; }
 
         public Task<ApplicationResult<AuthResult>> ExecuteAsync(CancellationToken cancellationToken = default)
         {
             ExecuteCalled = true;
-            return Task.FromResult(ApplicationResult<AuthResult>.Fail("Auth.AutoLoginDisabled", "Auto-login disabled."));
+            return Task.FromResult(_result);
         }
     }
 

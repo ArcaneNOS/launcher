@@ -49,8 +49,30 @@ public partial class App : System.Windows.Application
 
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
-        var loginWindow = Services.GetRequiredService<LoginWindow>();
-        var isAuthenticated = loginWindow.ShowDialog() == true;
+        var authenticationSession = Services.GetRequiredService<AuthenticationSession>();
+        var attemptedStartupAutoLogin = false;
+        var isAuthenticated = false;
+
+        if (settingsState.Current.AutoLoginEnabled)
+        {
+            attemptedStartupAutoLogin = true;
+            var autoSignInUseCase = Services.GetRequiredService<IAutoSignInUseCase>();
+            var autoSignInResult = await autoSignInUseCase.ExecuteAsync();
+            if (autoSignInResult.Success)
+            {
+                var username = autoSignInResult.Value.AccountName ?? settingsState.Current.LastUsername ?? string.Empty;
+                authenticationSession.Set(autoSignInResult.Value.Token, username);
+                await settingsState.LoadAsync();
+                isAuthenticated = true;
+            }
+        }
+
+        if (!isAuthenticated)
+        {
+            var loginWindow = Services.GetRequiredService<LoginWindow>();
+            loginWindow.SuppressAutoLogin = attemptedStartupAutoLogin;
+            isAuthenticated = loginWindow.ShowDialog() == true;
+        }
 
         if (!isAuthenticated)
         {

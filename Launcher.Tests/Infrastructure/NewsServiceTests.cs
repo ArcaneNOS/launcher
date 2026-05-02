@@ -26,6 +26,20 @@ public sealed class NewsServiceTests
         });
     }
 
+    [Fact]
+    public async Task UsesNewsApiUrlWithoutWaitingOnAuthServerFallback()
+    {
+        var handler = new CapturingNotFoundHandler();
+        var service = new NewsService(
+            new FakeSettingsRepository(),
+            new FakeHttpClientFactory(new HttpClient(handler)));
+
+        await service.GetLatestNewsAsync(4);
+
+        Assert.Single(handler.RequestedHosts);
+        Assert.Equal("localhost:5000", handler.RequestedHosts[0]);
+    }
+
     private sealed class FakeSettingsRepository : ISettingsRepository
     {
         public Task<LauncherSettings> LoadAsync(CancellationToken cancellationToken)
@@ -64,6 +78,19 @@ public sealed class NewsServiceTests
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        }
+    }
+
+    private sealed class CapturingNotFoundHandler : HttpMessageHandler
+    {
+        public List<string> RequestedHosts { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            RequestedHosts.Add(request.RequestUri?.Authority ?? string.Empty);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
         }
     }
