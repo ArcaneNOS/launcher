@@ -63,7 +63,7 @@ pub struct LauncherSettings {
 
 impl Default for LauncherSettings {
     fn default() -> Self {
-        let default_api_base = String::from("http://localhost:6000");
+        let default_api_base = String::from("http://100.123.171.42:6000");
         Self {
             install_path: String::from(TEMPORARY_GAME_INSTALL_PATH),
             theme: LauncherTheme::Dark,

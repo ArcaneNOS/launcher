@@ -1,5 +1,6 @@
 using Launcher.Application.Abstractions;
 using Launcher.Application.Auth;
+using Launcher.Domain.Accounts;
 using Launcher.Domain.Settings;
 
 namespace Launcher.Tests.Application;
@@ -34,8 +35,17 @@ public sealed class SignInUseCaseTests
 
         Assert.True(result.Success);
         Assert.Equal("Erwann", result.Value.AccountName);
-        Assert.Equal(("erwann", "secret", true), credentials.Saved);
+        Assert.NotNull(credentials.Saved);
+        Assert.Equal("account:42", credentials.Saved.Value.Credentials.AccountId);
+        Assert.Equal("erwann", credentials.Saved.Value.Credentials.Username);
+        Assert.Equal("secret", credentials.Saved.Value.Credentials.Password);
+        Assert.Equal("Erwann", credentials.Saved.Value.Credentials.DisplayName);
+        Assert.True(credentials.Saved.Value.EnableAutoLogin);
         Assert.Equal("Erwann", settings.Current.LastUsername);
+        Assert.Equal("account:42", settings.Current.SelectedAccountId);
+        var account = Assert.Single(settings.Current.SavedAccounts);
+        Assert.Equal("account:42", account.Id);
+        Assert.Equal("Erwann", account.DisplayName);
         Assert.True(settings.Current.AutoLoginEnabled);
     }
 
@@ -53,6 +63,35 @@ public sealed class SignInUseCaseTests
 
         Assert.Null(settings.Current.LastUsername);
         Assert.False(settings.Current.AutoLoginEnabled);
+    }
+
+    [Fact]
+    public async Task SignInKeepsOnlyOneSavedProfileForSameAccount()
+    {
+        var settings = new FakeSettingsRepository();
+        settings.Current.SavedAccounts.Add(LauncherAccountProfile.FromCredentials(
+            "account:42",
+            "old-user",
+            "Old",
+            42));
+        settings.Current.SavedAccounts.Add(LauncherAccountProfile.FromCredentials(
+            "account:42",
+            "duplicate-user",
+            "Duplicate",
+            42));
+
+        var useCase = new SignInUseCase(
+            new FakeAuthGateway(AuthResult.Successful("token", "Erwann", 42)),
+            new FakeCredentialStore(),
+            settings);
+
+        var result = await useCase.ExecuteAsync(new SignInRequest("erwann", "secret", true, false));
+
+        Assert.True(result.Success);
+        var account = Assert.Single(settings.Current.SavedAccounts);
+        Assert.Equal("account:42", account.Id);
+        Assert.Equal("erwann", account.Username);
+        Assert.Equal("Erwann", account.DisplayName);
     }
 
     private sealed class FakeAuthGateway : IAuthGateway
@@ -77,7 +116,7 @@ public sealed class SignInUseCaseTests
 
     private sealed class FakeCredentialStore : ICredentialStore
     {
-        public (string Username, string Password, bool EnableAutoLogin)? Saved { get; private set; }
+        public (SavedCredentials Credentials, bool EnableAutoLogin)? Saved { get; private set; }
 
         public bool HasSavedCredentials => Saved is not null;
 
@@ -88,7 +127,13 @@ public sealed class SignInUseCaseTests
 
         public Task SaveAsync(string username, string password, bool enableAutoLogin, CancellationToken cancellationToken)
         {
-            Saved = (username, password, enableAutoLogin);
+            Saved = (new SavedCredentials(username, password), enableAutoLogin);
+            return Task.CompletedTask;
+        }
+
+        public Task SaveAsync(SavedCredentials credentials, bool enableAutoLogin, CancellationToken cancellationToken)
+        {
+            Saved = (credentials, enableAutoLogin);
             return Task.CompletedTask;
         }
 

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Launcher.Domain.Accounts;
 using Launcher.Domain.Game;
 using Launcher.Domain.Settings;
 using Launcher.Infrastructure.Settings;
@@ -96,6 +97,70 @@ public sealed class SettingsRepositoryTests : IDisposable
         Assert.False(saved.AutoUpdate);
         Assert.False(saved.GameUpdatesEnabled);
         Assert.Equal(GameState.Ready, saved.CachedGameState);
+    }
+
+    [Fact]
+    public async Task LoadDeduplicatesSavedAccountsById()
+    {
+        var paths = new FakeAppDataPathProvider(_root);
+        Directory.CreateDirectory(paths.ArcaneLauncherFolder);
+        await File.WriteAllTextAsync(
+            Path.Combine(paths.ArcaneLauncherFolder, "settings.json"),
+            JsonSerializer.Serialize(new LauncherSettings
+            {
+                SelectedAccountId = "account:42",
+                SavedAccounts =
+                [
+                    new LauncherAccountProfile
+                    {
+                        Id = "account:42",
+                        Username = "old",
+                        DisplayName = "Old",
+                        AccountId = 42,
+                        LastUsedAt = DateTimeOffset.UtcNow.AddDays(-1)
+                    },
+                    new LauncherAccountProfile
+                    {
+                        Id = "account:42",
+                        Username = "new",
+                        DisplayName = "New",
+                        AccountId = 42,
+                        LastUsedAt = DateTimeOffset.UtcNow
+                    }
+                ]
+            }));
+
+        var repository = new SettingsRepository(paths);
+
+        var settings = await repository.LoadAsync(CancellationToken.None);
+
+        var account = Assert.Single(settings.SavedAccounts);
+        Assert.Equal("account:42", account.Id);
+        Assert.Equal("new", account.Username);
+        Assert.Equal("account:42", settings.SelectedAccountId);
+    }
+
+    [Fact]
+    public async Task LoadFallsBackSelectedAccountWhenSavedAccountWasRemoved()
+    {
+        var paths = new FakeAppDataPathProvider(_root);
+        Directory.CreateDirectory(paths.ArcaneLauncherFolder);
+        await File.WriteAllTextAsync(
+            Path.Combine(paths.ArcaneLauncherFolder, "settings.json"),
+            JsonSerializer.Serialize(new LauncherSettings
+            {
+                SelectedAccountId = "missing",
+                SavedAccounts =
+                [
+                    LauncherAccountProfile.FromCredentials("account:7", "seven", "Seven", 7)
+                ]
+            }));
+
+        var repository = new SettingsRepository(paths);
+
+        var settings = await repository.LoadAsync(CancellationToken.None);
+
+        Assert.Equal("account:7", settings.SelectedAccountId);
     }
 
     public void Dispose()

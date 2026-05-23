@@ -141,7 +141,7 @@
 
         <Image Source="/images/launcher/account_dropdown.png"
                Width="220"
-               Height="123"
+               Height="146"
                HorizontalAlignment="Right"
                VerticalAlignment="Top"
                Margin="0,104,100,0"
@@ -192,7 +192,7 @@
                 Height="36"
                 HorizontalAlignment="Right"
                 VerticalAlignment="Top"
-                Margin="0,127,147,0"
+                Margin="0,136,147,0"
                 Background="Transparent"
                 BorderBrush="Transparent"
                 BorderThickness="0"
@@ -238,7 +238,7 @@
                 Height="20"
                 HorizontalAlignment="Right"
                 VerticalAlignment="Top"
-                Margin="0,199,147,0"
+                Margin="0,180,147,0"
                 Background="Transparent"
                 BorderBrush="Transparent"
                 BorderThickness="0"
@@ -868,6 +868,67 @@
                             </Setter.Value>
                         </Setter>
                     </Style>
+                    <Style x:Key="SettingsBlueLauncherButtonStyle"
+                           TargetType="Button">
+                        <Setter Property="Width"
+                                Value="186" />
+                        <Setter Property="Height"
+                                Value="54" />
+                        <Setter Property="Background"
+                                Value="Transparent" />
+                        <Setter Property="BorderBrush"
+                                Value="Transparent" />
+                        <Setter Property="BorderThickness"
+                                Value="0" />
+                        <Setter Property="Padding"
+                                Value="0" />
+                        <Setter Property="Cursor"
+                                Value="Hand" />
+                        <Setter Property="FocusVisualStyle"
+                                Value="{x:Null}" />
+                        <Setter Property="Foreground"
+                                Value="#FFFFFFFF" />
+                        <Setter Property="FontFamily"
+                                Value="Open Sans" />
+                        <Setter Property="FontSize"
+                                Value="15" />
+                        <Setter Property="FontWeight"
+                                Value="SemiBold" />
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="Button">
+                                    <Grid>
+                                        <Image x:Name="ButtonBackground"
+                                               Source="/images/launcher/download_button.png"
+                                               Stretch="Fill" />
+                                        <ContentPresenter HorizontalAlignment="Center"
+                                                          VerticalAlignment="Center"
+                                                          Margin="0,0,0,1"
+                                                          RecognizesAccessKey="True" />
+                                    </Grid>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver"
+                                                 Value="True">
+                                            <Setter TargetName="ButtonBackground"
+                                                    Property="Source"
+                                                    Value="/images/launcher/download_button_active.png" />
+                                        </Trigger>
+                                        <Trigger Property="IsPressed"
+                                                 Value="True">
+                                            <Setter TargetName="ButtonBackground"
+                                                    Property="Source"
+                                                    Value="/images/launcher/download_button_active.png" />
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled"
+                                                 Value="False">
+                                            <Setter Property="Opacity"
+                                                    Value="0.7" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                    </Style>
                     <Style x:Key="SettingsBrowseButtonStyle"
                            TargetType="Button">
                         <Setter Property="Background"
@@ -1310,7 +1371,22 @@
                                         </Grid>
                                     </Border>
 
-                                    <TextBlock Text="{loc:Loc Settings.User.Updates}"
+                                </StackPanel>
+                            </ScrollViewer>
+
+                            <ScrollViewer x:Name="AccountsSettingsContent"
+                                          Grid.Row="1"
+                                          Margin="0,18,0,0"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          CanContentScroll="False"
+                                          Visibility="Collapsed">
+                                <ScrollViewer.Resources>
+                                    <Style TargetType="ScrollBar"
+                                           BasedOn="{StaticResource SettingsOverlayScrollBarStyle}" />
+                                </ScrollViewer.Resources>
+                                <StackPanel Margin="0,0,20,0">
+                                    <TextBlock Text="{loc:Loc Settings.Accounts.SavedAccounts}"
                                                Foreground="#FFFFFFFF"
                                                FontFamily="Open Sans"
                                                FontSize="15"
@@ -1319,19 +1395,9 @@
 
                                     <Border Background="#DCE6F8"
                                             CornerRadius="4"
-                                            Padding="14,10"
-                                            Margin="0,0,0,18">
-                                        <StackPanel>
-                                            <CheckBox x:Name="LauncherUpdatesEnabledCheckBox"
-                                                      Content="{loc:Loc Settings.User.LauncherUpdates}"
-                                                      Style="{StaticResource SettingsDotCheckBoxStyle}"
-                                                      FontSize="13"
-                                                      Margin="0,0,0,6" />
-                                            <CheckBox x:Name="GameUpdatesEnabledCheckBox"
-                                                      Content="{loc:Loc Settings.User.GameUpdates}"
-                                                      Style="{StaticResource SettingsDotCheckBoxStyle}"
-                                                      FontSize="13" />
-                                        </StackPanel>
+                                            Padding="14,12"
+                                            Margin="0,0,0,22">
+                                        <StackPanel x:Name="AccountSettingsItemsPanel" />
                                     </Border>
                                 </StackPanel>
                             </ScrollViewer>

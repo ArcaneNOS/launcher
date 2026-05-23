@@ -27,6 +27,44 @@ public sealed class SettingsOverlayXamlTests
     }
 
     [Fact]
+    public void MainWindowAccountDropdownDoesNotRepeatSavedAccountNames()
+    {
+        var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "MainWindow.xaml"));
+        var codeBehind = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "MainWindow.xaml.cs"));
+
+        Assert.DoesNotContain("x:Name=\"AccountDropdownItemsPanel\"", xaml);
+        Assert.DoesNotContain("x:Name=\"AddAccountDropdownButton\"", xaml);
+        Assert.DoesNotContain("x:Name=\"AddAccountTopButton\"", xaml);
+        Assert.DoesNotContain("CreateAccountDropdownButton", codeBehind);
+        Assert.DoesNotContain("SavedAccountButton_Click", codeBehind);
+        Assert.Contains("RefreshAccountDropdown", codeBehind);
+    }
+
+    [Fact]
+    public void SettingsOverlayExposesOnlyLinkedAccountManagement()
+    {
+        var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "MainWindow.xaml"));
+        var codeBehind = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "MainWindow.xaml.cs"));
+
+        Assert.Contains("Id = \"Accounts\"", codeBehind);
+        Assert.Contains("x:Name=\"AccountsSettingsContent\"", xaml);
+        Assert.Contains("x:Name=\"AccountSettingsItemsPanel\"", xaml);
+        Assert.DoesNotContain("x:Name=\"SettingsAccountAddButton\"", xaml);
+        Assert.DoesNotContain("Click=\"AddAccountButton_Click\"", xaml);
+        Assert.Contains("Source=\"/images/launcher/download_button.png\"", xaml);
+        Assert.Contains("Value=\"/images/launcher/download_button_active.png\"", xaml);
+        Assert.Contains("RemoveAccountButton_Click", codeBehind);
+        Assert.Contains("RefreshAccountsSettingsControls", codeBehind);
+        Assert.Contains("account.IsLinkedAccount", codeBehind);
+        Assert.Contains("account.LinkedOwnerAccountId == currentOwnerAccountId.Value", codeBehind);
+        Assert.Contains(".Take(1)", codeBehind);
+        Assert.Contains("targetAccount is null", codeBehind);
+        Assert.Contains("!targetAccount.IsLinkedAccount", codeBehind);
+        Assert.Contains("AccountSettingsItemsPanel.FindResource(\"SettingsBrowseButtonStyle\")", codeBehind);
+        Assert.DoesNotContain("Style = (Style)FindResource(\"SettingsBrowseButtonStyle\")", codeBehind);
+    }
+
+    [Fact]
     public void SettingsSaveButtonClosesOverlayBeforeAsyncSaveWork()
     {
         var codeBehind = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "MainWindow.xaml.cs"));

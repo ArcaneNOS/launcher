@@ -19,23 +19,28 @@ public class GameService : IGameService
     private readonly ICloudStorageService _cloudStorage;
     private readonly IDownloadService _downloadService;
     private readonly IGameforgeLauncherEmulatorFactory _emulatorFactory;
+    private readonly IGameClientLifetimeMonitor _clientLifetimeMonitor;
     private readonly ISettingsRepository _settingsRepository;
+    private readonly GameLaunchSessionTracker _launchSessions = new(2);
+    private readonly object _emulatorSyncRoot = new();
 
     private string _currentInstallPath = string.Empty;
-    private Process? _gameProcess;
-    private IGameforgeLauncherEmulator? _launcherEmulator;
+    private readonly Dictionary<string, IGameClientLifetimeLease> _clientLifetimeLeases = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IGameforgeLauncherEmulator> _launcherEmulators = new(StringComparer.Ordinal);
     private GameManifest? _remoteManifest;
 
     public GameService(
         ICloudStorageService cloudStorage,
         IDownloadService downloadService,
         ISettingsRepository settingsRepository,
-        IGameforgeLauncherEmulatorFactory emulatorFactory)
+        IGameforgeLauncherEmulatorFactory emulatorFactory,
+        IGameClientLifetimeMonitor clientLifetimeMonitor)
     {
         _cloudStorage = cloudStorage;
         _downloadService = downloadService;
         _settingsRepository = settingsRepository;
         _emulatorFactory = emulatorFactory;
+        _clientLifetimeMonitor = clientLifetimeMonitor;
 
         _downloadService.DownloadCompleted += OnDownloadCompleted;
         _downloadService.DownloadFailed += OnDownloadFailed;
@@ -43,6 +48,9 @@ public class GameService : IGameService
 
     public event EventHandler<GameState>? GameStateChanged;
     public GameInfo GameInfo { get; } = new();
+    public int RunningInstanceCount => _launchSessions.RunningCount;
+    public int MaxRunningInstances => _launchSessions.MaxRunningInstances;
+    public bool IsAccountRunning(string? accountId) => _launchSessions.IsAccountRunning(accountId);
 
     public async Task<bool> CheckForUpdatesAsync(CancellationToken cancellationToken = default)
     {
@@ -200,66 +208,105 @@ public class GameService : IGameService
         await InstallGameAsync(progress, cancellationToken);
     }
 
-    public async Task LaunchGameAsync(string? token = null, string? accountName = null)
+    public async Task LaunchGameAsync(
+        string? token = null,
+        string? accountName = null,
+        string? accountId = null,
+        long? accountNumericId = null)
     {
         var settings = await _settingsRepository.LoadAsync(CancellationToken.None);
         NormalizeInstallPath(settings);
         var installPath = settings.InstallPath;
-        var executableName = ResolveGameExecutableName(settings);
-        var exePath = Path.Combine(installPath, executableName);
+        var baseExecutableName = ResolveGameExecutableName(settings);
+        var baseExePath = Path.Combine(installPath, baseExecutableName);
 
-        if (!File.Exists(exePath))
+        if (!File.Exists(baseExePath))
         {
             GameInfo.State = GameState.Error;
             GameStateChanged?.Invoke(this, GameInfo.State);
-            throw new FileNotFoundException("Game executable not found", exePath);
+            throw new FileNotFoundException("Game executable not found", baseExePath);
         }
 
-        var existingProcesses = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(executableName));
-        if (existingProcesses.Length > 0)
+        var lifetimePipeName = _clientLifetimeMonitor.CreatePipeName(accountId);
+        if (!_launchSessions.TryRegister(accountId, accountName, lifetimePipeName, out var sessionError))
         {
-            throw new InvalidOperationException("Game is already running. Please close the existing instance first.");
-        }
-
-        if (!string.IsNullOrEmpty(token))
-        {
-            _launcherEmulator?.Dispose();
-            _launcherEmulator = _emulatorFactory.Create(
-                accountName ?? "Player",
-                token,
-                installPath,
-                settings.GameLanguage,
-                executableName);
-
-            _gameProcess = await _launcherEmulator.LaunchAsync();
-        }
-        else
-        {
-            _gameProcess = Process.Start(new ProcessStartInfo
+            throw new InvalidOperationException(sessionError switch
             {
-                FileName = exePath,
-                Arguments = settings.GameUpdatesEnabled ? ArcaneProduct.DefaultGameLaunchArgument : string.Empty,
-                WorkingDirectory = installPath,
-                UseShellExecute = true
+                GameLaunchSessionError.AccountAlreadyRunning => "This account is already running.",
+                GameLaunchSessionError.InstanceLimitReached => "The maximum number of running game instances has been reached.",
+                _ => "The game cannot be launched right now."
             });
         }
 
-        if (_gameProcess != null)
+        Process? gameProcess = null;
+        IGameforgeLauncherEmulator? launcherEmulator = null;
+        IGameClientLifetimeLease? lifetimeLease = null;
+        try
         {
+            lifetimeLease = _clientLifetimeMonitor.Watch(lifetimePipeName, HandleGameClientLifetimeClosed);
+            lock (_emulatorSyncRoot)
+            {
+                _clientLifetimeLeases[lifetimePipeName] = lifetimeLease;
+            }
+
+            var executableName = baseExecutableName;
+            var exePath = Path.Combine(installPath, executableName);
+
+            if (!string.IsNullOrEmpty(token))
+            {
+                launcherEmulator = _emulatorFactory.Create(
+                    accountName ?? "Player",
+                    token,
+                    installPath,
+                    settings.GameLanguage,
+                    executableName,
+                    lifetimePipeName);
+
+                gameProcess = await launcherEmulator.LaunchAsync();
+            }
+            else
+            {
+                var processStartInfo = new ProcessStartInfo
+                {
+                    FileName = exePath,
+                    Arguments = settings.GameUpdatesEnabled ? ArcaneProduct.DefaultGameLaunchArgument : string.Empty,
+                    WorkingDirectory = installPath,
+                    UseShellExecute = false
+                };
+                if (!string.IsNullOrWhiteSpace(lifetimePipeName))
+                    processStartInfo.Environment[GameClientLifetimePipeMonitor.EnvironmentVariableName] = lifetimePipeName;
+
+                gameProcess = Process.Start(processStartInfo);
+            }
+        }
+        catch
+        {
+            _launchSessions.RemoveAccount(accountId);
+            DisposeClientLifetimeLease(lifetimePipeName);
+            launcherEmulator?.Dispose();
+            throw;
+        }
+
+        if (gameProcess != null)
+        {
+            if (launcherEmulator is not null)
+            {
+                lock (_emulatorSyncRoot)
+                {
+                    _launcherEmulators[lifetimePipeName] = launcherEmulator;
+                }
+            }
+
             GameInfo.State = GameState.Running;
             GameInfo.LastPlayed = DateTime.Now;
             GameStateChanged?.Invoke(this, GameInfo.State);
 
-            _gameProcess.EnableRaisingEvents = true;
-            _gameProcess.Exited += (_, _) =>
-            {
-                GameInfo.State = GameState.Ready;
-                GameStateChanged?.Invoke(this, GameInfo.State);
-                _gameProcess = null;
-                _launcherEmulator?.Dispose();
-                _launcherEmulator = null;
-            };
+            return;
         }
+
+        _launchSessions.RemoveAccount(accountId);
+        DisposeClientLifetimeLease(lifetimePipeName);
+        launcherEmulator?.Dispose();
     }
 
     public async Task UninstallGameAsync()
@@ -324,5 +371,40 @@ public class GameService : IGameService
         return settings.GameUpdatesEnabled
             ? ArcaneProduct.DefaultGameExecutableName
             : ArcaneProduct.LocalGameExecutableName;
+    }
+
+    private void DisposeEmulator(string pipeName)
+    {
+        IGameforgeLauncherEmulator? emulator = null;
+        lock (_emulatorSyncRoot)
+        {
+            if (_launcherEmulators.Remove(pipeName, out var found))
+                emulator = found;
+        }
+
+        emulator?.Dispose();
+    }
+
+    private void DisposeClientLifetimeLease(string pipeName)
+    {
+        IGameClientLifetimeLease? lease = null;
+        lock (_emulatorSyncRoot)
+        {
+            if (_clientLifetimeLeases.Remove(pipeName, out var found))
+                lease = found;
+        }
+
+        lease?.Dispose();
+    }
+
+    private void HandleGameClientLifetimeClosed(string pipeName)
+    {
+        if (!_launchSessions.RemovePipe(pipeName))
+            return;
+
+        DisposeClientLifetimeLease(pipeName);
+        DisposeEmulator(pipeName);
+        GameInfo.State = RunningInstanceCount > 0 ? GameState.Running : GameState.Ready;
+        GameStateChanged?.Invoke(this, GameInfo.State);
     }
 }

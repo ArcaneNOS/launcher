@@ -45,7 +45,8 @@ public sealed class DownloadServiceTests : IDisposable
             new CancellingCloudStorageService(),
             new FakeDownloadService(),
             new FakeSettingsRepository(_installPath),
-            new FakeGameforgeLauncherEmulatorFactory());
+            new FakeGameforgeLauncherEmulatorFactory(),
+            new FakeGameClientLifetimeMonitor());
 
         await Assert.ThrowsAsync<OperationCanceledException>(
             () => service.CheckForUpdatesAsync(CancellationToken.None));
@@ -170,9 +171,24 @@ public sealed class DownloadServiceTests : IDisposable
             string token,
             string installPath,
             int gameLanguage = 0,
-            string? gameExecutable = null)
+            string? gameExecutable = null,
+            string? lifetimePipeName = null)
         {
             throw new UnreachableException();
+        }
+    }
+
+    private sealed class FakeGameClientLifetimeMonitor : IGameClientLifetimeMonitor
+    {
+        public string CreatePipeName(string? accountId) => "unused";
+        public IGameClientLifetimeLease Watch(string pipeName, Action<string> onClosed) => throw new UnreachableException();
+    }
+
+    private sealed class FakeGameClientLifetimeLease : IGameClientLifetimeLease
+    {
+        public string PipeName => "unused";
+        public void Dispose()
+        {
         }
     }
 }

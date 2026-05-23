@@ -21,6 +21,71 @@ public sealed class HomePageXamlTests
         Assert.Contains("Text=\"{Binding PlayButtonText}\"", xaml);
     }
 
+    [Fact]
+    public void HomePageShowsStartButtonWhileGameIsRunningForSecondInstance()
+    {
+        var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml"));
+
+        Assert.Contains("Value=\"{x:Static models:GameState.Running}\"", xaml);
+    }
+
+    [Fact]
+    public void HomePagePlayButtonDoesNotUseBlueDownloadHoverForStartStates()
+    {
+        var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml"));
+        var playButtonStart = xaml.IndexOf("x:Name=\"PlayButton\"", StringComparison.Ordinal);
+        var secondButtonStart = xaml.IndexOf("x:Name=\"SecondAccountButton\"", StringComparison.Ordinal);
+
+        Assert.True(playButtonStart >= 0);
+        Assert.True(secondButtonStart > playButtonStart);
+
+        var playButtonXaml = xaml[playButtonStart..secondButtonStart];
+        Assert.DoesNotContain("<Trigger Property=\"IsMouseOver\"", playButtonXaml);
+        Assert.DoesNotContain("<Trigger Property=\"IsPressed\"", playButtonXaml);
+        Assert.Contains("Value=\"/images/launcher/start_button_active.png\"", playButtonXaml);
+    }
+
+    [Fact]
+    public void HomePageShowsExplicitSecondAccountButtonBesidePlay()
+    {
+        var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml"));
+        var codeBehind = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml.cs"));
+
+        Assert.Contains("x:Name=\"HomeActionButtonsPanel\"", xaml);
+        Assert.Contains("x:Name=\"PlayButton\"", xaml);
+        Assert.Contains("x:Name=\"SecondAccountButton\"", xaml);
+        Assert.Contains("Command=\"{Binding SecondAccountCommand}\"", xaml);
+        Assert.Contains("Text=\"{Binding SecondAccountButtonText}\"", xaml);
+        Assert.Contains("/images/launcher/download_button.png", xaml);
+        Assert.DoesNotContain("SecondAccountButton_Click", xaml);
+        Assert.DoesNotContain("AddAccountRequested", codeBehind);
+    }
+
+    [Fact]
+    public void SecondAccountPromptUsesLauncherInputAndImageButtons()
+    {
+        var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Windows", "TextInputDialogWindow.xaml"));
+        var codeBehind = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Windows", "TextInputDialogWindow.xaml.cs"));
+
+        Assert.Contains("x:Key=\"DialogInputTextBoxStyle\"", xaml);
+        Assert.Contains("x:Name=\"PART_ContentHost\"", xaml);
+        Assert.Contains("/images/launcher/button_save.png", xaml);
+        Assert.Contains("/images/launcher/button_save_active.png", xaml);
+        Assert.Contains("/images/launcher/button_default.png", xaml);
+        Assert.Contains("/images/launcher/button_default_active.png", xaml);
+        Assert.Contains("x:Key=\"DialogCloseButtonStyle\"", xaml);
+        Assert.Contains("Angle=\"45\"", xaml);
+        Assert.Contains("Angle=\"-45\"", xaml);
+        Assert.DoesNotContain("/images/launcher/x.png", xaml);
+        Assert.Contains("MouseLeftButtonDown=\"Header_MouseLeftButtonDown\"", xaml);
+        Assert.DoesNotContain("MouseLeftButtonDown=\"Root_MouseLeftButtonDown\"", xaml);
+        Assert.Contains("IsInsideButton", codeBehind);
+        Assert.Contains("public bool Accepted", codeBehind);
+        Assert.Contains("Accepted = true;", codeBehind);
+        Assert.DoesNotContain("Content=\"x\"", xaml);
+        Assert.DoesNotContain("Background=\"#1B86DE\"", xaml);
+    }
+
     private static string FindRepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

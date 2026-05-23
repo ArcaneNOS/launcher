@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Launcher.Domain.Accounts;
 using Launcher.Domain;
 using Launcher.Domain.Game;
 
@@ -18,8 +19,10 @@ public sealed class LauncherSettings
     [JsonPropertyName("cachedInstalledVersion")] public string CachedInstalledVersion { get; set; } = string.Empty;
     [JsonPropertyName("autoLoginEnabled")] public bool AutoLoginEnabled { get; set; }
     [JsonPropertyName("lastUsername")] public string? LastUsername { get; set; }
-    [JsonPropertyName("authServerUrl")] public string AuthServerUrl { get; set; } = "http://localhost:6000";
-    [JsonPropertyName("newsApiUrl")] public string NewsApiUrl { get; set; } = "http://localhost:5000";
+    [JsonPropertyName("selectedAccountId")] public string? SelectedAccountId { get; set; }
+    [JsonPropertyName("savedAccounts")] public List<LauncherAccountProfile> SavedAccounts { get; set; } = new();
+    [JsonPropertyName("authServerUrl")] public string AuthServerUrl { get; set; } = "http://100.123.171.42:6000";
+    [JsonPropertyName("newsApiUrl")] public string NewsApiUrl { get; set; } = "http://100.123.171.42:5000";
     [JsonPropertyName("gameLanguage")] public int GameLanguage { get; set; }
     [JsonPropertyName("fullScreen")] public bool FullScreen { get; set; }
     [JsonPropertyName("graphicsMode")] public string GraphicsMode { get; set; } = "DirectX";

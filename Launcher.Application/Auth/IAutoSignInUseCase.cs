@@ -4,5 +4,7 @@ namespace Launcher.Application.Auth;
 
 public interface IAutoSignInUseCase
 {
-    Task<ApplicationResult<AuthResult>> ExecuteAsync(CancellationToken cancellationToken = default);
+    Task<ApplicationResult<AuthResult>> ExecuteAsync(
+        string? accountId = null,
+        CancellationToken cancellationToken = default);
 }

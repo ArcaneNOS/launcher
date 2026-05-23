@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Launcher.Application.Abstractions;
 using Launcher.Domain;
+using Launcher.Domain.Accounts;
 using Launcher.Domain.Game;
 using Launcher.Domain.Settings;
 
@@ -83,6 +84,19 @@ public sealed class SettingsRepository : ISettingsRepository
         var defaults = new LauncherSettings();
         settings.AuthServerUrl = defaults.AuthServerUrl;
         settings.NewsApiUrl = defaults.NewsApiUrl;
+        settings.SavedAccounts ??= new List<LauncherAccountProfile>();
+        settings.SavedAccounts = settings.SavedAccounts
+            .Where(account => !string.IsNullOrWhiteSpace(account.Id))
+            .GroupBy(account => account.Id, StringComparer.Ordinal)
+            .Select(group => group.OrderByDescending(account => account.LastUsedAt).First())
+            .OrderByDescending(account => account.LastUsedAt)
+            .ToList();
+
+        if (!string.IsNullOrWhiteSpace(settings.SelectedAccountId) &&
+            settings.SavedAccounts.All(account => account.Id != settings.SelectedAccountId))
+        {
+            settings.SelectedAccountId = settings.SavedAccounts.FirstOrDefault()?.Id;
+        }
 
         return settings;
     }
