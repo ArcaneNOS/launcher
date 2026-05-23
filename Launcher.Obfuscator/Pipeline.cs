@@ -49,10 +49,16 @@ internal sealed class Pipeline
 
         if (_options.DoStripDebug)
             new DebugMetadataStripPass(ctx).Run();
+        if (_options.DoWrap)
+            new MethodWrappingPass(ctx).Run();
         if (_options.DoInts)
             new IntegerMaskingPass(ctx).Run();
         if (_options.DoStrings)
             new StringEncryptionPass(ctx).Run();
+        if (_options.DoResources)
+            new ResourceEncryptionPass(ctx).Run();
+        if (_options.DoJunk)
+            new JunkControlFlowPass(ctx).Run();
         if (_options.DoFlatten)
             new ControlFlowFlatteningPass(ctx).Run();
         if (_options.DoRename && !Preservation.IsRenameSkippedAssembly(assemblyName))
