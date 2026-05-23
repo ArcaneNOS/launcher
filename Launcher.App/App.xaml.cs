@@ -61,7 +61,11 @@ public partial class App : System.Windows.Application
             if (autoSignInResult.Success)
             {
                 var username = autoSignInResult.Value.AccountName ?? settingsState.Current.LastUsername ?? string.Empty;
-                authenticationSession.Set(autoSignInResult.Value.Token, username);
+                authenticationSession.Set(
+                    autoSignInResult.Value.Token,
+                    username,
+                    autoSignInResult.Value.AccountSlotId,
+                    autoSignInResult.Value.AccountId);
                 await settingsState.LoadAsync();
                 isAuthenticated = true;
             }
@@ -122,7 +126,11 @@ public partial class App : System.Windows.Application
         services.AddSingleton<ICloudStorageService, BackblazeCloudStorage>();
         services.AddSingleton<IDownloadService, DownloadService>();
         services.AddSingleton<GameforgeLauncherSettings>();
+        services.AddSingleton<GameforgeSessionRegistry>();
+        services.AddSingleton<GameforgeJsonRpcHandler>();
+        services.AddSingleton<GameforgePipeServerHost>();
         services.AddSingleton<IGameforgeLauncherEmulatorFactory, GameforgeLauncherEmulatorFactory>();
+        services.AddSingleton<IGameClientLifetimeMonitor, GameClientLifetimePipeMonitor>();
         services.AddSingleton<IGameService, GameService>();
         services.AddSingleton<ILauncherUpdateService, LauncherUpdateService>();
 
@@ -130,6 +138,7 @@ public partial class App : System.Windows.Application
         services.AddSingleton<IAutoSignInUseCase, AutoSignInUseCase>();
         services.AddSingleton<ILoadSavedCredentialsUseCase, LoadSavedCredentialsUseCase>();
         services.AddSingleton<ISignOutUseCase, SignOutUseCase>();
+        services.AddSingleton<ICreateLinkedAccountUseCase, CreateLinkedAccountUseCase>();
         services.AddSingleton<IInitializeHomeUseCase, InitializeHomeUseCase>();
         services.AddSingleton<IPlayGameUseCase, PlayGameUseCase>();
         services.AddSingleton<ISaveSettingsUseCase, SaveSettingsUseCase>();

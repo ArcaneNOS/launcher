@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Launcher.App.Core;
 using Launcher.Application.Abstractions;
 using Launcher.Application.Auth;
+using Launcher.Domain.Accounts;
 using Launcher.Domain;
 using Launcher.Domain.Game;
 using Launcher.Presentation.ViewModels;
@@ -30,7 +31,9 @@ public partial class SettingsPageItem : ObservableObject
 public partial class MainWindow : Window
 {
     private readonly IContentDialogService _contentDialogService;
+    private readonly IAutoSignInUseCase _autoSignInUseCase;
     private readonly AuthenticationSession _authenticationSession;
+    private readonly ICredentialStore _credentialStore;
     private readonly ISignOutUseCase _signOutUseCase;
     private readonly IGameService _gameService;
     private readonly IHeartbeatClient _heartbeatClient;
@@ -52,19 +55,22 @@ public partial class MainWindow : Window
     public List<SettingsPageItem> SettingsPages { get; } = new()
     {
         new() { Id = "General" },
-        new() { Id = "User" }
+        new() { Id = "User" },
+        new() { Id = "Accounts" }
     };
 
     private readonly ISnackbarService _snackbarService;
 
     public MainWindow(
         MainViewModel viewModel,
+        IAutoSignInUseCase autoSignInUseCase,
         ISignOutUseCase signOutUseCase,
         IGameService gameService,
         IHeartbeatClient heartbeatClient,
         ILauncherUpdateService launcherUpdateService,
         ISocialLinksService socialLinksService,
         LauncherSettingsState settingsState,
+        ICredentialStore credentialStore,
         IConfigDatSettingsService configDatSettingsService,
         ILocalizationService localizationService,
         ISnackbarService snackbarService,
@@ -75,12 +81,14 @@ public partial class MainWindow : Window
         ViewModel = viewModel;
         DataContext = ViewModel;
 
+        _autoSignInUseCase = autoSignInUseCase;
         _signOutUseCase = signOutUseCase;
         _gameService = gameService;
         _heartbeatClient = heartbeatClient;
         _launcherUpdateService = launcherUpdateService;
         _socialLinksService = socialLinksService;
         _settingsState = settingsState;
+        _credentialStore = credentialStore;
         _configDatSettingsService = configDatSettingsService;
         _localizationService = localizationService;
         _snackbarService = snackbarService;
@@ -132,9 +140,10 @@ public partial class MainWindow : Window
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         AccountUsernameText.Text = ResolveAccountDisplayName();
+        await RefreshAccountDropdown();
 
         var homePage = App.Services.GetRequiredService<HomePage>();
-        ApplySessionToHomePage(homePage);
+        ConfigureHomePage(homePage);
         RootFrame.Content = homePage;
 
         // Initialize main ViewModel
@@ -194,9 +203,57 @@ public partial class MainWindow : Window
             DragMove();
     }
 
-    private void AccountButton_Click(object sender, RoutedEventArgs e)
+    private async void AccountButton_Click(object sender, RoutedEventArgs e)
     {
         AccountArrowRotate.Angle = AccountButton.IsChecked == true ? 180 : 0;
+        if (AccountButton.IsChecked == true)
+            await RefreshAccountDropdown();
+    }
+
+    private async void AddAccountButton_Click(object sender, RoutedEventArgs e)
+    {
+        await ShowAddAccountWindowAsync(IsGameRunning());
+    }
+
+    private async Task ShowAddAccountWindowAsync(bool preserveCurrentSession)
+    {
+        AccountButton.IsChecked = false;
+        AccountArrowRotate.Angle = 0;
+        var previousToken = _authenticationSession.Token;
+        var previousUsername = _authenticationSession.Username;
+        var previousAccountId = _authenticationSession.AccountId;
+        var previousAccountNumericId = _authenticationSession.AccountNumericId;
+
+        var loginWindow = App.Services.GetRequiredService<LoginWindow>();
+        loginWindow.Owner = this;
+        loginWindow.SuppressAutoLogin = true;
+        loginWindow.ForceRememberAccount = true;
+
+        if (loginWindow.ShowDialog() != true)
+            return;
+
+        await _settingsState.LoadAsync();
+        if (preserveCurrentSession && !string.IsNullOrWhiteSpace(previousToken))
+        {
+            _authenticationSession.Set(
+                previousToken,
+                previousUsername,
+                previousAccountId,
+                previousAccountNumericId);
+            _settingsState.Current.SelectedAccountId = previousAccountId;
+            _settingsState.Current.LastUsername = previousUsername;
+            await _settingsState.SaveAsync();
+            await _settingsState.LoadAsync();
+        }
+
+        AccountUsernameText.Text = ResolveAccountDisplayName();
+        if (RootFrame.Content is HomePage homePage)
+        {
+            ApplySessionToHomePage(homePage);
+        }
+
+        await RefreshAccountDropdown();
+        RefreshAccountsSettingsControls();
     }
 
     private async void SettingsButton_Click(object sender, RoutedEventArgs e)
@@ -218,6 +275,7 @@ public partial class MainWindow : Window
 
         _generalSettingsOverlayViewModel.LoadFrom(_settingsState.Current);
         LoadUserSettingsControls();
+        RefreshAccountsSettingsControls();
         SetSettingsOverlayVisible(true);
     }
 
@@ -340,6 +398,7 @@ public partial class MainWindow : Window
         }
 
         AccountUsernameText.Text = ResolveAccountDisplayName();
+        _ = RefreshAccountDropdown();
         Show();
         Activate();
         ShowInTaskbar = true;
@@ -436,6 +495,19 @@ public partial class MainWindow : Window
         return _localizationService["Main.AccountDefault"];
     }
 
+    private void ApplyAuthenticatedResult(AuthResult result)
+    {
+        var username = result.AccountName ?? _settingsState.Current.LastUsername ?? string.Empty;
+        _authenticationSession.Set(result.Token, username, result.AccountSlotId, result.AccountId);
+        if (!string.IsNullOrWhiteSpace(result.Token))
+            _heartbeatClient.Start(result.Token);
+    }
+
+    private async Task RefreshAccountDropdown()
+    {
+        await _settingsState.LoadAsync();
+    }
+
     private bool IsGameRunning() => _gameService.GameInfo.State == GameState.Running;
 
     private void HideToTray()
@@ -486,6 +558,7 @@ public partial class MainWindow : Window
         // Hide all content sections
         if (GeneralSettingsContent != null) GeneralSettingsContent.Visibility = Visibility.Collapsed;
         if (UserSettingsContent != null) UserSettingsContent.Visibility = Visibility.Collapsed;
+        if (AccountsSettingsContent != null) AccountsSettingsContent.Visibility = Visibility.Collapsed;
 
         // Show selected section
         switch (selectedItem.Id)
@@ -498,6 +571,11 @@ public partial class MainWindow : Window
                 if (UserSettingsContent != null) UserSettingsContent.Visibility = Visibility.Visible;
                 if (SettingsTitleText != null) SettingsTitleText.Text = _localizationService["Settings.UserSettings"];
                 break;
+            case "Accounts":
+                if (AccountsSettingsContent != null) AccountsSettingsContent.Visibility = Visibility.Visible;
+                if (SettingsTitleText != null) SettingsTitleText.Text = _localizationService["Settings.Accounts"];
+                RefreshAccountsSettingsControls();
+                break;
         }
     }
 
@@ -508,8 +586,6 @@ public partial class MainWindow : Window
         {
             var settings = _settingsState.Current;
             InstallPathTextBox.Text = settings.InstallPath ?? string.Empty;
-            LauncherUpdatesEnabledCheckBox.IsChecked = settings.AutoUpdate;
-            GameUpdatesEnabledCheckBox.IsChecked = settings.GameUpdatesEnabled;
 
             var languageCode = string.IsNullOrWhiteSpace(settings.Language)
                 ? _localizationService.CurrentCulture.TwoLetterISOLanguageName
@@ -534,8 +610,6 @@ public partial class MainWindow : Window
         _settingsState.Current.InstallPath = string.IsNullOrWhiteSpace(installPath)
             ? ArcaneProduct.DefaultGameInstallPath
             : installPath;
-        _settingsState.Current.AutoUpdate = LauncherUpdatesEnabledCheckBox.IsChecked == true;
-        _settingsState.Current.GameUpdatesEnabled = GameUpdatesEnabledCheckBox.IsChecked == true;
 
         if (LauncherLanguageComboBox.SelectedItem is not LauncherLanguageInfo selectedLanguage)
             return;
@@ -543,6 +617,119 @@ public partial class MainWindow : Window
         var languageCode = selectedLanguage.Culture.TwoLetterISOLanguageName;
         _settingsState.Current.Language = languageCode;
         _localizationService.SetLanguage(languageCode);
+    }
+
+    private void RefreshAccountsSettingsControls()
+    {
+        if (AccountSettingsItemsPanel is null)
+            return;
+
+        AccountSettingsItemsPanel.Children.Clear();
+        var currentOwnerAccountId = _authenticationSession.AccountNumericId;
+        var accounts = _settingsState.Current.SavedAccounts
+            .Where(account =>
+                !string.IsNullOrWhiteSpace(account.Id) &&
+                currentOwnerAccountId.HasValue &&
+                account.IsLinkedAccount &&
+                account.LinkedOwnerAccountId == currentOwnerAccountId.Value)
+            .GroupBy(account => account.Id, StringComparer.Ordinal)
+            .Select(group => group.OrderByDescending(account => account.LastUsedAt).First())
+            .OrderByDescending(account => account.LastUsedAt)
+            .Take(1)
+            .ToArray();
+
+        if (accounts.Length == 0)
+        {
+            AccountSettingsItemsPanel.Children.Add(new System.Windows.Controls.TextBlock
+            {
+                Text = _localizationService["Settings.Accounts.Empty"],
+                Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(220, 232, 255)),
+                FontFamily = new System.Windows.Media.FontFamily("Open Sans"),
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold
+            });
+            return;
+        }
+
+        foreach (var account in accounts)
+        {
+            AccountSettingsItemsPanel.Children.Add(CreateAccountSettingsRow(account));
+        }
+    }
+
+    private System.Windows.Controls.Grid CreateAccountSettingsRow(LauncherAccountProfile account)
+    {
+        var row = new System.Windows.Controls.Grid
+        {
+            Margin = new Thickness(0, 0, 0, 8)
+        };
+        row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new System.Windows.Controls.ColumnDefinition { Width = GridLength.Auto });
+
+        var name = string.IsNullOrWhiteSpace(account.DisplayName) ? account.Username : account.DisplayName;
+        var label = new System.Windows.Controls.TextBlock
+        {
+            Text = name,
+            Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(23, 41, 78)),
+            FontFamily = new System.Windows.Media.FontFamily("Open Sans"),
+            FontSize = 13,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        };
+        System.Windows.Controls.Grid.SetColumn(label, 0);
+        row.Children.Add(label);
+
+        var removeButton = new System.Windows.Controls.Button
+        {
+            Tag = account.Id,
+            Width = 86,
+            Height = 28,
+            Content = _localizationService["Settings.Accounts.Delete"],
+            Style = (Style)AccountSettingsItemsPanel.FindResource("SettingsBrowseButtonStyle"),
+            IsEnabled = true
+        };
+        removeButton.Click += RemoveAccountButton_Click;
+        System.Windows.Controls.Grid.SetColumn(removeButton, 1);
+        row.Children.Add(removeButton);
+
+        return row;
+    }
+
+    private async void RemoveAccountButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.Button { Tag: string accountId })
+            return;
+
+        var currentOwnerAccountId = _authenticationSession.AccountNumericId;
+        await _settingsState.LoadAsync();
+        var targetAccount = _settingsState.Current.SavedAccounts.FirstOrDefault(account => account.Id == accountId);
+        if (targetAccount is null ||
+            !targetAccount.IsLinkedAccount ||
+            !currentOwnerAccountId.HasValue ||
+            targetAccount.LinkedOwnerAccountId != currentOwnerAccountId.Value ||
+            string.Equals(accountId, _authenticationSession.AccountId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        await _credentialStore.RemoveAsync(accountId, CancellationToken.None);
+        _settingsState.Current.SavedAccounts.RemoveAll(account =>
+            account.Id == accountId &&
+            account.IsLinkedAccount &&
+            account.LinkedOwnerAccountId == currentOwnerAccountId.Value);
+        if (string.Equals(_settingsState.Current.SelectedAccountId, accountId, StringComparison.Ordinal))
+        {
+            _settingsState.Current.SelectedAccountId = _authenticationSession.AccountId ??
+                                                       _settingsState.Current.SavedAccounts.FirstOrDefault()?.Id;
+            _settingsState.Current.LastUsername = _authenticationSession.Username ??
+                                                  _settingsState.Current.SavedAccounts.FirstOrDefault()?.DisplayName;
+        }
+
+        await _settingsState.SaveAsync();
+        await _settingsState.LoadAsync();
+        RefreshAccountsSettingsControls();
+        await RefreshAccountDropdown();
     }
 
     private void LauncherLanguageComboBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
@@ -597,6 +784,7 @@ public partial class MainWindow : Window
             {
                 "General" => _localizationService["Settings.General"],
                 "User" => _localizationService["Settings.UserSettings"],
+                "Accounts" => _localizationService["Settings.Accounts"],
                 _ => page.Title
             };
         }
@@ -607,6 +795,7 @@ public partial class MainWindow : Window
                 ? selected.Id switch
                 {
                     "User" => _localizationService["Settings.UserSettings"],
+                    "Accounts" => _localizationService["Settings.Accounts"],
                     _ => _localizationService["Settings.General"]
                 }
                 : _localizationService["Settings.General"];
@@ -626,7 +815,14 @@ public partial class MainWindow : Window
 
         homePage.ViewModel.ApplyAuthenticatedSession(
             _authenticationSession.Token,
-            _authenticationSession.Username ?? string.Empty);
+            _authenticationSession.Username ?? string.Empty,
+            _authenticationSession.AccountId,
+            _authenticationSession.AccountNumericId);
+    }
+
+    private void ConfigureHomePage(HomePage homePage)
+    {
+        ApplySessionToHomePage(homePage);
     }
 
     private static bool IsDescendantOf(DependencyObject child, DependencyObject parent)

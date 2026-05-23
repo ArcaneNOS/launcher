@@ -6,6 +6,7 @@ using Launcher.Application.Abstractions;
 using Launcher.Application.Auth;
 using Launcher.Application.Game;
 using Launcher.Domain;
+using Launcher.Domain.Accounts;
 using Launcher.Domain.Downloads;
 using Launcher.Domain.Game;
 using Launcher.Domain.News;
@@ -24,17 +25,23 @@ public partial class HomeViewModel : ViewModelBase
     private readonly ILocalizationService _localization;
     private readonly INewsService _newsService;
     private readonly IPlayGameUseCase _playGameUseCase;
+    private readonly ICreateLinkedAccountUseCase _createLinkedAccountUseCase;
     private readonly ISettingsRepository _settingsRepository;
     private readonly ISignInUseCase _signInUseCase;
     private readonly ISignOutUseCase _signOutUseCase;
     private readonly IUiDispatcher _uiDispatcher;
+    private readonly IUserDialogService _userDialogService;
     private readonly List<LatestNewsInfo> _latestNewsArticles = new();
     private readonly List<int> _thumbnailNewsIndices = new();
     private LauncherSettings _settings = new();
+    private string? _currentAccountId;
+    private long? _currentAccountNumericId;
     private string? _currentToken;
+    private LauncherAccountProfile? _linkedSecondAccount;
     private int _selectedNewsIndex = -1;
 
     [ObservableProperty] private bool _canPlay;
+    [ObservableProperty] private bool _canUseSecondAccount;
     [ObservableProperty] private DownloadProgress? _downloadProgress;
     [ObservableProperty] private GameInfo _gameInfo = new();
     [ObservableProperty] private bool _isDownloading;
@@ -42,6 +49,7 @@ public partial class HomeViewModel : ViewModelBase
     [ObservableProperty] private bool _isLoggingIn;
     [ObservableProperty] private bool _isNewsLoading;
     [ObservableProperty] private bool _isHomeReady;
+    [ObservableProperty] private bool _isSecondAccountBusy;
     [ObservableProperty] private bool _isVerifying;
     [ObservableProperty] private string _latestNewsSummary = string.Empty;
     [ObservableProperty] private string _latestNewsText = string.Empty;
@@ -57,6 +65,7 @@ public partial class HomeViewModel : ViewModelBase
     [ObservableProperty] private string _password = string.Empty;
     [ObservableProperty] private string _playButtonText = string.Empty;
     [ObservableProperty] private bool _rememberMe;
+    [ObservableProperty] private string _secondAccountButtonText = string.Empty;
     [ObservableProperty] private string _username = string.Empty;
 
     private bool _isInitialized;
@@ -73,7 +82,9 @@ public partial class HomeViewModel : ViewModelBase
         IHeartbeatClient heartbeatClient,
         IUiDispatcher uiDispatcher,
         IPlayGameUseCase playGameUseCase,
-        IInitializeHomeUseCase initializeHomeUseCase)
+        ICreateLinkedAccountUseCase createLinkedAccountUseCase,
+        IInitializeHomeUseCase initializeHomeUseCase,
+        IUserDialogService? userDialogService = null)
     {
         _gameService = gameService;
         _downloadService = downloadService;
@@ -86,7 +97,9 @@ public partial class HomeViewModel : ViewModelBase
         _heartbeatClient = heartbeatClient;
         _uiDispatcher = uiDispatcher;
         _playGameUseCase = playGameUseCase;
+        _createLinkedAccountUseCase = createLinkedAccountUseCase;
         _initializeHomeUseCase = initializeHomeUseCase;
+        _userDialogService = userDialogService ?? NoopUserDialogService.Instance;
 
         _gameService.GameStateChanged += OnGameStateChanged;
         _downloadService.ProgressChanged += OnProgressChanged;
@@ -94,6 +107,7 @@ public partial class HomeViewModel : ViewModelBase
         _heartbeatClient.SessionInvalidated += OnSessionInvalidated;
 
         PlayButtonText = _localization["Home.Install"];
+        SecondAccountButtonText = _localization["Home.CreateSecondAccount"];
     }
 
     public string LoginButtonText => IsLoggingIn
@@ -148,6 +162,7 @@ public partial class HomeViewModel : ViewModelBase
     {
         OnPropertyChanged(nameof(ShowDownloadProgress));
         UpdatePlayButton();
+        UpdateSecondAccountButton();
     }
 
     private void OnSessionInvalidated(object? sender, string message)
@@ -157,8 +172,11 @@ public partial class HomeViewModel : ViewModelBase
             _signOutUseCase.Execute();
             _heartbeatClient.Stop();
             _currentToken = null;
+            _currentAccountId = null;
+            _currentAccountNumericId = null;
             IsLoggedIn = false;
             LoggedInUsername = string.Empty;
+            _linkedSecondAccount = null;
             SetError(message);
         });
     }
@@ -167,6 +185,7 @@ public partial class HomeViewModel : ViewModelBase
     {
         GameInfo = _gameService.GameInfo;
         UpdatePlayButton();
+        UpdateSecondAccountButton();
 
         if (state is GameState.Ready or GameState.NotInstalled or GameState.UpdateAvailable)
             SaveCachedState();
@@ -189,6 +208,7 @@ public partial class HomeViewModel : ViewModelBase
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
         UpdatePlayButton();
+        UpdateSecondAccountButton();
         OnPropertyChanged(nameof(LoginButtonText));
         OnPropertyChanged(nameof(DisplayDownloadPercent));
         OnPropertyChanged(nameof(DisplayDownloadFileName));
@@ -198,14 +218,9 @@ public partial class HomeViewModel : ViewModelBase
 
     private void UpdatePlayButton()
     {
-        var baseCanPlay = GameInfo.State switch
-        {
-            GameState.NotInstalled => true,
-            GameState.UpdateAvailable => true,
-            GameState.Ready => true,
-            GameState.Error => true,
-            _ => false
-        };
+        var isCurrentAccountRunning = IsCurrentAccountRunning();
+        var capacityAvailable = GameInfo.State != GameState.Running ||
+                                _gameService.RunningInstanceCount < _gameService.MaxRunningInstances;
 
         PlayButtonText = GameInfo.State switch
         {
@@ -214,19 +229,83 @@ public partial class HomeViewModel : ViewModelBase
             GameState.Downloading => _localization["Home.Downloading"],
             GameState.Installing => _localization["Home.Installing"],
             GameState.Ready => _localization["Home.Play"],
-            GameState.Running => _localization["Home.Running"],
+            GameState.Running when isCurrentAccountRunning => _localization["Home.Running"],
+            GameState.Running => _localization["Home.Play"],
             GameState.Repairing => _localization["Home.Repairing"],
             GameState.Error => _localization["Home.Repair"],
             _ => _localization["Home.Play"]
         };
 
-        CanPlay = baseCanPlay && (GameInfo.State != GameState.Ready || IsLoggedIn);
+        CanPlay = GameInfo.State switch
+        {
+            GameState.NotInstalled => true,
+            GameState.UpdateAvailable => true,
+            GameState.Ready => IsLoggedIn,
+            GameState.Running => IsLoggedIn && capacityAvailable && !isCurrentAccountRunning,
+            GameState.Error => true,
+            _ => false
+        };
+
         IsDownloading = GameInfo.State is GameState.Downloading or GameState.Installing;
+    }
+
+    private void UpdateSecondAccountButton()
+    {
+        RefreshLinkedSecondAccount();
+        var isSecondAccountRunning = IsLinkedSecondAccountRunning();
+        SecondAccountButtonText = isSecondAccountRunning
+            ? _localization["Home.Running"]
+            : _linkedSecondAccount is null
+                ? _localization["Home.CreateSecondAccount"]
+                : _localization["Home.PlayLinkedAccount"];
+
+        var canUseGameState = GameInfo.State is GameState.Ready or GameState.Running;
+        var capacityAvailable = GameInfo.State != GameState.Running ||
+                                _gameService.RunningInstanceCount < _gameService.MaxRunningInstances;
+        CanUseSecondAccount = IsLoggedIn &&
+                              _currentAccountNumericId.HasValue &&
+                              canUseGameState &&
+                              capacityAvailable &&
+                              !isSecondAccountRunning &&
+                              !IsSecondAccountBusy;
+    }
+
+    private bool IsCurrentAccountRunning() =>
+        !string.IsNullOrWhiteSpace(_currentAccountId) && _gameService.IsAccountRunning(_currentAccountId);
+
+    private bool IsLinkedSecondAccountRunning() =>
+        _linkedSecondAccount is not null && _gameService.IsAccountRunning(_linkedSecondAccount.Id);
+
+    private void RefreshLinkedSecondAccount()
+    {
+        if (!_currentAccountNumericId.HasValue)
+        {
+            _linkedSecondAccount = null;
+            return;
+        }
+
+        var savedLinkedAccount = _settings.SavedAccounts.FirstOrDefault(account =>
+                account.IsLinkedAccount &&
+                account.LinkedOwnerAccountId == _currentAccountNumericId.Value);
+        if (savedLinkedAccount is not null)
+        {
+            _linkedSecondAccount = savedLinkedAccount;
+            return;
+        }
+
+        if (_linkedSecondAccount?.LinkedOwnerAccountId != _currentAccountNumericId.Value)
+            _linkedSecondAccount = null;
     }
 
     partial void OnIsLoggedInChanged(bool value)
     {
         UpdatePlayButton();
+        UpdateSecondAccountButton();
+    }
+
+    partial void OnIsSecondAccountBusyChanged(bool value)
+    {
+        UpdateSecondAccountButton();
     }
 
     [RelayCommand]
@@ -237,7 +316,11 @@ public partial class HomeViewModel : ViewModelBase
             if (GameInfo.State is GameState.NotInstalled or GameState.UpdateAvailable or GameState.Error)
                 await EnsureInstallPathForDownloadAsync();
 
-            var result = await _playGameUseCase.ExecuteAsync(_currentToken, LoggedInUsername);
+            var result = await _playGameUseCase.ExecuteAsync(
+                _currentToken,
+                LoggedInUsername,
+                _currentAccountId,
+                _currentAccountNumericId);
             if (!result.Success)
             {
                 if (result.Error?.Code == "Auth.SessionExpired")
@@ -257,10 +340,88 @@ public partial class HomeViewModel : ViewModelBase
 
             GameInfo = result.Value.GameInfo;
             UpdatePlayButton();
+            UpdateSecondAccountButton();
         }
         catch (Exception ex)
         {
             SetError(ex.Message);
+        }
+    }
+
+    [RelayCommand]
+    private async Task SecondAccountAsync()
+    {
+        if (!CanUseSecondAccount || !_currentAccountNumericId.HasValue)
+            return;
+
+        ClearError();
+        IsSecondAccountBusy = true;
+        try
+        {
+            AuthResult? linkedAuthentication = null;
+            LauncherAccountProfile? linkedAccount = _linkedSecondAccount;
+            if (linkedAccount is null)
+            {
+                var username = _userDialogService.PromptText(
+                    _localization["Home.CreateSecondAccountTitle"],
+                    _localization["Home.CreateSecondAccountPrompt"],
+                    BuildSuggestedLinkedUsername(ResolveOwnerUsernameForLinkedAccount()));
+                if (string.IsNullOrWhiteSpace(username))
+                    return;
+
+                var createResult = await _createLinkedAccountUseCase.ExecuteAsync(
+                    _currentToken ?? string.Empty,
+                    _currentAccountNumericId.Value,
+                    username);
+                if (!createResult.Success)
+                {
+                    var message = createResult.Error?.Message ?? _localization["Login.ConnectionError"];
+                    SetError(message);
+                    _userDialogService.ShowWarning(_localization["Home.CreateSecondAccountTitle"], message);
+                    return;
+                }
+
+                linkedAuthentication = createResult.Value;
+                _settings = await _settingsRepository.LoadAsync(CancellationToken.None);
+                RefreshLinkedSecondAccount();
+                linkedAccount = _linkedSecondAccount;
+                if (linkedAccount is null)
+                {
+                    linkedAccount = CreateRuntimeLinkedAccountProfile(
+                        linkedAuthentication,
+                        username,
+                        _currentAccountNumericId.Value);
+                    _linkedSecondAccount = linkedAccount;
+                }
+
+                UpdateSecondAccountButton();
+                return;
+            }
+
+            var result = await _playGameUseCase.ExecuteAsync(
+                null,
+                linkedAccount?.DisplayName,
+                linkedAccount?.Id,
+                linkedAccount?.AccountId);
+
+            if (!result.Success)
+            {
+                SetError(result.Error?.Message ?? _localization["Login.ConnectionError"]);
+                return;
+            }
+
+            GameInfo = result.Value.GameInfo;
+            UpdatePlayButton();
+            UpdateSecondAccountButton();
+        }
+        catch (Exception ex)
+        {
+            SetError(ex.Message);
+            _userDialogService.ShowWarning(_localization["Home.CreateSecondAccountTitle"], ex.Message);
+        }
+        finally
+        {
+            IsSecondAccountBusy = false;
         }
     }
 
@@ -301,6 +462,7 @@ public partial class HomeViewModel : ViewModelBase
 
             Password = string.Empty;
             ApplySuccessfulLogin(result.Value, Username);
+            await SyncLinkedSecondAccountAsync();
         }
         catch (Exception ex)
         {
@@ -335,8 +497,11 @@ public partial class HomeViewModel : ViewModelBase
         _signOutUseCase.Execute();
         _heartbeatClient.Stop();
         _currentToken = null;
+        _currentAccountId = null;
+        _currentAccountNumericId = null;
         IsLoggedIn = false;
         LoggedInUsername = string.Empty;
+        _linkedSecondAccount = null;
         Password = string.Empty;
 
         if (!RememberMe)
@@ -353,6 +518,7 @@ public partial class HomeViewModel : ViewModelBase
 
         _isInitialized = true;
         _settings = await _settingsRepository.LoadAsync(CancellationToken.None);
+        RefreshLinkedSecondAccount();
         GameInfo.State = _settings.CachedGameState;
         GameInfo.InstalledVersion = _settings.CachedInstalledVersion;
         GameInfo.InstallPath = _settings.InstallPath;
@@ -367,7 +533,9 @@ public partial class HomeViewModel : ViewModelBase
             }
         }
 
+        await SyncLinkedSecondAccountAsync();
         UpdatePlayButton();
+        UpdateSecondAccountButton();
         RefreshLatestNewsInBackground();
 
         using var delayCts = new CancellationTokenSource();
@@ -391,6 +559,7 @@ public partial class HomeViewModel : ViewModelBase
         }
 
         UpdatePlayButton();
+        UpdateSecondAccountButton();
         SaveCachedState();
     }
 
@@ -539,24 +708,67 @@ public partial class HomeViewModel : ViewModelBase
             : string.Empty;
     }
 
-    public void ApplyAuthenticatedSession(string? token, string username)
+    public void ApplyAuthenticatedSession(
+        string? token,
+        string username,
+        string? accountId = null,
+        long? accountNumericId = null)
     {
         if (string.IsNullOrWhiteSpace(token))
             return;
 
         _currentToken = token;
+        _currentAccountId = accountId;
+        _currentAccountNumericId = accountNumericId;
         IsLoggedIn = true;
         LoggedInUsername = username;
         _heartbeatClient.Start(token);
+        UpdatePlayButton();
+        UpdateSecondAccountButton();
+
+        if (_isInitialized)
+            _ = SyncLinkedSecondAccountAsync();
     }
+
     private void ApplySuccessfulLogin(AuthResult result, string fallbackUsername)
     {
         _currentToken = result.Token;
+        _currentAccountId = result.AccountSlotId;
+        _currentAccountNumericId = result.AccountId;
         IsLoggedIn = true;
         LoggedInUsername = result.AccountName ?? fallbackUsername;
 
         if (!string.IsNullOrWhiteSpace(result.Token))
             _heartbeatClient.Start(result.Token);
+
+        UpdatePlayButton();
+        UpdateSecondAccountButton();
+    }
+
+    private async Task SyncLinkedSecondAccountAsync()
+    {
+        if (!IsLoggedIn ||
+            string.IsNullOrWhiteSpace(_currentToken) ||
+            !_currentAccountNumericId.HasValue)
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await _createLinkedAccountUseCase.SyncExistingAsync(
+                _currentToken,
+                _currentAccountNumericId.Value);
+            if (!result.Success)
+                return;
+
+            _settings = await _settingsRepository.LoadAsync(CancellationToken.None);
+            RefreshLinkedSecondAccount();
+            UpdateSecondAccountButton();
+        }
+        catch
+        {
+        }
     }
 
     private string LocalizeError(string? code, string? fallback)
@@ -566,6 +778,56 @@ public partial class HomeViewModel : ViewModelBase
             "Auth.InvalidCredentials" => _localization["Login.InvalidCredentials"],
             _ => fallback ?? _localization["Login.ConnectionError"]
         };
+    }
+
+    private static string BuildSuggestedLinkedUsername(string ownerUsername)
+    {
+        var source = string.IsNullOrWhiteSpace(ownerUsername) ? "account" : ownerUsername.Trim();
+        var builder = new StringBuilder(source.Length);
+        foreach (char character in source)
+        {
+            if (char.IsLetterOrDigit(character) || character is '_' or '-')
+                builder.Append(character);
+        }
+
+        if (builder.Length == 0)
+            builder.Append("account");
+
+        if (builder.Length > 47)
+            builder.Length = 47;
+
+        return $"{builder}_2";
+    }
+
+    private string ResolveOwnerUsernameForLinkedAccount()
+    {
+        if (!string.IsNullOrWhiteSpace(LoggedInUsername))
+            return LoggedInUsername;
+
+        if (!string.IsNullOrWhiteSpace(_settings.LastUsername))
+            return _settings.LastUsername;
+
+        if (!string.IsNullOrWhiteSpace(Username))
+            return Username;
+
+        return "account";
+    }
+
+    private static LauncherAccountProfile CreateRuntimeLinkedAccountProfile(
+        AuthResult authentication,
+        string requestedUsername,
+        long ownerAccountId)
+    {
+        var username = authentication.AccountName ?? requestedUsername.Trim();
+        var accountSlotId = authentication.AccountSlotId ??
+                            LauncherAccountProfile.CreateStableId(authentication.AccountId, username);
+        return LauncherAccountProfile.FromCredentials(
+            accountSlotId,
+            username,
+            username,
+            authentication.AccountId,
+            isLinkedAccount: true,
+            linkedOwnerAccountId: ownerAccountId);
     }
 
     private static string FormatNewsBody(string value, int maxCharsPerLine = 78)
@@ -608,5 +870,24 @@ public partial class HomeViewModel : ViewModelBase
         }
 
         return string.Join(Environment.NewLine, outputLines);
+    }
+
+    private sealed class NoopUserDialogService : IUserDialogService
+    {
+        public static readonly NoopUserDialogService Instance = new();
+
+        private NoopUserDialogService()
+        {
+        }
+
+        public void ShowInformation(string title, string message)
+        {
+        }
+
+        public void ShowWarning(string title, string message)
+        {
+        }
+
+        public string? PromptText(string title, string message, string initialValue) => null;
     }
 }

@@ -28,7 +28,8 @@ public sealed class GameServiceUpdateModeTests : IDisposable
                 InstallPath = _installPath,
                 GameUpdatesEnabled = false
             }),
-            new FakeGameforgeLauncherEmulatorFactory());
+            new FakeGameforgeLauncherEmulatorFactory(),
+            new FakeGameClientLifetimeMonitor());
 
         var updateAvailable = await service.CheckForUpdatesAsync(CancellationToken.None);
 
@@ -49,12 +50,68 @@ public sealed class GameServiceUpdateModeTests : IDisposable
                 InstallPath = _installPath,
                 GameUpdatesEnabled = false
             }),
-            new FakeGameforgeLauncherEmulatorFactory());
+            new FakeGameforgeLauncherEmulatorFactory(),
+            new FakeGameClientLifetimeMonitor());
 
         var ex = await Assert.ThrowsAsync<FileNotFoundException>(
             () => service.LaunchGameAsync("token", "account"));
 
         Assert.Equal(Path.Combine(_installPath, "localhost.exe"), ex.FileName);
+    }
+
+    [Fact]
+    public async Task LaunchStaysRunningWhenProcessExitsUntilLifetimePipeCloses()
+    {
+        Directory.CreateDirectory(_installPath);
+        await File.WriteAllTextAsync(Path.Combine(_installPath, "NostaleClientX.exe"), string.Empty);
+        var lifetimeMonitor = new FakeGameClientLifetimeMonitor();
+        var service = new GameService(
+            new ThrowingCloudStorageService(),
+            new FakeDownloadService(),
+            new FakeSettingsRepository(new LauncherSettings
+            {
+                InstallPath = _installPath,
+                GameUpdatesEnabled = true
+            }),
+            new AlreadyExitedGameforgeLauncherEmulatorFactory(),
+            lifetimeMonitor);
+
+        await service.LaunchGameAsync("token", "account", "account:1", 1);
+
+        Assert.Equal(GameState.Running, service.GameInfo.State);
+        Assert.Equal(1, service.RunningInstanceCount);
+        Assert.True(service.IsAccountRunning("account:1"));
+
+        lifetimeMonitor.CloseLastPipe();
+
+        Assert.Equal(GameState.Ready, service.GameInfo.State);
+        Assert.Equal(0, service.RunningInstanceCount);
+        Assert.False(service.IsAccountRunning("account:1"));
+    }
+
+    [Fact]
+    public async Task SecondRunningLaunchUsesCanonicalExecutable()
+    {
+        Directory.CreateDirectory(_installPath);
+        var sourceExecutable = Path.Combine(_installPath, "localhost.exe");
+        await File.WriteAllTextAsync(sourceExecutable, "game");
+        using var factory = new RecordingGameforgeLauncherEmulatorFactory();
+        var service = new GameService(
+            new ThrowingCloudStorageService(),
+            new FakeDownloadService(),
+            new FakeSettingsRepository(new LauncherSettings
+            {
+                InstallPath = _installPath,
+                GameUpdatesEnabled = false
+            }),
+            factory,
+            new FakeGameClientLifetimeMonitor());
+
+        await service.LaunchGameAsync("token-a", "Alpha", "account:1", 1);
+        await service.LaunchGameAsync("token-b", "Beta", "account:2", 2);
+
+        Assert.Equal(new[] { "localhost.exe", "localhost.exe" }, factory.GameExecutables);
+        Assert.False(File.Exists(Path.Combine(_installPath, "localhost.arcane.2.exe")));
     }
 
     public void Dispose()
@@ -163,9 +220,201 @@ public sealed class GameServiceUpdateModeTests : IDisposable
             string token,
             string installPath,
             int gameLanguage = 0,
-            string? gameExecutable = null)
+            string? gameExecutable = null,
+            string? lifetimePipeName = null)
         {
             throw new UnreachableException();
+        }
+    }
+
+    private sealed class AlreadyExitedGameforgeLauncherEmulatorFactory : IGameforgeLauncherEmulatorFactory
+    {
+        public IGameforgeLauncherEmulator Create(
+            string accountName,
+            string token,
+            string installPath,
+            int gameLanguage = 0,
+            string? gameExecutable = null,
+            string? lifetimePipeName = null)
+        {
+            return new AlreadyExitedGameforgeLauncherEmulator();
+        }
+    }
+
+    private sealed class AlreadyExitedGameforgeLauncherEmulator : IGameforgeLauncherEmulator
+    {
+        public event EventHandler<ClientConnectedEventArgs>? ClientConnected
+        {
+            add { }
+            remove { }
+        }
+
+        public event EventHandler<JsonRpcRequestEventArgs>? RequestReceived
+        {
+            add { }
+            remove { }
+        }
+
+        public event EventHandler<EmulatorErrorEventArgs>? ErrorOccurred
+        {
+            add { }
+            remove { }
+        }
+
+        public string SessionId => "test-session";
+        public bool IsReady => true;
+
+        public Task<Process?> LaunchAsync(CancellationToken cancellationToken = default)
+        {
+            var started = Process.Start(new ProcessStartInfo
+            {
+                FileName = Environment.GetEnvironmentVariable("COMSPEC") ?? "cmd.exe",
+                Arguments = "/c exit 0",
+                CreateNoWindow = true,
+                UseShellExecute = false
+            });
+
+            started?.WaitForExit();
+            return Task.FromResult(started);
+        }
+
+        public void Dispose()
+        {
+        }
+    }
+
+    private sealed class RecordingGameforgeLauncherEmulatorFactory : IGameforgeLauncherEmulatorFactory, IDisposable
+    {
+        private readonly List<RecordingGameforgeLauncherEmulator> _emulators = new();
+
+        public List<string?> GameExecutables { get; } = new();
+
+        public IGameforgeLauncherEmulator Create(
+            string accountName,
+            string token,
+            string installPath,
+            int gameLanguage = 0,
+            string? gameExecutable = null,
+            string? lifetimePipeName = null)
+        {
+            GameExecutables.Add(gameExecutable);
+            var emulator = new RecordingGameforgeLauncherEmulator();
+            _emulators.Add(emulator);
+            return emulator;
+        }
+
+        public void Dispose()
+        {
+            foreach (var emulator in _emulators)
+                emulator.Dispose();
+        }
+    }
+
+    private sealed class RecordingGameforgeLauncherEmulator : IGameforgeLauncherEmulator
+    {
+        private Process? _process;
+
+        public event EventHandler<ClientConnectedEventArgs>? ClientConnected
+        {
+            add { }
+            remove { }
+        }
+
+        public event EventHandler<JsonRpcRequestEventArgs>? RequestReceived
+        {
+            add { }
+            remove { }
+        }
+
+        public event EventHandler<EmulatorErrorEventArgs>? ErrorOccurred
+        {
+            add { }
+            remove { }
+        }
+
+        public string SessionId => "test-session";
+        public bool IsReady => true;
+
+        public Task<Process?> LaunchAsync(CancellationToken cancellationToken = default)
+        {
+            _process = Process.Start(new ProcessStartInfo
+            {
+                FileName = Environment.GetEnvironmentVariable("COMSPEC") ?? "cmd.exe",
+                Arguments = "/c ping -n 30 127.0.0.1 > nul",
+                CreateNoWindow = true,
+                UseShellExecute = false
+            });
+
+            return Task.FromResult(_process);
+        }
+
+        public void Dispose()
+        {
+            try
+            {
+                if (_process is { HasExited: false })
+                    _process.Kill(true);
+            }
+            catch
+            {
+            }
+
+            _process?.Dispose();
+        }
+    }
+
+    private sealed class FakeGameClientLifetimeMonitor : IGameClientLifetimeMonitor
+    {
+        private int _nextId;
+        private readonly Dictionary<string, FakeGameClientLifetimeLease> _leases = new(StringComparer.Ordinal);
+
+        public string? LastPipeName { get; private set; }
+
+        public string CreatePipeName(string? accountId)
+        {
+            LastPipeName = $"arcane-test-pipe-{Interlocked.Increment(ref _nextId)}";
+            return LastPipeName;
+        }
+
+        public IGameClientLifetimeLease Watch(string pipeName, Action<string> onClosed)
+        {
+            var lease = new FakeGameClientLifetimeLease(pipeName, onClosed);
+            _leases[pipeName] = lease;
+            return lease;
+        }
+
+        public void CloseLastPipe()
+        {
+            Assert.NotNull(LastPipeName);
+            Assert.True(_leases.TryGetValue(LastPipeName!, out var lease));
+            lease.Close();
+        }
+    }
+
+    private sealed class FakeGameClientLifetimeLease : IGameClientLifetimeLease
+    {
+        private readonly Action<string> _onClosed;
+        private bool _closed;
+
+        public FakeGameClientLifetimeLease(string pipeName, Action<string> onClosed)
+        {
+            PipeName = pipeName;
+            _onClosed = onClosed;
+        }
+
+        public string PipeName { get; }
+
+        public void Close()
+        {
+            if (_closed)
+                return;
+
+            _closed = true;
+            _onClosed(PipeName);
+        }
+
+        public void Dispose()
+        {
         }
     }
 }

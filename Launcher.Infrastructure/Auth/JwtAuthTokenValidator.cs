@@ -8,4 +8,9 @@ public sealed class JwtAuthTokenValidator : IAuthTokenValidator
     {
         return JwtTokenParser.IsExpired(token, DateTimeOffset.UtcNow);
     }
+
+    public bool ShouldRefresh(string? token)
+    {
+        return JwtTokenParser.ShouldRefresh(token, DateTimeOffset.UtcNow);
+    }
 }

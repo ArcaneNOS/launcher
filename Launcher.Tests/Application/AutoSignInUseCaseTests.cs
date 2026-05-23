@@ -22,21 +22,65 @@ public sealed class AutoSignInUseCaseTests
         Assert.Equal("Auth.AutoLoginDisabled", result.Error?.Code);
     }
 
+    [Fact]
+    public async Task AutoSignInUsesSelectedAccountCredentials()
+    {
+        var settings = new FakeSettingsRepository();
+        settings.Current.AutoLoginEnabled = true;
+        settings.Current.SelectedAccountId = "account:2";
+        var credentials = new FakeCredentialStore(
+            new SavedCredentials("account:2", "second", "secret-2", "Second", 2));
+        var gateway = new FakeAuthGateway();
+        var useCase = new AutoSignInUseCase(credentials, gateway, settings);
+
+        var result = await useCase.ExecuteAsync("account:2", CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal("second", gateway.Username);
+        Assert.Equal("secret-2", gateway.Password);
+        Assert.Equal("account:2", result.Value.AccountSlotId);
+        Assert.Equal("Second", settings.Current.LastUsername);
+    }
+
     private sealed class FakeAuthGateway : IAuthGateway
     {
+        public string? Username { get; private set; }
+        public string? Password { get; private set; }
+
         public Task<AuthResult> AuthenticateAsync(string username, string password, CancellationToken cancellationToken)
         {
-            return Task.FromResult(AuthResult.Successful("token", "Erwann", 42));
+            Username = username;
+            Password = password;
+            return Task.FromResult(AuthResult.Successful("token", "Second", 2));
         }
     }
 
     private sealed class FakeCredentialStore : ICredentialStore
     {
-        public bool HasSavedCredentials => false;
+        private readonly SavedCredentials? _credentials;
+
+        public FakeCredentialStore()
+        {
+        }
+
+        public FakeCredentialStore(SavedCredentials credentials)
+        {
+            _credentials = credentials;
+        }
+
+        public bool HasSavedCredentials => _credentials is not null;
 
         public Task<SavedCredentials?> LoadAsync(CancellationToken cancellationToken)
         {
-            return Task.FromResult<SavedCredentials?>(null);
+            return Task.FromResult(_credentials);
+        }
+
+        public Task<SavedCredentials?> LoadAsync(string? accountId, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(
+                string.Equals(_credentials?.AccountId, accountId, StringComparison.Ordinal)
+                    ? _credentials
+                    : null);
         }
 
         public Task SaveAsync(string username, string password, bool enableAutoLogin, CancellationToken cancellationToken)

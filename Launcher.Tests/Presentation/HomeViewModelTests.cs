@@ -3,6 +3,7 @@ using Launcher.Application.Abstractions;
 using Launcher.Application.Auth;
 using Launcher.Application.Common;
 using Launcher.Application.Game;
+using Launcher.Domain.Accounts;
 using Launcher.Domain.Downloads;
 using Launcher.Domain.Game;
 using Launcher.Domain.Manifests;
@@ -38,6 +39,7 @@ public sealed class HomeViewModelTests
             new FakeHeartbeatClient(),
             new ImmediateUiDispatcher(),
             playGameUseCase,
+            new FakeCreateLinkedAccountUseCase(),
             new FakeInitializeHomeUseCase(gameService.GameInfo));
 
         await viewModel.InitializeAsync();
@@ -78,6 +80,7 @@ public sealed class HomeViewModelTests
             new FakeHeartbeatClient(),
             new ImmediateUiDispatcher(),
             new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeCreateLinkedAccountUseCase(),
             new FakeInitializeHomeUseCase(gameService.GameInfo));
 
         viewModel.ApplyAuthenticatedSession("active-token", "Erwann");
@@ -114,6 +117,7 @@ public sealed class HomeViewModelTests
             heartbeatClient,
             new ImmediateUiDispatcher(),
             new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeCreateLinkedAccountUseCase(),
             new FakeInitializeHomeUseCase(gameService.GameInfo));
 
         var initializeTask = viewModel.InitializeAsync();
@@ -148,6 +152,7 @@ public sealed class HomeViewModelTests
             new FakeHeartbeatClient(),
             new ImmediateUiDispatcher(),
             new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeCreateLinkedAccountUseCase(),
             new FakeInitializeHomeUseCase(gameService.GameInfo));
 
         await viewModel.InitializeAsync();
@@ -203,6 +208,360 @@ public sealed class HomeViewModelTests
         Assert.Equal("Play", viewModel.PlayButtonText);
     }
 
+    [Fact]
+    public async Task InitializeShowsCreateSecondAccountWhenNoLinkedAccountIsConfigured()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Ready
+        });
+        settings.Current.SavedAccounts.Add(LauncherAccountProfile.FromCredentials(
+            "account:7",
+            "admin",
+            "admin",
+            7));
+        var gameService = new FakeGameService(GameState.Ready);
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeCreateLinkedAccountUseCase(),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        viewModel.ApplyAuthenticatedSession("owner-token", "admin", "account:7", 7);
+        await viewModel.InitializeAsync();
+
+        Assert.True(viewModel.CanUseSecondAccount);
+        Assert.Equal("Create second account", viewModel.SecondAccountButtonText);
+    }
+
+    [Fact]
+    public async Task InitializeSyncsExistingLinkedAccountFromServer()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Ready
+        });
+        settings.Current.SavedAccounts.Add(LauncherAccountProfile.FromCredentials(
+            "account:7",
+            "admin",
+            "admin",
+            7));
+        var gameService = new FakeGameService(GameState.Ready);
+        var linkedAccountUseCase = new FakeCreateLinkedAccountUseCase(
+            AuthResult.Successful("linked-token", "admin_2", 8).WithAccountSlotId("account:8"),
+            settings);
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo),
+            linkedAccountUseCase,
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        viewModel.ApplyAuthenticatedSession("owner-token", "admin", "account:7", 7);
+        await viewModel.InitializeAsync();
+
+        Assert.True(linkedAccountUseCase.SyncExistingCalled);
+        Assert.Equal("owner-token", linkedAccountUseCase.SyncOwnerToken);
+        Assert.Equal(7, linkedAccountUseCase.SyncOwnerAccountId);
+        Assert.Equal("Play second account", viewModel.SecondAccountButtonText);
+        Assert.True(viewModel.CanUseSecondAccount);
+    }
+
+    [Fact]
+    public async Task SecondAccountCommandCreatesLinkedAccountWithoutLaunchingWhenMissing()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Running
+        });
+        var gameService = new FakeGameService(GameState.Running)
+        {
+            RunningInstanceCount = 1,
+            MaxRunningInstances = 2
+        };
+        var playGameUseCase = new FakePlayGameUseCase(gameService.GameInfo, gameService);
+        var createLinkedAccount = new FakeCreateLinkedAccountUseCase(
+            AuthResult.Successful("linked-token", "admin_2", 8).WithAccountSlotId("account:8"));
+        var dialogService = new FakeUserDialogService("admin_second");
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            playGameUseCase,
+            createLinkedAccount,
+            new FakeInitializeHomeUseCase(gameService.GameInfo),
+            dialogService);
+
+        viewModel.ApplyAuthenticatedSession("owner-token", "admin", "account:7", 7);
+        await viewModel.InitializeAsync();
+
+        await viewModel.SecondAccountCommand.ExecuteAsync(null);
+
+        Assert.True(createLinkedAccount.ExecuteCalled);
+        Assert.Equal("owner-token", createLinkedAccount.OwnerToken);
+        Assert.Equal(7, createLinkedAccount.OwnerAccountId);
+        Assert.Equal("admin_second", createLinkedAccount.Username);
+        Assert.Equal("admin_2", dialogService.InitialValue);
+        Assert.False(playGameUseCase.ExecuteCalled);
+        Assert.Equal("Play second account", viewModel.SecondAccountButtonText);
+        Assert.True(viewModel.CanUseSecondAccount);
+    }
+
+    [Fact]
+    public async Task SecondAccountCommandDoesNotCreateWhenUsernamePromptIsCanceled()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Ready
+        });
+        var gameService = new FakeGameService(GameState.Ready);
+        var playGameUseCase = new FakePlayGameUseCase(gameService.GameInfo, gameService);
+        var createLinkedAccount = new FakeCreateLinkedAccountUseCase();
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            playGameUseCase,
+            createLinkedAccount,
+            new FakeInitializeHomeUseCase(gameService.GameInfo),
+            new FakeUserDialogService(null));
+
+        viewModel.ApplyAuthenticatedSession("owner-token", "admin", "account:7", 7);
+        await viewModel.InitializeAsync();
+
+        await viewModel.SecondAccountCommand.ExecuteAsync(null);
+
+        Assert.False(createLinkedAccount.ExecuteCalled);
+        Assert.False(playGameUseCase.ExecuteCalled);
+    }
+
+    [Fact]
+    public async Task SecondAccountCommandShowsWarningWhenCreateThrows()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Running
+        });
+        var gameService = new FakeGameService(GameState.Running)
+        {
+            RunningInstanceCount = 1,
+            MaxRunningInstances = 2
+        };
+        var playGameUseCase = new FakePlayGameUseCase(gameService.GameInfo, gameService);
+        var createLinkedAccount = new FakeCreateLinkedAccountUseCase(new InvalidOperationException("api failed"));
+        var dialogService = new FakeUserDialogService("admin_second");
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            playGameUseCase,
+            createLinkedAccount,
+            new FakeInitializeHomeUseCase(gameService.GameInfo),
+            dialogService);
+
+        viewModel.ApplyAuthenticatedSession("owner-token", "admin", "account:7", 7);
+        await viewModel.InitializeAsync();
+        await viewModel.SecondAccountCommand.ExecuteAsync(null);
+
+        Assert.True(createLinkedAccount.ExecuteCalled);
+        Assert.False(playGameUseCase.ExecuteCalled);
+        Assert.Equal("Create second account", dialogService.WarningTitle);
+        Assert.Equal("api failed", dialogService.WarningMessage);
+    }
+
+    [Fact]
+    public async Task SecondAccountCommandLaunchesConfiguredLinkedAccount()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Running
+        });
+        settings.Current.SavedAccounts.Add(new LauncherAccountProfile
+        {
+            Id = "account:8",
+            Username = "admin_2",
+            DisplayName = "admin_2",
+            AccountId = 8,
+            IsLinkedAccount = true,
+            LinkedOwnerAccountId = 7
+        });
+        var gameService = new FakeGameService(GameState.Running)
+        {
+            RunningInstanceCount = 1,
+            MaxRunningInstances = 2
+        };
+        var playGameUseCase = new FakePlayGameUseCase(gameService.GameInfo, gameService);
+        var createLinkedAccount = new FakeCreateLinkedAccountUseCase();
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            playGameUseCase,
+            createLinkedAccount,
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        viewModel.ApplyAuthenticatedSession("owner-token", "admin", "account:7", 7);
+        await viewModel.InitializeAsync();
+
+        Assert.Equal("Play second account", viewModel.SecondAccountButtonText);
+        await viewModel.SecondAccountCommand.ExecuteAsync(null);
+
+        Assert.False(createLinkedAccount.ExecuteCalled);
+        Assert.True(playGameUseCase.ExecuteCalled);
+        Assert.Null(playGameUseCase.Token);
+        Assert.Equal("admin_2", playGameUseCase.AccountName);
+        Assert.Equal("account:8", playGameUseCase.AccountId);
+        Assert.Equal(8, playGameUseCase.AccountNumericId);
+        Assert.Equal("Running...", viewModel.SecondAccountButtonText);
+        Assert.Equal("Play", viewModel.PlayButtonText);
+        Assert.True(viewModel.CanPlay);
+    }
+
+    [Fact]
+    public async Task InitializeShowsOnlySecondAccountRunningWhenLinkedAccountIsRunning()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Running
+        });
+        settings.Current.SavedAccounts.Add(new LauncherAccountProfile
+        {
+            Id = "account:8",
+            Username = "admin_2",
+            DisplayName = "admin_2",
+            AccountId = 8,
+            IsLinkedAccount = true,
+            LinkedOwnerAccountId = 7
+        });
+        var gameService = new FakeGameService(GameState.Running)
+        {
+            RunningInstanceCount = 1,
+            MaxRunningInstances = 2
+        };
+        gameService.MarkAccountRunning("account:8");
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo, gameService),
+            new FakeCreateLinkedAccountUseCase(),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        viewModel.ApplyAuthenticatedSession("owner-token", "admin", "account:7", 7);
+        await viewModel.InitializeAsync();
+
+        Assert.Equal("Play", viewModel.PlayButtonText);
+        Assert.True(viewModel.CanPlay);
+        Assert.Equal("Running...", viewModel.SecondAccountButtonText);
+        Assert.False(viewModel.CanUseSecondAccount);
+    }
+
+    [Fact]
+    public async Task InitializeShowsOnlyMainAccountRunningWhenCurrentAccountIsRunning()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Running
+        });
+        settings.Current.SavedAccounts.Add(new LauncherAccountProfile
+        {
+            Id = "account:8",
+            Username = "admin_2",
+            DisplayName = "admin_2",
+            AccountId = 8,
+            IsLinkedAccount = true,
+            LinkedOwnerAccountId = 7
+        });
+        var gameService = new FakeGameService(GameState.Running)
+        {
+            RunningInstanceCount = 1,
+            MaxRunningInstances = 2
+        };
+        gameService.MarkAccountRunning("account:7");
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo, gameService),
+            new FakeCreateLinkedAccountUseCase(),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        viewModel.ApplyAuthenticatedSession("owner-token", "admin", "account:7", 7);
+        await viewModel.InitializeAsync();
+
+        Assert.Equal("Running...", viewModel.PlayButtonText);
+        Assert.False(viewModel.CanPlay);
+        Assert.Equal("Play second account", viewModel.SecondAccountButtonText);
+        Assert.True(viewModel.CanUseSecondAccount);
+    }
+
     private static HomeViewModel CreateViewModel(FakeGameService gameService)
     {
         return new HomeViewModel(
@@ -217,17 +576,33 @@ public sealed class HomeViewModelTests
             new FakeHeartbeatClient(),
             new ImmediateUiDispatcher(),
             new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeCreateLinkedAccountUseCase(),
             new FakeInitializeHomeUseCase(gameService.GameInfo));
     }
 
     private sealed class FakeGameService : IGameService
     {
+        private readonly HashSet<string> _runningAccountIds = new(StringComparer.Ordinal);
+
         public FakeGameService(GameState state)
         {
             GameInfo.State = state;
         }
 
         public GameInfo GameInfo { get; } = new();
+        public int RunningInstanceCount { get; set; }
+        public int MaxRunningInstances { get; set; } = 2;
+        public bool IsAccountRunning(string? accountId) =>
+            !string.IsNullOrWhiteSpace(accountId) && _runningAccountIds.Contains(accountId);
+        public void MarkAccountRunning(string? accountId)
+        {
+            if (string.IsNullOrWhiteSpace(accountId))
+                return;
+
+            _runningAccountIds.Add(accountId);
+            RunningInstanceCount = Math.Max(RunningInstanceCount, _runningAccountIds.Count);
+            GameInfo.State = GameState.Running;
+        }
         public event EventHandler<GameState>? GameStateChanged
         {
             add { }
@@ -238,7 +613,7 @@ public sealed class HomeViewModelTests
         public Task UpdateGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<bool> VerifyIntegrityAsync(IProgress<double>? progress = null, CancellationToken cancellationToken = default) => Task.FromResult(true);
         public Task RepairGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task LaunchGameAsync(string? token = null, string? accountName = null) => Task.CompletedTask;
+        public Task LaunchGameAsync(string? token = null, string? accountName = null, string? accountId = null, long? accountNumericId = null) => Task.CompletedTask;
         public Task UninstallGameAsync() => Task.CompletedTask;
     }
 
@@ -344,6 +719,19 @@ public sealed class HomeViewModelTests
                 CachedInstalledVersion = settings.CachedInstalledVersion,
                 AutoLoginEnabled = settings.AutoLoginEnabled,
                 LastUsername = settings.LastUsername,
+                SelectedAccountId = settings.SelectedAccountId,
+                SavedAccounts = settings.SavedAccounts
+                    .Select(account => new LauncherAccountProfile
+                    {
+                        Id = account.Id,
+                        Username = account.Username,
+                        DisplayName = account.DisplayName,
+                        AccountId = account.AccountId,
+                        IsLinkedAccount = account.IsLinkedAccount,
+                        LinkedOwnerAccountId = account.LinkedOwnerAccountId,
+                        LastUsedAt = account.LastUsedAt
+                    })
+                    .ToList(),
                 AuthServerUrl = settings.AuthServerUrl,
                 NewsApiUrl = settings.NewsApiUrl,
                 GameLanguage = settings.GameLanguage,
@@ -383,7 +771,7 @@ public sealed class HomeViewModelTests
 
         public bool ExecuteCalled { get; private set; }
 
-        public Task<ApplicationResult<AuthResult>> ExecuteAsync(CancellationToken cancellationToken = default)
+        public Task<ApplicationResult<AuthResult>> ExecuteAsync(string? accountId = null, CancellationToken cancellationToken = default)
         {
             ExecuteCalled = true;
             return Task.FromResult(_result);
@@ -394,7 +782,7 @@ public sealed class HomeViewModelTests
     {
         public bool ExecuteCalled { get; private set; }
 
-        public Task<ApplicationResult<AuthResult>> ExecuteAsync(CancellationToken cancellationToken = default)
+        public Task<ApplicationResult<AuthResult>> ExecuteAsync(string? accountId = null, CancellationToken cancellationToken = default)
         {
             ExecuteCalled = true;
             throw new InvalidOperationException("Auto sign-in should not run when an authenticated session exists.");
@@ -416,6 +804,7 @@ public sealed class HomeViewModelTests
             add { }
             remove { }
         }
+        public Task<bool> PulseAsync(string token, CancellationToken cancellationToken = default) => Task.FromResult(true);
         public void Start(string token) => IsRunning = true;
         public void Stop() => IsRunning = false;
     }
@@ -428,21 +817,147 @@ public sealed class HomeViewModelTests
     private sealed class FakePlayGameUseCase : IPlayGameUseCase
     {
         private readonly GameInfo _gameInfo;
+        private readonly FakeGameService? _gameService;
 
-        public FakePlayGameUseCase(GameInfo gameInfo)
+        public FakePlayGameUseCase(GameInfo gameInfo, FakeGameService? gameService = null)
         {
             _gameInfo = gameInfo;
+            _gameService = gameService;
         }
 
         public bool ExecuteCalled { get; private set; }
+        public string? Token { get; private set; }
+        public string? AccountName { get; private set; }
+        public string? AccountId { get; private set; }
+        public long? AccountNumericId { get; private set; }
 
         public Task<ApplicationResult<PlayGameResult>> ExecuteAsync(
             string? token = null,
             string? accountName = null,
+            string? accountId = null,
+            long? accountNumericId = null,
             CancellationToken cancellationToken = default)
         {
             ExecuteCalled = true;
+            Token = token;
+            AccountName = accountName;
+            AccountId = accountId;
+            AccountNumericId = accountNumericId;
+            _gameInfo.State = GameState.Running;
+            _gameService?.MarkAccountRunning(accountId);
             return Task.FromResult(ApplicationResult<PlayGameResult>.Ok(new PlayGameResult(_gameInfo, null)));
+        }
+    }
+
+    private sealed class FakeCreateLinkedAccountUseCase : ICreateLinkedAccountUseCase
+    {
+        private readonly AuthResult _result;
+        private readonly Exception? _exception;
+        private readonly FakeSettingsRepository? _settings;
+
+        public FakeCreateLinkedAccountUseCase()
+            : this(AuthResult.Successful("linked-token", "Second", 2).WithAccountSlotId("account:2"))
+        {
+        }
+
+        public FakeCreateLinkedAccountUseCase(AuthResult result)
+        {
+            _result = result;
+        }
+
+        public FakeCreateLinkedAccountUseCase(AuthResult result, FakeSettingsRepository settings)
+        {
+            _result = result;
+            _settings = settings;
+        }
+
+        public FakeCreateLinkedAccountUseCase(Exception exception)
+            : this(AuthResult.Successful("linked-token", "Second", 2).WithAccountSlotId("account:2"))
+        {
+            _exception = exception;
+        }
+
+        public bool ExecuteCalled { get; private set; }
+        public string? OwnerToken { get; private set; }
+        public long? OwnerAccountId { get; private set; }
+        public string? Username { get; private set; }
+        public bool SyncExistingCalled { get; private set; }
+        public string? SyncOwnerToken { get; private set; }
+        public long? SyncOwnerAccountId { get; private set; }
+
+        public Task<ApplicationResult<AuthResult>> ExecuteAsync(
+            string ownerToken,
+            long ownerAccountId,
+            string username,
+            CancellationToken cancellationToken = default)
+        {
+            ExecuteCalled = true;
+            OwnerToken = ownerToken;
+            OwnerAccountId = ownerAccountId;
+            Username = username;
+            if (_exception is not null)
+                throw _exception;
+
+            return Task.FromResult(ApplicationResult<AuthResult>.Ok(_result));
+        }
+
+        public Task<ApplicationResult<AuthResult>> SyncExistingAsync(
+            string ownerToken,
+            long ownerAccountId,
+            CancellationToken cancellationToken = default)
+        {
+            SyncExistingCalled = true;
+            SyncOwnerToken = ownerToken;
+            SyncOwnerAccountId = ownerAccountId;
+            if (_exception is not null)
+                throw _exception;
+
+            if (_settings is not null)
+            {
+                _settings.Current.SavedAccounts.RemoveAll(account =>
+                    account.Id == _result.AccountSlotId ||
+                    account.AccountId == _result.AccountId ||
+                    (account.IsLinkedAccount && account.LinkedOwnerAccountId == ownerAccountId));
+                _settings.Current.SavedAccounts.Add(LauncherAccountProfile.FromCredentials(
+                    _result.AccountSlotId ?? LauncherAccountProfile.CreateStableId(_result.AccountId, _result.AccountName ?? "linked"),
+                    _result.AccountName ?? "linked",
+                    _result.AccountName ?? "linked",
+                    _result.AccountId,
+                    isLinkedAccount: true,
+                    linkedOwnerAccountId: ownerAccountId));
+            }
+
+            return Task.FromResult(ApplicationResult<AuthResult>.Ok(_result));
+        }
+    }
+
+    private sealed class FakeUserDialogService : IUserDialogService
+    {
+        private readonly string? _response;
+
+        public FakeUserDialogService(string? response)
+        {
+            _response = response;
+        }
+
+        public string? InitialValue { get; private set; }
+        public string? WarningTitle { get; private set; }
+        public string? WarningMessage { get; private set; }
+
+        public void ShowInformation(string title, string message)
+        {
+        }
+
+        public void ShowWarning(string title, string message)
+        {
+            WarningTitle = title;
+            WarningMessage = message;
+        }
+
+        public string? PromptText(string title, string message, string initialValue)
+        {
+            InitialValue = initialValue;
+            return _response;
         }
     }
 
@@ -483,7 +998,12 @@ public sealed class HomeViewModelTests
                 "Home.Downloading" => "Downloading",
                 "Home.Installing" => "Installing",
                 "Home.Play" => "Play",
-                "Home.Running" => "Running",
+                "Home.Running" => "Running...",
+                "Home.CreateSecondAccount" => "Create second account",
+                "Home.PlayLinkedAccount" => "Play second account",
+                "Home.CreateSecondAccountTitle" => "Create second account",
+                "Home.CreateSecondAccountPrompt" => "Choose the username for your second account.",
+                "Main.AccountAdd" => "Add account",
                 "Home.Repairing" => "Repairing",
                 "Home.Repair" => "Repair",
                 "Login.LoggingIn" => "Logging in...",

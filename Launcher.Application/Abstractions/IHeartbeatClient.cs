@@ -6,6 +6,8 @@ public interface IHeartbeatClient
 
     event EventHandler<string>? SessionInvalidated;
 
+    Task<bool> PulseAsync(string token, CancellationToken cancellationToken = default);
+
     void Start(string token);
 
     void Stop();

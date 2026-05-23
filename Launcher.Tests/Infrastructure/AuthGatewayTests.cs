@@ -1,0 +1,97 @@
+using System.Net;
+using System.Text;
+using Launcher.Application.Abstractions;
+using Launcher.Domain.Settings;
+using Launcher.Infrastructure.Auth;
+using Launcher.Infrastructure.SystemInfo;
+
+namespace Launcher.Tests.Infrastructure;
+
+public sealed class AuthGatewayTests
+{
+    [Fact]
+    public async Task CreateLinkedAccountUsesWebApiBaseUrl()
+    {
+        var handler = new CapturingHandler();
+        var gateway = new AuthGateway(
+            new FakeSettingsRepository(),
+            new HwidService(),
+            new FakeHttpClientFactory(new HttpClient(handler)));
+
+        var result = await gateway.CreateLinkedAccountAsync("owner-token", "admin_2", CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal("localhost:5000", handler.RequestedUris.Single().Authority);
+        Assert.Equal("/api/auth/linked-account", handler.RequestedUris.Single().AbsolutePath);
+    }
+
+    [Fact]
+    public async Task GetLinkedAccountUsesWebApiBaseUrl()
+    {
+        var handler = new CapturingHandler();
+        var gateway = new AuthGateway(
+            new FakeSettingsRepository(),
+            new HwidService(),
+            new FakeHttpClientFactory(new HttpClient(handler)));
+
+        var result = await gateway.GetLinkedAccountAsync("owner-token", CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal("localhost:5000", handler.RequestedUris.Single().Authority);
+        Assert.Equal("/api/auth/linked-account/session", handler.RequestedUris.Single().AbsolutePath);
+    }
+
+    private sealed class FakeSettingsRepository : ISettingsRepository
+    {
+        public Task<LauncherSettings> LoadAsync(CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new LauncherSettings
+            {
+                AuthServerUrl = "http://localhost:6000",
+                NewsApiUrl = "http://localhost:5000"
+            });
+        }
+
+        public Task SaveAsync(LauncherSettings settings, CancellationToken cancellationToken)
+        {
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FakeHttpClientFactory : IHttpClientFactory
+    {
+        private readonly HttpClient _client;
+
+        public FakeHttpClientFactory(HttpClient client)
+        {
+            _client = client;
+        }
+
+        public HttpClient CreateClient(string name)
+        {
+            return _client;
+        }
+    }
+
+    private sealed class CapturingHandler : HttpMessageHandler
+    {
+        public List<Uri> RequestedUris { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            RequestedUris.Add(request.RequestUri!);
+            var response = new HttpResponseMessage(
+                request.RequestUri?.Port == 5000 ? HttpStatusCode.OK : HttpStatusCode.NotFound)
+            {
+                Content = new StringContent(
+                    """{"success":true,"token":"linked-token","username":"admin_2","password":"generated","user":{"accountId":8,"accountName":"admin_2"}}""",
+                    Encoding.UTF8,
+                    "application/json")
+            };
+
+            return Task.FromResult(response);
+        }
+    }
+}
