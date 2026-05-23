@@ -6,9 +6,7 @@ internal sealed class ObfuscationOptions
     public required string OutputPath { get; init; }
     public int Seed { get; init; }
     public bool DoRename { get; init; } = true;
-    // Disabled by default: block shuffling has known edge cases with LINQ-heavy methods.
-    // Opt in via --flatten when you want the extra layer.
-    public bool DoFlatten { get; init; } = false;
+    public bool DoFlatten { get; init; } = true;
     public bool DoStrings { get; init; } = true;
     public bool DoInts { get; init; } = true;
     public bool DoStripDebug { get; init; } = true;
@@ -21,7 +19,7 @@ internal sealed class ObfuscationOptions
         var input = args[0];
         string output = input;
         int seed = unchecked((int)DateTime.UtcNow.Ticks);
-        bool doRename = true, doFlatten = false, doStrings = true, doInts = true, verbose = false;
+        bool doRename = true, doFlatten = true, doStrings = true, doInts = true, verbose = false;
         var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         for (int i = 1; i < args.Length; i++)
