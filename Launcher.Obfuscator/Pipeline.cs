@@ -1,4 +1,6 @@
 using Mono.Cecil;
+using Mono.Cecil.Cil;
+using Mono.Cecil.Rocks;
 using Launcher.Obfuscator.Passes;
 
 namespace Launcher.Obfuscator;
@@ -55,6 +57,16 @@ internal sealed class Pipeline
             new ControlFlowFlatteningPass(ctx).Run();
         if (_options.DoRename && !Preservation.IsRenameSkippedAssembly(assemblyName))
             new RenamingPass(ctx).Run();
+
+        // Force every method body to long-form branches. Integer masking and string encryption
+        // insert bytes that can push short-form (sbyte-offset) branches out of range, and Cecil's
+        // 0.11 writer does NOT auto-promote them — the operand truncates to garbage and the JIT
+        // throws InvalidProgramException. SimplifyMacros converts every br.s/brtrue.s/... to its
+        // 4-byte counterpart so the writer always has room.
+        foreach (var type in module.GetAllTypes())
+            foreach (var method in type.Methods)
+                if (method.HasBody)
+                    method.Body.SimplifyMacros();
 
         // Stamp sentinel.
         var asmMetaCtor = module.ImportReference(

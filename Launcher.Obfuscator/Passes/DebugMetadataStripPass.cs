@@ -1,4 +1,5 @@
 using Mono.Cecil;
+using Mono.Cecil.Rocks;
 
 namespace Launcher.Obfuscator.Passes;
 
@@ -43,23 +44,4 @@ internal sealed class DebugMetadataStripPass
     }
 }
 
-internal static class ModuleExtensions
-{
-    public static IEnumerable<TypeDefinition> GetAllTypes(this ModuleDefinition module)
-    {
-        foreach (var t in module.Types)
-        {
-            yield return t;
-            foreach (var n in NestedRecursive(t)) yield return n;
-        }
-
-        static IEnumerable<TypeDefinition> NestedRecursive(TypeDefinition t)
-        {
-            foreach (var nt in t.NestedTypes)
-            {
-                yield return nt;
-                foreach (var deeper in NestedRecursive(nt)) yield return deeper;
-            }
-        }
-    }
-}
+// GetAllTypes is provided by Mono.Cecil.Rocks (ModuleDefinitionRocks.GetAllTypes).
