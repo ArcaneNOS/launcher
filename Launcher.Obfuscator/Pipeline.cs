@@ -57,6 +57,8 @@ internal sealed class Pipeline
             new StringEncryptionPass(ctx).Run();
         if (_options.DoResources)
             new ResourceEncryptionPass(ctx).Run();
+        if (_options.DoVirtualize)
+            new VirtualizationPass(ctx).Run();
         if (_options.DoJunk)
             new JunkControlFlowPass(ctx).Run();
         if (_options.DoFlatten)

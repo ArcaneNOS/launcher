@@ -70,4 +70,13 @@
     <Message Importance="high" Text="[Obfuscator] Running on %(ObfTargetAsm.Identity)" />
     <Exec Command="dotnet &quot;$(ObfuscatorDll)&quot; &quot;$(TargetDir)%(ObfTargetAsm.Identity).dll&quot; $(ObfuscatorExtraArgs)" />
   </Target>
+
+  <!-- After per-assembly obfuscation, patch Launcher.App.dll with SHA256 hashes of its siblings
+       for runtime tamper detection. Runs last so the hashes reflect the post-obfuscation bytes. -->
+  <Target Name="InjectIntegrityCheck"
+          AfterTargets="ObfuscateAssemblies"
+          Condition="'$(Configuration)' == 'Release' and '$(SkipObfuscation)' != 'true' and '$(SkipIntegrityCheck)' != 'true'">
+    <Message Importance="high" Text="[Obfuscator] Injecting integrity check into Launcher.App.dll" />
+    <Exec Command="dotnet &quot;$(ObfuscatorDll)&quot; --inject-integrity &quot;$(TargetDir)Launcher.App.dll&quot; &quot;$(TargetDir)Launcher.Domain.dll&quot; &quot;$(TargetDir)Launcher.Application.dll&quot; &quot;$(TargetDir)Launcher.Infrastructure.dll&quot; &quot;$(TargetDir)Launcher.Presentation.dll&quot;" />
+  </Target>
 </Project>
