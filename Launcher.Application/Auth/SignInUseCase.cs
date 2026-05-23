@@ -1,5 +1,6 @@
 using Launcher.Application.Abstractions;
 using Launcher.Application.Common;
+using Launcher.Domain.Accounts;
 
 namespace Launcher.Application.Auth;
 
@@ -37,21 +38,54 @@ public sealed class SignInUseCase : ISignInUseCase
                 authResult.ErrorMessage ?? "Authentication failed.");
         }
 
-        if (request.RememberMe)
+        var accountSlotId = request.AccountSlotId ??
+                            LauncherAccountProfile.CreateStableId(authResult.AccountId, username);
+        var displayName = authResult.AccountName ?? username;
+        var saveAccount = request.RememberMe || request.ForceRemember;
+
+        if (saveAccount)
         {
-            await _credentialStore.SaveAsync(username, request.Password, request.AutoLogin, cancellationToken);
+            await _credentialStore.SaveAsync(
+                new SavedCredentials(
+                    accountSlotId,
+                    username,
+                    request.Password,
+                    displayName,
+                    authResult.AccountId),
+                request.AutoLogin,
+                cancellationToken);
+        }
+        var settings = await _settingsRepository.LoadAsync(cancellationToken);
+        settings.LastUsername = displayName;
+        settings.AutoLoginEnabled = request.RememberMe && request.AutoLogin;
+        if (saveAccount)
+        {
+            settings.SelectedAccountId = accountSlotId;
+            UpsertAccountProfile(settings.SavedAccounts, accountSlotId, username, displayName, authResult.AccountId);
         }
         else
         {
-            await _credentialStore.ClearAsync(cancellationToken);
+            settings.SelectedAccountId = null;
+            settings.SavedAccounts.RemoveAll(account => account.Id == accountSlotId);
         }
-
-        var settings = await _settingsRepository.LoadAsync(cancellationToken);
-        settings.LastUsername = authResult.AccountName ?? username;
-        settings.AutoLoginEnabled = request.RememberMe && request.AutoLogin;
 
         await _settingsRepository.SaveAsync(settings, cancellationToken);
 
-        return ApplicationResult<AuthResult>.Ok(authResult);
+        return ApplicationResult<AuthResult>.Ok(authResult.WithAccountSlotId(accountSlotId));
+    }
+
+    private static void UpsertAccountProfile(
+        List<LauncherAccountProfile> accounts,
+        string accountId,
+        string username,
+        string displayName,
+        long? numericAccountId)
+    {
+        accounts.RemoveAll(account => account.Id == accountId);
+        accounts.Add(LauncherAccountProfile.FromCredentials(
+            accountId,
+            username,
+            displayName,
+            numericAccountId));
     }
 }

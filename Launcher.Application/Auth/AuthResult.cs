@@ -6,6 +6,7 @@ public sealed class AuthResult
     public string? Token { get; init; }
     public string? AccountName { get; init; }
     public long? AccountId { get; init; }
+    public string? AccountSlotId { get; init; }
     public string? ErrorCode { get; init; }
     public string? ErrorMessage { get; init; }
 
@@ -17,6 +18,20 @@ public sealed class AuthResult
             Token = token,
             AccountName = accountName,
             AccountId = accountId
+        };
+    }
+
+    public AuthResult WithAccountSlotId(string accountSlotId)
+    {
+        return new AuthResult
+        {
+            Success = Success,
+            Token = Token,
+            AccountName = AccountName,
+            AccountId = AccountId,
+            AccountSlotId = accountSlotId,
+            ErrorCode = ErrorCode,
+            ErrorMessage = ErrorMessage
         };
     }
 

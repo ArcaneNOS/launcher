@@ -32,6 +32,9 @@ public sealed class MainViewModelTests
     private sealed class FakeGameService : IGameService
     {
         public GameInfo GameInfo { get; } = new();
+        public int RunningInstanceCount => 0;
+        public int MaxRunningInstances => 2;
+        public bool IsAccountRunning(string? accountId) => false;
         public event EventHandler<GameState>? GameStateChanged
         {
             add { }
@@ -42,7 +45,7 @@ public sealed class MainViewModelTests
         public Task UpdateGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<bool> VerifyIntegrityAsync(IProgress<double>? progress = null, CancellationToken cancellationToken = default) => Task.FromResult(true);
         public Task RepairGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task LaunchGameAsync(string? token = null, string? accountName = null) => Task.CompletedTask;
+        public Task LaunchGameAsync(string? token = null, string? accountName = null, string? accountId = null, long? accountNumericId = null) => Task.CompletedTask;
         public Task UninstallGameAsync() => Task.CompletedTask;
     }
 

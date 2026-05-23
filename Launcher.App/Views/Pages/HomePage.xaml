@@ -397,12 +397,15 @@
         <Grid Grid.RowSpan="2"
               Panel.ZIndex="6"
               Visibility="{Binding IsHomeReady, Converter={StaticResource BoolToVisibilityConverter}}">
-        <Button Grid.RowSpan="2"
+            <StackPanel x:Name="HomeActionButtonsPanel"
+                        Orientation="Horizontal"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Bottom"
+                        Margin="0,0,0,82">
+        <Button x:Name="PlayButton"
                 Width="186"
                 Height="54"
-                HorizontalAlignment="Center"
-                VerticalAlignment="Bottom"
-                Margin="0,0,0,82"
+                Margin="0,0,18,0"
                 Panel.ZIndex="6"
                 Background="Transparent"
                 BorderBrush="Transparent"
@@ -410,6 +413,7 @@
                 Padding="0"
                 Cursor="Hand"
                 FocusVisualStyle="{x:Null}"
+                IsEnabled="{Binding CanPlay}"
                 Command="{Binding PlayCommand}">
             <Button.Style>
                 <Style TargetType="Button">
@@ -438,6 +442,11 @@
                         </DataTrigger>
                         <DataTrigger Binding="{Binding GameInfo.State}"
                                      Value="{x:Static models:GameState.Ready}">
+                            <Setter Property="Visibility"
+                                    Value="Visible" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding GameInfo.State}"
+                                     Value="{x:Static models:GameState.Running}">
                             <Setter Property="Visibility"
                                     Value="Visible" />
                         </DataTrigger>
@@ -492,18 +501,56 @@
                                     Property="Source"
                                     Value="/images/launcher/start_button.png" />
                         </DataTrigger>
-                        <Trigger Property="IsMouseOver"
-                                 Value="True">
+                        <DataTrigger Binding="{Binding GameInfo.State}"
+                                     Value="{x:Static models:GameState.Running}">
+                            <Setter TargetName="DownloadButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/start_button.png" />
+                        </DataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=IsMouseOver}"
+                                           Value="True" />
+                                <Condition Binding="{Binding GameInfo.State}"
+                                           Value="{x:Static models:GameState.NotInstalled}" />
+                            </MultiDataTrigger.Conditions>
                             <Setter TargetName="DownloadButtonImage"
                                     Property="Source"
                                     Value="/images/launcher/download_button_active.png" />
-                        </Trigger>
-                        <Trigger Property="IsPressed"
-                                 Value="True">
+                        </MultiDataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=IsPressed}"
+                                           Value="True" />
+                                <Condition Binding="{Binding GameInfo.State}"
+                                           Value="{x:Static models:GameState.NotInstalled}" />
+                            </MultiDataTrigger.Conditions>
                             <Setter TargetName="DownloadButtonImage"
                                     Property="Source"
                                     Value="/images/launcher/download_button_active.png" />
-                        </Trigger>
+                        </MultiDataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=IsMouseOver}"
+                                           Value="True" />
+                                <Condition Binding="{Binding GameInfo.State}"
+                                           Value="{x:Static models:GameState.UpdateAvailable}" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="DownloadButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/download_button_active.png" />
+                        </MultiDataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=IsPressed}"
+                                           Value="True" />
+                                <Condition Binding="{Binding GameInfo.State}"
+                                           Value="{x:Static models:GameState.UpdateAvailable}" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="DownloadButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/download_button_active.png" />
+                        </MultiDataTrigger>
                         <MultiDataTrigger>
                             <MultiDataTrigger.Conditions>
                                 <Condition Binding="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=IsMouseOver}"
@@ -565,6 +612,28 @@
                                            Value="True" />
                                 <Condition Binding="{Binding GameInfo.State}"
                                            Value="{x:Static models:GameState.Ready}" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="DownloadButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/start_button_active.png" />
+                        </MultiDataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=IsMouseOver}"
+                                           Value="True" />
+                                <Condition Binding="{Binding GameInfo.State}"
+                                           Value="{x:Static models:GameState.Running}" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter TargetName="DownloadButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/start_button_active.png" />
+                        </MultiDataTrigger>
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding RelativeSource={RelativeSource TemplatedParent}, Path=IsPressed}"
+                                           Value="True" />
+                                <Condition Binding="{Binding GameInfo.State}"
+                                           Value="{x:Static models:GameState.Running}" />
                             </MultiDataTrigger.Conditions>
                             <Setter TargetName="DownloadButtonImage"
                                     Property="Source"
@@ -574,6 +643,75 @@
                 </ControlTemplate>
             </Button.Template>
         </Button>
+
+        <Button x:Name="SecondAccountButton"
+                Width="186"
+                Height="54"
+                Margin="0"
+                Panel.ZIndex="6"
+                Background="Transparent"
+                BorderBrush="Transparent"
+                BorderThickness="0"
+                Padding="0"
+                Cursor="Hand"
+                FocusVisualStyle="{x:Null}"
+                IsEnabled="{Binding CanUseSecondAccount}"
+                Command="{Binding SecondAccountCommand}">
+            <Button.Style>
+                <Style TargetType="Button">
+                    <Setter Property="Visibility"
+                            Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding GameInfo.State}"
+                                     Value="{x:Static models:GameState.Ready}">
+                            <Setter Property="Visibility"
+                                    Value="Visible" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding GameInfo.State}"
+                                     Value="{x:Static models:GameState.Running}">
+                            <Setter Property="Visibility"
+                                    Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Button.Style>
+            <Button.Template>
+                <ControlTemplate TargetType="Button">
+                    <Grid>
+                        <Image x:Name="SecondAccountButtonImage"
+                               Source="/images/launcher/download_button.png"
+                               Stretch="Fill" />
+
+                        <TextBlock Text="{Binding SecondAccountButtonText}"
+                                   Width="156"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   TextAlignment="Center"
+                                   TextWrapping="NoWrap"
+                                   TextTrimming="CharacterEllipsis"
+                                   FontFamily="Open Sans"
+                                   FontSize="14"
+                                   FontWeight="SemiBold"
+                                   Foreground="#FFFFFFFF" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver"
+                                 Value="True">
+                            <Setter TargetName="SecondAccountButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/download_button_active.png" />
+                        </Trigger>
+                        <Trigger Property="IsPressed"
+                                 Value="True">
+                            <Setter TargetName="SecondAccountButtonImage"
+                                    Property="Source"
+                                    Value="/images/launcher/download_button_active.png" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Button.Template>
+        </Button>
+            </StackPanel>
         </Grid>
 
         <Grid Grid.RowSpan="2"
