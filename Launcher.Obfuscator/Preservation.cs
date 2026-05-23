@@ -101,6 +101,14 @@ internal static class Preservation
             || name.EndsWith("Attribute");
     }
 
+    public static bool HasPropertyPreservingAttribute(PropertyDefinition prop)
+    {
+        if (HasPreservingAttribute(prop.CustomAttributes)) return true;
+        // [DataContract] on the declaring type doesn't preserve every property by default — only
+        // those with [DataMember]. The check above already handles [DataMember] on the property.
+        return false;
+    }
+
     private static bool HasPreservingAttribute(Mono.Collections.Generic.Collection<CustomAttribute> attrs)
     {
         if (attrs is null) return false;

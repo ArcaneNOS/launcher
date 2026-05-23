@@ -55,6 +55,8 @@ internal sealed class Pipeline
             new IntegerMaskingPass(ctx).Run();
         if (_options.DoStrings)
             new StringEncryptionPass(ctx).Run();
+        if (_options.DoStrings)
+            new ConstStringScrubPass(ctx).Run();
         if (_options.DoResources)
             new ResourceEncryptionPass(ctx).Run();
         if (_options.DoVirtualize)
