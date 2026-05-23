@@ -9,6 +9,9 @@ internal sealed class ObfuscationOptions
     public bool DoFlatten { get; init; } = true;
     public bool DoStrings { get; init; } = true;
     public bool DoInts { get; init; } = true;
+    public bool DoWrap { get; init; } = true;
+    public bool DoResources { get; init; } = true;
+    public bool DoJunk { get; init; } = true;
     public bool DoStripDebug { get; init; } = true;
     public bool Verbose { get; init; }
     public HashSet<string> SkipAssemblies { get; init; } = new(StringComparer.OrdinalIgnoreCase);
@@ -19,7 +22,7 @@ internal sealed class ObfuscationOptions
         var input = args[0];
         string output = input;
         int seed = unchecked((int)DateTime.UtcNow.Ticks);
-        bool doRename = true, doFlatten = true, doStrings = true, doInts = true, verbose = false;
+        bool doRename = true, doFlatten = true, doStrings = true, doInts = true, doWrap = true, doResources = true, doJunk = true, verbose = false;
         var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         for (int i = 1; i < args.Length; i++)
@@ -41,6 +44,9 @@ internal sealed class ObfuscationOptions
                 case "--flatten": doFlatten = true; break;
                 case "--no-strings": doStrings = false; break;
                 case "--no-ints": doInts = false; break;
+                case "--no-wrap": doWrap = false; break;
+                case "--no-resources": doResources = false; break;
+                case "--no-junk": doJunk = false; break;
                 case "--verbose": verbose = true; break;
                 default:
                     Console.Error.WriteLine($"Unknown option: {args[i]}");
@@ -57,6 +63,9 @@ internal sealed class ObfuscationOptions
             DoFlatten = doFlatten,
             DoStrings = doStrings,
             DoInts = doInts,
+            DoWrap = doWrap,
+            DoResources = doResources,
+            DoJunk = doJunk,
             Verbose = verbose,
             SkipAssemblies = skip,
         };
