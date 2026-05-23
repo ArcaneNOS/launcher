@@ -45,4 +45,29 @@
     <PackageReference Include="Velopack" Version="0.0.1298" />
     <PackageReference Include="WPF-UI" Version="4.1.0" />
   </ItemGroup>
+
+  <!-- Release-only post-build obfuscation. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <ObfuscatorProject>$(MSBuildThisFileDirectory)..\Launcher.Obfuscator\Launcher.Obfuscator.csproj</ObfuscatorProject>
+    <ObfuscatorDll>$(MSBuildThisFileDirectory)..\Launcher.Obfuscator\bin\Release\net8.0\Launcher.Obfuscator.dll</ObfuscatorDll>
+    <ObfuscationTargets>Launcher.Domain;Launcher.Application;Launcher.Infrastructure;Launcher.Presentation;Launcher.App</ObfuscationTargets>
+    <SkipObfuscation Condition="'$(SkipObfuscation)' == ''">false</SkipObfuscation>
+  </PropertyGroup>
+
+  <Target Name="BuildObfuscatorTool"
+          Condition="'$(Configuration)' == 'Release' and '$(SkipObfuscation)' != 'true'"
+          BeforeTargets="ObfuscateAssemblies">
+    <Exec Command="dotnet build &quot;$(ObfuscatorProject)&quot; -c Release --nologo -v q"
+          ConsoleToMSBuild="false" />
+  </Target>
+
+  <Target Name="ObfuscateAssemblies"
+          AfterTargets="Build"
+          Condition="'$(Configuration)' == 'Release' and '$(SkipObfuscation)' != 'true'">
+    <ItemGroup>
+      <ObfTargetAsm Include="$(ObfuscationTargets.Split(';'))" />
+    </ItemGroup>
+    <Message Importance="high" Text="[Obfuscator] Running on %(ObfTargetAsm.Identity)" />
+    <Exec Command="dotnet &quot;$(ObfuscatorDll)&quot; &quot;$(TargetDir)%(ObfTargetAsm.Identity).dll&quot; $(ObfuscatorExtraArgs)" />
+  </Target>
 </Project>
