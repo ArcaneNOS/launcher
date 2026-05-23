@@ -16,9 +16,10 @@ public sealed class GameUseCaseTests
             gameService,
             new FakeTokenValidator(isExpired: false),
             new FakeCredentialStore(null),
-            new FakeAuthGateway(AuthResult.Successful("token", "Erwann", 42)));
+            new FakeAuthGateway(AuthResult.Successful("token", "Erwann", 42)),
+            new FakeHeartbeatClient());
 
-        var result = await useCase.ExecuteAsync(null, null, CancellationToken.None);
+        var result = await useCase.ExecuteAsync(null, null, cancellationToken: CancellationToken.None);
 
         Assert.True(result.Success);
         Assert.Equal(gameService.GameInfo, result.Value.GameInfo);
@@ -33,15 +34,53 @@ public sealed class GameUseCaseTests
             gameService,
             new FakeTokenValidator(isExpired: true),
             new FakeCredentialStore(new SavedCredentials("erwann", "secret")),
-            new FakeAuthGateway(AuthResult.Successful("fresh-token", "ArcaneUser", 42)));
+            new FakeAuthGateway(AuthResult.Successful("fresh-token", "ArcaneUser", 42)),
+            new FakeHeartbeatClient());
 
-        var result = await useCase.ExecuteAsync("expired-token", "old-user", CancellationToken.None);
+        var result = await useCase.ExecuteAsync("expired-token", "old-user", cancellationToken: CancellationToken.None);
 
         Assert.True(result.Success);
         Assert.Equal("fresh-token", gameService.LaunchedToken);
         Assert.Equal("ArcaneUser", gameService.LaunchedAccountName);
+        Assert.Equal("account:42", gameService.LaunchedAccountId);
         Assert.Equal("fresh-token", result.Value.RefreshedAuthentication?.Token);
         Assert.Equal("ArcaneUser", result.Value.RefreshedAuthentication?.AccountName);
+    }
+
+    [Fact]
+    public async Task PlayGameRefreshesRefreshRecommendedTokenWhenSavedCredentialsExist()
+    {
+        var gameService = new FakeGameService(GameState.Ready);
+        var useCase = new PlayGameUseCase(
+            gameService,
+            new FakeTokenValidator(isExpired: false, shouldRefresh: true),
+            new FakeCredentialStore(new SavedCredentials("erwann", "secret")),
+            new FakeAuthGateway(AuthResult.Successful("fresh-token", "ArcaneUser", 42)),
+            new FakeHeartbeatClient());
+
+        var result = await useCase.ExecuteAsync("old-token", "old-user", cancellationToken: CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal("fresh-token", gameService.LaunchedToken);
+        Assert.Equal("fresh-token", result.Value.RefreshedAuthentication?.Token);
+    }
+
+    [Fact]
+    public async Task PlayGameKeepsRefreshRecommendedTokenWhenNoSavedCredentialsExist()
+    {
+        var gameService = new FakeGameService(GameState.Ready);
+        var useCase = new PlayGameUseCase(
+            gameService,
+            new FakeTokenValidator(isExpired: false, shouldRefresh: true),
+            new FakeCredentialStore(null),
+            new FakeAuthGateway(AuthResult.Failed("Auth.Failed", "Authentication failed.")),
+            new FakeHeartbeatClient());
+
+        var result = await useCase.ExecuteAsync("old-token", "old-user", cancellationToken: CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal("old-token", gameService.LaunchedToken);
+        Assert.Null(result.Value.RefreshedAuthentication);
     }
 
     [Fact]
@@ -52,12 +91,92 @@ public sealed class GameUseCaseTests
             gameService,
             new FakeTokenValidator(isExpired: true),
             new FakeCredentialStore(null),
-            new FakeAuthGateway(AuthResult.Successful("fresh-token", "ArcaneUser", 42)));
+            new FakeAuthGateway(AuthResult.Successful("fresh-token", "ArcaneUser", 42)),
+            new FakeHeartbeatClient());
 
-        var result = await useCase.ExecuteAsync("expired-token", "old-user", CancellationToken.None);
+        var result = await useCase.ExecuteAsync("expired-token", "old-user", cancellationToken: CancellationToken.None);
 
         Assert.False(result.Success);
         Assert.Equal("Auth.SessionExpired", result.Error?.Code);
+        Assert.Null(gameService.LaunchedToken);
+    }
+
+    [Fact]
+    public async Task PlayGameLaunchesSecondAccountWhenGameIsAlreadyRunningAndCapacityRemains()
+    {
+        var gameService = new FakeGameService(GameState.Running)
+        {
+            RunningInstanceCount = 1,
+            MaxRunningInstances = 2
+        };
+        var useCase = new PlayGameUseCase(
+            gameService,
+            new FakeTokenValidator(isExpired: false),
+            new FakeCredentialStore(null),
+            new FakeAuthGateway(AuthResult.Successful("token", "Second", 2)),
+            new FakeHeartbeatClient());
+
+        var result = await useCase.ExecuteAsync("token", "Second", "account:2", 2, CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal("token", gameService.LaunchedToken);
+        Assert.Equal("Second", gameService.LaunchedAccountName);
+        Assert.Equal("account:2", gameService.LaunchedAccountId);
+    }
+
+    [Fact]
+    public async Task PlayGameRefreshesLinkedCredentialsAndPulsesHeartbeatBeforeLaunch()
+    {
+        var order = new List<string>();
+        var gameService = new FakeGameService(GameState.Running)
+        {
+            RunningInstanceCount = 1,
+            MaxRunningInstances = 2,
+            LaunchCallback = () => order.Add("launch")
+        };
+        var heartbeatClient = new FakeHeartbeatClient(
+            pulseCallback: () => order.Add("pulse"),
+            startCallback: () => order.Add("start"));
+        var useCase = new PlayGameUseCase(
+            gameService,
+            new FakeTokenValidator(isExpired: true),
+            new FakeCredentialStore(new SavedCredentials(
+                "account:8",
+                "admin_2",
+                "generated-password",
+                "admin_2",
+                8)),
+            new FakeAuthGateway(AuthResult.Successful("fresh-linked-token", "admin_2", 8).WithAccountSlotId("account:8")),
+            heartbeatClient);
+
+        var result = await useCase.ExecuteAsync(null, "admin_2", "account:8", 8, CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal("fresh-linked-token", gameService.LaunchedToken);
+        Assert.Equal("fresh-linked-token", heartbeatClient.PulsedToken);
+        Assert.Equal("fresh-linked-token", heartbeatClient.StartedToken);
+        Assert.Equal(["pulse", "start", "launch"], order);
+    }
+
+    [Fact]
+    public async Task PlayGameFailsWhenGameIsRunningAndInstanceLimitIsReached()
+    {
+        var gameService = new FakeGameService(GameState.Running)
+        {
+            RunningInstanceCount = 2,
+            MaxRunningInstances = 2
+        };
+        var useCase = new PlayGameUseCase(
+            gameService,
+            new FakeTokenValidator(isExpired: false),
+            new FakeCredentialStore(null),
+            new FakeAuthGateway(AuthResult.Successful("token", "Second", 2)),
+            new FakeHeartbeatClient());
+
+        var result = await useCase.ExecuteAsync("token", "Second", "account:2", 2, CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Equal("Game.InstanceLimitReached", result.Error?.Code);
         Assert.Null(gameService.LaunchedToken);
     }
 
@@ -71,7 +190,12 @@ public sealed class GameUseCaseTests
         public GameInfo GameInfo { get; } = new();
         public bool InstallCalled { get; private set; }
         public string? LaunchedAccountName { get; private set; }
+        public string? LaunchedAccountId { get; private set; }
         public string? LaunchedToken { get; private set; }
+        public Action? LaunchCallback { get; set; }
+        public int RunningInstanceCount { get; set; }
+        public int MaxRunningInstances { get; set; } = 2;
+        public bool IsAccountRunning(string? accountId) => false;
         public event EventHandler<GameState>? GameStateChanged
         {
             add { }
@@ -86,10 +210,12 @@ public sealed class GameUseCaseTests
         public Task UpdateGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<bool> VerifyIntegrityAsync(IProgress<double>? progress = null, CancellationToken cancellationToken = default) => Task.FromResult(true);
         public Task RepairGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task LaunchGameAsync(string? token = null, string? accountName = null)
+        public Task LaunchGameAsync(string? token = null, string? accountName = null, string? accountId = null, long? accountNumericId = null)
         {
             LaunchedToken = token;
             LaunchedAccountName = accountName;
+            LaunchedAccountId = accountId;
+            LaunchCallback?.Invoke();
             return Task.CompletedTask;
         }
         public Task UninstallGameAsync() => Task.CompletedTask;
@@ -98,15 +224,22 @@ public sealed class GameUseCaseTests
     private sealed class FakeTokenValidator : IAuthTokenValidator
     {
         private readonly bool _isExpired;
+        private readonly bool _shouldRefresh;
 
-        public FakeTokenValidator(bool isExpired)
+        public FakeTokenValidator(bool isExpired, bool shouldRefresh = false)
         {
             _isExpired = isExpired;
+            _shouldRefresh = shouldRefresh;
         }
 
         public bool IsExpired(string? token)
         {
             return _isExpired;
+        }
+
+        public bool ShouldRefresh(string? token)
+        {
+            return _shouldRefresh;
         }
     }
 
@@ -149,6 +282,47 @@ public sealed class GameUseCaseTests
         public Task<AuthResult> AuthenticateAsync(string username, string password, CancellationToken cancellationToken)
         {
             return Task.FromResult(_result);
+        }
+    }
+
+    private sealed class FakeHeartbeatClient : IHeartbeatClient
+    {
+        private readonly Action? _pulseCallback;
+        private readonly Action? _startCallback;
+
+        public FakeHeartbeatClient(Action? pulseCallback = null, Action? startCallback = null)
+        {
+            _pulseCallback = pulseCallback;
+            _startCallback = startCallback;
+        }
+
+        public bool IsRunning { get; private set; }
+        public string? PulsedToken { get; private set; }
+        public string? StartedToken { get; private set; }
+
+        public event EventHandler<string>? SessionInvalidated
+        {
+            add { }
+            remove { }
+        }
+
+        public Task<bool> PulseAsync(string token, CancellationToken cancellationToken = default)
+        {
+            PulsedToken = token;
+            _pulseCallback?.Invoke();
+            return Task.FromResult(true);
+        }
+
+        public void Start(string token)
+        {
+            StartedToken = token;
+            IsRunning = true;
+            _startCallback?.Invoke();
+        }
+
+        public void Stop()
+        {
+            IsRunning = false;
         }
     }
 }

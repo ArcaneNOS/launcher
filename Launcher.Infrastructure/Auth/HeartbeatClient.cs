@@ -12,10 +12,11 @@ public class HeartbeatClient : IHeartbeatClient, IDisposable
     private readonly ISettingsRepository _settingsRepository;
     private readonly ILogger<HeartbeatClient> _logger;
     private readonly HttpClient _httpClient;
+    private readonly object _sync = new();
+    private readonly Dictionary<string, string> _tokensByAccount = new(StringComparer.Ordinal);
 
     private CancellationTokenSource? _cts;
     private Task? _heartbeatTask;
-    private string? _currentToken;
 
     private const int HeartbeatIntervalSeconds = 30;
     private const int MaxRetries = 3;
@@ -34,48 +35,83 @@ public class HeartbeatClient : IHeartbeatClient, IDisposable
         _httpClient.Timeout = TimeSpan.FromSeconds(10);
     }
 
-    public bool IsRunning => _heartbeatTask != null && !_heartbeatTask.IsCompleted;
+    public bool IsRunning
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _heartbeatTask != null && !_heartbeatTask.IsCompleted;
+            }
+        }
+    }
 
     public event EventHandler<string>? SessionInvalidated;
 
     public void Start(string token)
     {
-        if (IsRunning)
-            Stop();
+        if (string.IsNullOrWhiteSpace(token))
+            return;
 
-        _currentToken = token;
-        _cts = new CancellationTokenSource();
+        var shouldStart = false;
+        lock (_sync)
+        {
+            _tokensByAccount[GetTokenKey(token)] = token;
 
-        _heartbeatTask = Task.Run(() => HeartbeatLoopAsync(_cts.Token));
-        _logger.LogInformation("[Heartbeat] Started");
+            if (_heartbeatTask == null || _heartbeatTask.IsCompleted || _cts == null)
+            {
+                _cts = new CancellationTokenSource();
+                _heartbeatTask = Task.Run(() => HeartbeatLoopAsync(_cts.Token));
+                shouldStart = true;
+            }
+        }
+
+        if (shouldStart)
+            _logger.LogInformation("[Heartbeat] Started");
     }
 
     public void Stop()
     {
-        if (_cts != null)
+        CancellationTokenSource? cts;
+        Task? heartbeatTask;
+        lock (_sync)
         {
-            _cts.Cancel();
+            cts = _cts;
+            heartbeatTask = _heartbeatTask;
+            _cts = null;
+            _heartbeatTask = null;
+            _tokensByAccount.Clear();
+        }
 
-            // Wait for the heartbeat task to complete gracefully
-            if (_heartbeatTask != null)
+        if (cts != null)
+        {
+            cts.Cancel();
+
+            if (heartbeatTask != null && heartbeatTask.Id != Task.CurrentId)
             {
                 try
                 {
-                    _heartbeatTask.Wait(TimeSpan.FromSeconds(2));
+                    heartbeatTask.Wait(TimeSpan.FromSeconds(2));
                 }
                 catch (AggregateException)
                 {
-                    // Task was cancelled - expected behavior
                 }
             }
 
-            _cts.Dispose();
-            _cts = null;
+            cts.Dispose();
         }
 
-        _heartbeatTask = null;
-        _currentToken = null;
         _logger.LogInformation("[Heartbeat] Stopped");
+    }
+
+    public async Task<bool> PulseAsync(string token, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+            return false;
+
+        var hwid = _hwidService.GetHwid();
+        var result = await SendHeartbeatAsync(token, hwid, cancellationToken);
+        return result == HeartbeatResult.Success;
     }
 
     private async Task HeartbeatLoopAsync(CancellationToken ct)
@@ -87,9 +123,7 @@ public class HeartbeatClient : IHeartbeatClient, IDisposable
         {
             try
             {
-                await Task.Delay(TimeSpan.FromSeconds(HeartbeatIntervalSeconds), ct);
-
-                var result = await SendHeartbeatAsync(hwid, ct);
+                var result = await SendHeartbeatsAsync(hwid, ct);
 
                 if (result == HeartbeatResult.Success)
                 {
@@ -115,6 +149,8 @@ public class HeartbeatClient : IHeartbeatClient, IDisposable
                         return;
                     }
                 }
+
+                await Task.Delay(TimeSpan.FromSeconds(HeartbeatIntervalSeconds), ct);
             }
             catch (OperationCanceledException)
             {
@@ -135,7 +171,30 @@ public class HeartbeatClient : IHeartbeatClient, IDisposable
         }
     }
 
-    private async Task<HeartbeatResult> SendHeartbeatAsync(string hwid, CancellationToken ct)
+    private async Task<HeartbeatResult> SendHeartbeatsAsync(string hwid, CancellationToken ct)
+    {
+        var tokens = SnapshotTokens();
+        if (tokens.Count == 0)
+            return HeartbeatResult.Success;
+
+        var hasError = false;
+        foreach (var token in tokens)
+        {
+            var result = await SendHeartbeatAsync(token, hwid, ct);
+            if (result == HeartbeatResult.SessionInvalid)
+            {
+                RemoveToken(token);
+                return HeartbeatResult.SessionInvalid;
+            }
+
+            if (result == HeartbeatResult.Error)
+                hasError = true;
+        }
+
+        return hasError ? HeartbeatResult.Error : HeartbeatResult.Success;
+    }
+
+    private async Task<HeartbeatResult> SendHeartbeatAsync(string token, string hwid, CancellationToken ct)
     {
         try
         {
@@ -146,7 +205,7 @@ public class HeartbeatClient : IHeartbeatClient, IDisposable
                 new
                 {
                     Hwid = hwid,
-                    Token = _currentToken
+                    Token = token
                 },
                 ct);
 
@@ -168,10 +227,37 @@ public class HeartbeatClient : IHeartbeatClient, IDisposable
         {
             return HeartbeatResult.Error;
         }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return HeartbeatResult.Error;
+        }
         catch (TaskCanceledException)
         {
             throw;
         }
+    }
+
+    private IReadOnlyList<string> SnapshotTokens()
+    {
+        lock (_sync)
+        {
+            return _tokensByAccount.Values.ToArray();
+        }
+    }
+
+    private void RemoveToken(string token)
+    {
+        lock (_sync)
+        {
+            _tokensByAccount.Remove(GetTokenKey(token));
+        }
+    }
+
+    private static string GetTokenKey(string token)
+    {
+        return JwtTokenParser.TryGetStringClaim(token, "account_id", out var accountId)
+            ? accountId
+            : token;
     }
 
     public void Dispose()

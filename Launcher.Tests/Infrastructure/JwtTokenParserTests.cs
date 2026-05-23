@@ -25,14 +25,47 @@ public sealed class JwtTokenParserTests
     }
 
     [Fact]
-    public void IsExpiredReturnsTrueForInvalidToken()
+    public void IsExpiredReturnsFalseForOpaqueToken()
     {
-        Assert.True(JwtTokenParser.IsExpired("not-a-jwt", Now));
+        Assert.False(JwtTokenParser.IsExpired("not-a-jwt", Now));
     }
 
-    private static string CreateToken(DateTimeOffset expiration)
+    [Fact]
+    public void ShouldRefreshReturnsTrueForJwtWithoutExpiration()
     {
-        var payload = JsonSerializer.Serialize(new { exp = expiration.ToUnixTimeSeconds() });
+        var token = $"header.{Base64Url(JsonSerializer.Serialize(new { account_name = "admin" }))}.signature";
+
+        Assert.True(JwtTokenParser.ShouldRefresh(token, Now));
+    }
+
+    [Fact]
+    public void ShouldRefreshReturnsFalseForOpaqueToken()
+    {
+        Assert.False(JwtTokenParser.ShouldRefresh("not-a-jwt", Now));
+    }
+
+    [Fact]
+    public void TryGetStringClaimReturnsClaimValue()
+    {
+        var token = CreateToken(Now.AddMinutes(5), "admin");
+
+        var found = JwtTokenParser.TryGetStringClaim(token, "account_name", out var value);
+
+        Assert.True(found);
+        Assert.Equal("admin", value);
+    }
+
+    [Fact]
+    public void IsExpiredReturnsTrueForBlankToken()
+    {
+        Assert.True(JwtTokenParser.IsExpired(" ", Now));
+    }
+
+    private static string CreateToken(DateTimeOffset expiration, string? accountName = null)
+    {
+        var payload = accountName is null
+            ? JsonSerializer.Serialize(new { exp = expiration.ToUnixTimeSeconds() })
+            : JsonSerializer.Serialize(new { exp = expiration.ToUnixTimeSeconds(), account_name = accountName });
         return $"header.{Base64Url(payload)}.signature";
     }
 

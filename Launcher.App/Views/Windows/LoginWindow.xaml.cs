@@ -20,6 +20,7 @@ public partial class LoginWindow : Window
     private readonly AuthenticationSession _authenticationSession;
     private readonly ISocialLinksService _socialLinksService;
     public bool SuppressAutoLogin { get; set; }
+    public bool ForceRememberAccount { get; set; }
 
     public LoginWindow(
         LoginViewModel viewModel,
@@ -43,6 +44,7 @@ public partial class LoginWindow : Window
     private async void OnLoaded(object sender, RoutedEventArgs e)
     {
         FitToCursorMonitor();
+        ViewModel.ForceRememberAccount = ForceRememberAccount;
         await ViewModel.InitializeAsync(SuppressAutoLogin);
 
         if (!string.IsNullOrEmpty(ViewModel.Password))
@@ -72,7 +74,11 @@ public partial class LoginWindow : Window
         if (e.PropertyName != nameof(LoginViewModel.IsLoggedIn) || !ViewModel.IsLoggedIn)
             return;
 
-        _authenticationSession.Set(ViewModel.CurrentToken, ViewModel.LoggedInUsername);
+        _authenticationSession.Set(
+            ViewModel.CurrentToken,
+            ViewModel.LoggedInUsername,
+            ViewModel.CurrentAccountId,
+            ViewModel.CurrentAccountNumericId);
         DialogResult = true;
     }
 

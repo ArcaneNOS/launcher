@@ -1,3 +1,4 @@
+using Launcher.Application.Auth;
 using Launcher.Infrastructure.Auth;
 using Launcher.Infrastructure.Settings;
 
@@ -24,6 +25,72 @@ public sealed class CredentialStoreTests : IDisposable
         Assert.NotNull(credentials);
         Assert.Equal("erwann", credentials.Username);
         Assert.True(File.Exists(Path.Combine(paths.ArcaneLauncherFolder, ".credentials")));
+    }
+
+    [Fact]
+    public async Task LoadAllMigratesLegacyCredentialsToAccountList()
+    {
+        var paths = new FakeAppDataPathProvider(_root);
+        var protector = new FakeProtector();
+        Directory.CreateDirectory(paths.LegacyLauncherFolder);
+        await File.WriteAllBytesAsync(
+            Path.Combine(paths.LegacyLauncherFolder, ".credentials"),
+            protector.Protect("""{"Username":"erwann","Password":"secret"}"""u8.ToArray()));
+        var store = new CredentialStore(paths, protector);
+
+        var accounts = await store.LoadAllAsync(CancellationToken.None);
+
+        var account = Assert.Single(accounts);
+        Assert.Equal("erwann", account.Username);
+        Assert.Equal("erwann", account.DisplayName);
+        Assert.Equal("username:erwann", account.AccountId);
+        Assert.True(File.Exists(Path.Combine(paths.ArcaneLauncherFolder, ".accounts")));
+    }
+
+    [Fact]
+    public async Task SaveAccountUpsertsMultipleAccounts()
+    {
+        var paths = new FakeAppDataPathProvider(_root);
+        var store = new CredentialStore(paths, new FakeProtector());
+
+        await store.SaveAsync(
+            new SavedCredentials("account:1", "first", "secret-1", "First", 1),
+            true,
+            CancellationToken.None);
+        await store.SaveAsync(
+            new SavedCredentials("account:2", "second", "secret-2", "Second", 2),
+            true,
+            CancellationToken.None);
+
+        var accounts = await store.LoadAllAsync(CancellationToken.None);
+        var second = await store.LoadAsync("account:2", CancellationToken.None);
+
+        Assert.Equal(["account:1", "account:2"], accounts.Select(account => account.AccountId).ToArray());
+        Assert.NotNull(second);
+        Assert.Equal("second", second.Username);
+        Assert.Equal("secret-2", second.Password);
+        Assert.Equal("Second", second.DisplayName);
+    }
+
+    [Fact]
+    public async Task RemoveAccountDeletesOnlySelectedAccount()
+    {
+        var paths = new FakeAppDataPathProvider(_root);
+        var store = new CredentialStore(paths, new FakeProtector());
+        await store.SaveAsync(
+            new SavedCredentials("account:1", "first", "secret-1", "First", 1),
+            true,
+            CancellationToken.None);
+        await store.SaveAsync(
+            new SavedCredentials("account:2", "second", "secret-2", "Second", 2),
+            true,
+            CancellationToken.None);
+
+        await store.RemoveAsync("account:1", CancellationToken.None);
+
+        var accounts = await store.LoadAllAsync(CancellationToken.None);
+        var account = Assert.Single(accounts);
+        Assert.Equal("account:2", account.AccountId);
     }
 
     [Fact]

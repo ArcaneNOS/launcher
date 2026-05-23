@@ -1,4 +1,6 @@
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Launcher.Application.Abstractions;
 using Launcher.Application.Auth;
 using Launcher.Infrastructure.SystemInfo;
@@ -61,8 +63,8 @@ public sealed class AuthGateway : IAuthGateway
 
             return AuthResult.Successful(
                 result.Token,
-                result.AccountName ?? username,
-                result.AccountId);
+                result.User?.AccountName ?? result.AccountName ?? username,
+                result.User?.AccountId ?? result.AccountId);
         }
         catch (HttpRequestException ex)
         {
@@ -74,12 +76,150 @@ public sealed class AuthGateway : IAuthGateway
         }
     }
 
-    private sealed class AuthApiResponse
+    public async Task<LinkedAccountResult> CreateLinkedAccountAsync(
+        string token,
+        string username,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var settings = await _settingsRepository.LoadAsync(cancellationToken);
+            var webApiUrl = string.IsNullOrWhiteSpace(settings.NewsApiUrl)
+                ? settings.AuthServerUrl.TrimEnd('/')
+                : settings.NewsApiUrl.TrimEnd('/');
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"{webApiUrl}/api/auth/linked-account");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            request.Content = JsonContent.Create(new
+            {
+                Username = username
+            });
+
+            using var response = await _httpClient.SendAsync(request, cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            var result = string.IsNullOrWhiteSpace(body)
+                ? null
+                : JsonSerializer.Deserialize<LinkedAccountApiResponse>(
+                    body,
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            if (result == null)
+            {
+                return LinkedAccountResult.Failed("Auth.InvalidResponse", $"Invalid server response: {response.StatusCode}");
+            }
+
+            if (!response.IsSuccessStatusCode || !result.Success)
+            {
+                return LinkedAccountResult.Failed("Auth.LinkedAccountFailed", result.Error ?? $"Server error: {response.StatusCode}");
+            }
+
+            if (string.IsNullOrWhiteSpace(result.Token) ||
+                string.IsNullOrWhiteSpace(result.Username) ||
+                string.IsNullOrWhiteSpace(result.Password))
+            {
+                return LinkedAccountResult.Failed("Auth.InvalidResponse", "Linked account response is missing credentials.");
+            }
+
+            return LinkedAccountResult.Successful(
+                result.Token,
+                result.Username,
+                result.Password,
+                result.User?.AccountName ?? result.AccountName ?? result.Username,
+                result.User?.AccountId ?? result.AccountId);
+        }
+        catch (HttpRequestException ex)
+        {
+            return LinkedAccountResult.Failed("Auth.ConnectionFailed", $"Connection failed: {ex.Message}");
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return LinkedAccountResult.Failed("Auth.Timeout", "Connection timeout.");
+        }
+        catch (JsonException ex)
+        {
+            return LinkedAccountResult.Failed("Auth.InvalidResponse", $"Invalid server response: {ex.Message}");
+        }
+    }
+
+    public async Task<LinkedAccountResult> GetLinkedAccountAsync(
+        string token,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var settings = await _settingsRepository.LoadAsync(cancellationToken);
+            var webApiUrl = string.IsNullOrWhiteSpace(settings.NewsApiUrl)
+                ? settings.AuthServerUrl.TrimEnd('/')
+                : settings.NewsApiUrl.TrimEnd('/');
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"{webApiUrl}/api/auth/linked-account/session");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+            using var response = await _httpClient.SendAsync(request, cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            var result = string.IsNullOrWhiteSpace(body)
+                ? null
+                : JsonSerializer.Deserialize<LinkedAccountApiResponse>(
+                    body,
+                    new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            if (result == null)
+            {
+                return LinkedAccountResult.Failed("Auth.InvalidResponse", $"Invalid server response: {response.StatusCode}");
+            }
+
+            if (!response.IsSuccessStatusCode || !result.Success)
+            {
+                return LinkedAccountResult.Failed(
+                    response.StatusCode == System.Net.HttpStatusCode.NotFound
+                        ? "Auth.LinkedAccountNotFound"
+                        : "Auth.LinkedAccountFailed",
+                    result.Error ?? $"Server error: {response.StatusCode}");
+            }
+
+            if (string.IsNullOrWhiteSpace(result.Token) ||
+                string.IsNullOrWhiteSpace(result.Username) ||
+                string.IsNullOrWhiteSpace(result.Password))
+            {
+                return LinkedAccountResult.Failed("Auth.InvalidResponse", "Linked account response is missing credentials.");
+            }
+
+            return LinkedAccountResult.Successful(
+                result.Token,
+                result.Username,
+                result.Password,
+                result.User?.AccountName ?? result.AccountName ?? result.Username,
+                result.User?.AccountId ?? result.AccountId);
+        }
+        catch (HttpRequestException ex)
+        {
+            return LinkedAccountResult.Failed("Auth.ConnectionFailed", $"Connection failed: {ex.Message}");
+        }
+        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return LinkedAccountResult.Failed("Auth.Timeout", "Connection timeout.");
+        }
+        catch (JsonException ex)
+        {
+            return LinkedAccountResult.Failed("Auth.InvalidResponse", $"Invalid server response: {ex.Message}");
+        }
+    }
+
+    private class AuthApiResponse
     {
         public bool Success { get; set; }
         public string? Token { get; set; }
         public string? AccountName { get; set; }
         public long? AccountId { get; set; }
+        public AuthUserApiResponse? User { get; set; }
         public string? Error { get; set; }
+    }
+
+    private sealed class LinkedAccountApiResponse : AuthApiResponse
+    {
+        public string? Username { get; set; }
+        public string? Password { get; set; }
+    }
+
+    private sealed class AuthUserApiResponse
+    {
+        public long? AccountId { get; set; }
+        public string? AccountName { get; set; }
     }
 }

@@ -1,6 +1,7 @@
 using Launcher.Application.Abstractions;
 using Launcher.Application.Auth;
 using Launcher.Application.Common;
+using Launcher.Domain.Accounts;
 using Launcher.Domain.Game;
 
 namespace Launcher.Application.Game;
@@ -11,22 +12,27 @@ public sealed class PlayGameUseCase : IPlayGameUseCase
     private readonly IAuthTokenValidator _authTokenValidator;
     private readonly ICredentialStore _credentialStore;
     private readonly IGameService _gameService;
+    private readonly IHeartbeatClient _heartbeatClient;
 
     public PlayGameUseCase(
         IGameService gameService,
         IAuthTokenValidator authTokenValidator,
         ICredentialStore credentialStore,
-        IAuthGateway authGateway)
+        IAuthGateway authGateway,
+        IHeartbeatClient heartbeatClient)
     {
         _gameService = gameService;
         _authTokenValidator = authTokenValidator;
         _credentialStore = credentialStore;
         _authGateway = authGateway;
+        _heartbeatClient = heartbeatClient;
     }
 
     public async Task<ApplicationResult<PlayGameResult>> ExecuteAsync(
         string? token = null,
         string? accountName = null,
+        string? accountId = null,
+        long? accountNumericId = null,
         CancellationToken cancellationToken = default)
     {
         AuthResult? refreshedAuthentication = null;
@@ -40,37 +46,85 @@ public sealed class PlayGameUseCase : IPlayGameUseCase
                 await _gameService.UpdateGameAsync(null, cancellationToken);
                 break;
             case GameState.Ready:
+            case GameState.Running when _gameService.RunningInstanceCount < _gameService.MaxRunningInstances:
                 var launchToken = token;
                 var launchAccountName = accountName;
+                var launchAccountId = accountId;
+                var launchAccountNumericId = accountNumericId;
 
-                if (_authTokenValidator.IsExpired(launchToken))
+                var tokenExpired = _authTokenValidator.IsExpired(launchToken);
+                var shouldRefreshToken = tokenExpired || _authTokenValidator.ShouldRefresh(launchToken);
+
+                if (shouldRefreshToken)
                 {
-                    var credentials = await _credentialStore.LoadAsync(cancellationToken);
+                    var credentials = await _credentialStore.LoadAsync(launchAccountId, cancellationToken);
                     if (credentials is null)
                     {
-                        return ApplicationResult<PlayGameResult>.Fail(
-                            "Auth.SessionExpired",
-                            "Your session has expired. Please sign in again.");
+                        if (tokenExpired)
+                        {
+                            return ApplicationResult<PlayGameResult>.Fail(
+                                "Auth.SessionExpired",
+                                "Your session has expired. Please sign in again.");
+                        }
                     }
-
-                    refreshedAuthentication = await _authGateway.AuthenticateAsync(
-                        credentials.Username,
-                        credentials.Password,
-                        cancellationToken);
-
-                    if (!refreshedAuthentication.Success)
+                    else
                     {
-                        return ApplicationResult<PlayGameResult>.Fail(
-                            refreshedAuthentication.ErrorCode ?? "Auth.SessionExpired",
-                            refreshedAuthentication.ErrorMessage ?? "Your session has expired. Please sign in again.");
-                    }
+                        refreshedAuthentication = await _authGateway.AuthenticateAsync(
+                            credentials.Username,
+                            credentials.Password,
+                            cancellationToken);
 
-                    launchToken = refreshedAuthentication.Token;
-                    launchAccountName = refreshedAuthentication.AccountName ?? credentials.Username;
+                        if (!refreshedAuthentication.Success)
+                        {
+                            if (tokenExpired)
+                            {
+                                return ApplicationResult<PlayGameResult>.Fail(
+                                    refreshedAuthentication.ErrorCode ?? "Auth.SessionExpired",
+                                    refreshedAuthentication.ErrorMessage ?? "Your session has expired. Please sign in again.");
+                            }
+
+                            refreshedAuthentication = null;
+                        }
+                        else
+                        {
+                            launchToken = refreshedAuthentication.Token;
+                            launchAccountName = refreshedAuthentication.AccountName ?? credentials.Username;
+                            launchAccountId = refreshedAuthentication.AccountSlotId ??
+                                              LauncherAccountProfile.CreateStableId(
+                                                  refreshedAuthentication.AccountId,
+                                                  credentials.Username);
+                            launchAccountNumericId = refreshedAuthentication.AccountId ?? credentials.AccountNumericId;
+                        }
+                    }
                 }
 
-                await _gameService.LaunchGameAsync(launchToken, launchAccountName);
+                if (string.IsNullOrWhiteSpace(launchToken))
+                {
+                    return ApplicationResult<PlayGameResult>.Fail(
+                        "Auth.SessionExpired",
+                        "Your session has expired. Please sign in again.");
+                }
+
+                var heartbeatAccepted = await _heartbeatClient.PulseAsync(launchToken, cancellationToken);
+                if (!heartbeatAccepted)
+                {
+                    return ApplicationResult<PlayGameResult>.Fail(
+                        "Auth.HeartbeatFailed",
+                        "Unable to validate the launcher session. Please sign in again.");
+                }
+
+                _heartbeatClient.Start(launchToken);
+
+                await _gameService.LaunchGameAsync(
+                    launchToken,
+                    launchAccountName,
+                    launchAccountId,
+                    launchAccountNumericId);
                 break;
+            case GameState.Running:
+                return ApplicationResult<PlayGameResult>.Fail(
+                    "Game.InstanceLimitReached",
+                    "The maximum number of running game instances has been reached.");
             case GameState.Error:
                 await _gameService.RepairGameAsync(null, cancellationToken);
                 break;

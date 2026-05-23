@@ -35,10 +35,20 @@ public partial class LoginViewModel : ViewModelBase
         ? _localization["Login.LoggingIn"]
         : _localization["Login.Login"];
 
+    public string? CurrentAccountId { get; private set; }
+    public long? CurrentAccountNumericId { get; private set; }
     public string? CurrentToken { get; private set; }
+    public bool ForceRememberAccount { get; set; }
 
     public async Task InitializeAsync(bool suppressAutoLogin = false)
     {
+        if (ForceRememberAccount)
+        {
+            RememberMe = true;
+            AutoLogin = false;
+            return;
+        }
+
         var result = await _loadSavedCredentialsUseCase.ExecuteAsync();
         if (result.Success)
         {
@@ -68,7 +78,7 @@ public partial class LoginViewModel : ViewModelBase
         try
         {
             var result = await _signInUseCase.ExecuteAsync(
-                new SignInRequest(Username, Password, RememberMe, AutoLogin));
+                new SignInRequest(Username, Password, RememberMe, AutoLogin, ForceRemember: ForceRememberAccount));
 
             if (!result.Success)
             {
@@ -93,6 +103,8 @@ public partial class LoginViewModel : ViewModelBase
     private void Logout()
     {
         CurrentToken = null;
+        CurrentAccountId = null;
+        CurrentAccountNumericId = null;
         IsLoggedIn = false;
         LoggedInUsername = string.Empty;
         Password = string.Empty;
@@ -104,6 +116,8 @@ public partial class LoginViewModel : ViewModelBase
     private void ApplySuccessfulLogin(AuthResult result, string fallbackUsername)
     {
         CurrentToken = result.Token;
+        CurrentAccountId = result.AccountSlotId;
+        CurrentAccountNumericId = result.AccountId;
         IsLoggedIn = true;
         LoggedInUsername = result.AccountName ?? fallbackUsername;
     }
