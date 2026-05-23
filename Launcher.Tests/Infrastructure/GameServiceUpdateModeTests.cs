@@ -60,7 +60,7 @@ public sealed class GameServiceUpdateModeTests : IDisposable
     }
 
     [Fact]
-    public async Task LaunchStaysRunningWhenProcessExitsUntilLifetimePipeCloses()
+    public async Task LaunchUnlocksWhenProcessExitsBeforeLifetimePipeConnects()
     {
         Directory.CreateDirectory(_installPath);
         await File.WriteAllTextAsync(Path.Combine(_installPath, "NostaleClientX.exe"), string.Empty);
@@ -77,12 +77,6 @@ public sealed class GameServiceUpdateModeTests : IDisposable
             lifetimeMonitor);
 
         await service.LaunchGameAsync("token", "account", "account:1", 1);
-
-        Assert.Equal(GameState.Running, service.GameInfo.State);
-        Assert.Equal(1, service.RunningInstanceCount);
-        Assert.True(service.IsAccountRunning("account:1"));
-
-        lifetimeMonitor.CloseLastPipe();
 
         Assert.Equal(GameState.Ready, service.GameInfo.State);
         Assert.Equal(0, service.RunningInstanceCount);
