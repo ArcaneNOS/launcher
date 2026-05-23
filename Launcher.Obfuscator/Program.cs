@@ -5,6 +5,16 @@ if (args.Length >= 2 && args[0] == "--diag")
     return Diagnostic.Run(args[1]);
 }
 
+if (args.Length >= 3 && args[0] == "--dump-methods")
+{
+    return DumpMethods.Run(args[1], args[2]);
+}
+
+if (args.Length >= 4 && args[0] == "--dump-il")
+{
+    return DumpIl.Run(args[1], args[2], args[3]);
+}
+
 if (args.Length >= 2 && args[0] == "--verify")
 {
     // Load the obfuscated assembly and enumerate its types/methods. Confirms metadata is valid
