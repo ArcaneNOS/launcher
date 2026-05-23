@@ -15,6 +15,11 @@ if (args.Length >= 4 && args[0] == "--dump-il")
     return DumpIl.Run(args[1], args[2], args[3]);
 }
 
+if (args.Length >= 4 && args[0] == "--dump-stack")
+{
+    return DumpMaxStack.Run(args[1], args[2], args[3]);
+}
+
 if (args.Length >= 2 && args[0] == "--verify")
 {
     // Load the obfuscated assembly and enumerate its types/methods. Confirms metadata is valid

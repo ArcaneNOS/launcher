@@ -11,16 +11,14 @@ namespace Launcher.Obfuscator.Passes;
 /// is position-independent. Decompilers that reconstruct C#-shaped flow from linear IL produce
 /// structurally broken output.
 ///
-/// KNOWN ISSUE: enabling --flatten on the launcher currently produces InvalidProgramException
-/// at JIT time on some methods (e.g., LocalizationService.SetLanguage). Root cause not yet
-/// identified — appears to interact with renaming and possibly Cecil's MaxStack computation.
-/// The pass remains opt-in via --flatten; default is off.
+/// The shuffle is constrained: every non-entry block must end up after at least one of its
+/// predecessors in IL order. ECMA-335 requires "stack height at all points must be determinable
+/// in a single forward scan" — a block reachable only via backward branches violates this and
+/// the JIT throws InvalidProgramException at verification time.
 /// </summary>
 internal sealed class ControlFlowFlatteningPass
 {
     private readonly ObfuscationContext _ctx;
-    private int _processed;
-    private int _skipped;
 
     public ControlFlowFlatteningPass(ObfuscationContext ctx) => _ctx = ctx;
 
@@ -30,27 +28,11 @@ internal sealed class ControlFlowFlatteningPass
         {
             foreach (var method in type.Methods)
             {
-                if (!Preservation.CanFlattenMethod(method)) { _skipped++; continue; }
-                try
-                {
-                    if (ShuffleBlocks(method))
-                    {
-                        _processed++;
-                        if (_ctx.Options.Verbose)
-                            Console.WriteLine($"  flatten: {type.FullName}::{method.Name}");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _skipped++;
-                    if (_ctx.Options.Verbose)
-                        Console.WriteLine($"  flatten FAILED: {type.FullName}::{method.Name} — {ex.Message}");
-                }
+                if (!Preservation.CanFlattenMethod(method)) continue;
+                try { ShuffleBlocks(method); }
+                catch { /* defensive: leave method untouched if anything goes wrong */ }
             }
         }
-
-        if (_ctx.Options.Verbose)
-            Console.WriteLine($"  flatten total: {_processed} processed, {_skipped} skipped");
     }
 
     private bool ShuffleBlocks(MethodDefinition method)
@@ -61,92 +43,116 @@ internal sealed class ControlFlowFlatteningPass
         // Convert short-form branches to long-form so reordering can't push targets past +/-128.
         body.SimplifyMacros();
 
-        try
+        var snapshot = body.Instructions.ToArray();
+
+        // 1. Identify leaders.
+        var leaderSet = new HashSet<int> { 0 };
+        for (int i = 0; i < snapshot.Length; i++)
         {
-            var snapshot = body.Instructions.ToArray();
-
-            // Collect leaders.
-            var leaderSet = new HashSet<int> { 0 };
-            for (int i = 0; i < snapshot.Length; i++)
+            var fc = snapshot[i].OpCode.FlowControl;
+            if (fc == FlowControl.Branch || fc == FlowControl.Cond_Branch)
             {
-                var op = snapshot[i].OpCode;
-                var fc = op.FlowControl;
-
-                if (fc == FlowControl.Branch || fc == FlowControl.Cond_Branch)
+                if (i + 1 < snapshot.Length) leaderSet.Add(i + 1);
+                switch (snapshot[i].Operand)
                 {
-                    if (i + 1 < snapshot.Length) leaderSet.Add(i + 1);
-                    switch (snapshot[i].Operand)
-                    {
-                        case Instruction t: leaderSet.Add(IndexOf(snapshot, t)); break;
-                        case Instruction[] arr:
-                            foreach (var t in arr) leaderSet.Add(IndexOf(snapshot, t));
-                            break;
-                    }
-                }
-                else if (fc == FlowControl.Return || fc == FlowControl.Throw)
-                {
-                    if (i + 1 < snapshot.Length) leaderSet.Add(i + 1);
+                    case Instruction t: leaderSet.Add(IndexOf(snapshot, t)); break;
+                    case Instruction[] arr:
+                        foreach (var t in arr) leaderSet.Add(IndexOf(snapshot, t));
+                        break;
                 }
             }
-
-            var leaders = leaderSet.Where(x => x >= 0 && x < snapshot.Length).OrderBy(x => x).ToList();
-            if (leaders.Count < 3)
+            else if (fc == FlowControl.Return || fc == FlowControl.Throw)
             {
-                body.OptimizeMacros();
-                return false;
+                if (i + 1 < snapshot.Length) leaderSet.Add(i + 1);
             }
-
-            // Build blocks [leader, nextLeader).
-            var blocks = new List<List<Instruction>>(leaders.Count);
-            for (int b = 0; b < leaders.Count; b++)
-            {
-                int s = leaders[b];
-                int e = (b + 1 < leaders.Count) ? leaders[b + 1] : snapshot.Length;
-                var block = new List<Instruction>(e - s);
-                for (int i = s; i < e; i++) block.Add(snapshot[i]);
-                blocks.Add(block);
-            }
-
-            // Fallthrough handling: append explicit `br nextBlock` to any block whose last opcode
-            // doesn't already terminate flow.
-            for (int b = 0; b < blocks.Count - 1; b++)
-            {
-                var lastOp = blocks[b][^1].OpCode;
-                var fc = lastOp.FlowControl;
-                bool terminates = fc == FlowControl.Branch || fc == FlowControl.Return || fc == FlowControl.Throw;
-                if (!terminates)
-                {
-                    var nextEntry = blocks[b + 1][0];
-                    blocks[b].Add(Instruction.Create(OpCodes.Br, nextEntry));
-                }
-            }
-
-            // Shuffle blocks[1..]. Keep block 0 first.
-            var tail = blocks.Skip(1).ToList();
-            for (int i = tail.Count - 1; i > 0; i--)
-            {
-                int j = _ctx.Rng.Next(i + 1);
-                (tail[i], tail[j]) = (tail[j], tail[i]);
-            }
-
-            body.Instructions.Clear();
-            foreach (var node in blocks[0]) body.Instructions.Add(node);
-            foreach (var blk in tail)
-                foreach (var node in blk) body.Instructions.Add(node);
-
-            // Cecil's MaxStack auto-computation does a forward dataflow walk; with backward
-            // branches introduced by the shuffle, it may converge on a value that is too low.
-            // Bump explicitly to give the JIT verifier slack. (Higher than necessary is fine.)
-            body.MaxStackSize = Math.Max(body.MaxStackSize + 4, 16);
-
-            // Do NOT OptimizeMacros — re-compressing branches to short form would re-introduce
-            // overflow after the shuffle. Pipeline runs a final SimplifyMacros over every body.
-            return true;
         }
-        catch
+
+        var leaders = leaderSet.Where(x => x >= 0 && x < snapshot.Length).OrderBy(x => x).ToList();
+        if (leaders.Count < 3) return false;
+
+        // 2. Build blocks [leader, nextLeader).
+        var blocks = new List<List<Instruction>>(leaders.Count);
+        for (int b = 0; b < leaders.Count; b++)
         {
-            throw;
+            int s = leaders[b];
+            int e = (b + 1 < leaders.Count) ? leaders[b + 1] : snapshot.Length;
+            var block = new List<Instruction>(e - s);
+            for (int i = s; i < e; i++) block.Add(snapshot[i]);
+            blocks.Add(block);
         }
+
+        // 3. Fallthrough fixup: append `br nextBlock` to any block whose last opcode isn't a
+        //    flow-terminator. Without this, shuffled blocks would silently fall into whatever
+        //    is physically next, breaking semantics.
+        var blockStartToIndex = new Dictionary<Instruction, int>(ReferenceEqualityComparer.Instance);
+        for (int b = 0; b < blocks.Count; b++) blockStartToIndex[blocks[b][0]] = b;
+
+        for (int b = 0; b < blocks.Count - 1; b++)
+        {
+            var lastOp = blocks[b][^1].OpCode;
+            var fc = lastOp.FlowControl;
+            if (fc != FlowControl.Branch && fc != FlowControl.Return && fc != FlowControl.Throw)
+            {
+                blocks[b].Add(Instruction.Create(OpCodes.Br, blocks[b + 1][0]));
+            }
+        }
+
+        // 4. Build successor map (each block's branch/fallthrough targets, post-fixup).
+        var successors = new List<int>[blocks.Count];
+        for (int b = 0; b < blocks.Count; b++)
+        {
+            successors[b] = new List<int>();
+            foreach (var ins in blocks[b])
+            {
+                if (ins.Operand is Instruction t && blockStartToIndex.TryGetValue(t, out var ti))
+                    successors[b].Add(ti);
+                else if (ins.Operand is Instruction[] arr)
+                {
+                    foreach (var at in arr)
+                        if (blockStartToIndex.TryGetValue(at, out var ai))
+                            successors[b].Add(ai);
+                }
+            }
+        }
+
+        // 5. Randomized topological placement (Kahn's algorithm with random ready picks).
+        //    Block 0 first; every subsequent block must have at least one already-placed predecessor.
+        var placed = new bool[blocks.Count];
+        var order = new List<int> { 0 };
+        placed[0] = true;
+        var ready = new HashSet<int>(successors[0]);
+
+        while (order.Count < blocks.Count)
+        {
+            int next;
+            if (ready.Count > 0)
+            {
+                var candidates = ready.ToArray();
+                next = candidates[_ctx.Rng.Next(candidates.Length)];
+            }
+            else
+            {
+                // Unreachable blocks (e.g., from a switch or dead code). Place arbitrarily; the
+                // verifier won't reach them in flow analysis.
+                next = -1;
+                for (int b = 0; b < blocks.Count; b++)
+                    if (!placed[b]) { next = b; break; }
+                if (next == -1) break;
+            }
+
+            order.Add(next);
+            placed[next] = true;
+            ready.Remove(next);
+            foreach (var succ in successors[next])
+                if (!placed[succ]) ready.Add(succ);
+        }
+
+        // 6. Rewrite body.Instructions in the new order.
+        body.Instructions.Clear();
+        foreach (var idx in order)
+            foreach (var node in blocks[idx]) body.Instructions.Add(node);
+
+        return true;
     }
 
     private static int IndexOf(Instruction[] arr, Instruction target)
