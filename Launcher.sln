@@ -1,6 +1,6 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-#
+# 
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Domain", "Launcher.Domain\Launcher.Domain.csproj", "{91E49B24-4E4C-4C9E-AAA4-5DFF39ACBEEE}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Application", "Launcher.Application\Launcher.Application.csproj", "{006E9602-D315-437D-A221-05DEF5B846BD}"
@@ -12,6 +12,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Tests", "Launcher.Tests\Launcher.Tests.csproj", "{3F96F815-10C9-46FA-AB37-E4F9B3BFDFC6}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.App", "Launcher.App\Launcher.App.csproj", "{07087EA2-4DAA-472F-B93A-0F835B18DD98}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Obfuscator", "Launcher.Obfuscator\Launcher.Obfuscator.csproj", "{EFB27D49-E014-4947-A234-23884DBDBB0D}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -43,5 +45,9 @@ Global
 		{07087EA2-4DAA-472F-B93A-0F835B18DD98}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{07087EA2-4DAA-472F-B93A-0F835B18DD98}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{07087EA2-4DAA-472F-B93A-0F835B18DD98}.Release|Any CPU.Build.0 = Release|Any CPU
+		{EFB27D49-E014-4947-A234-23884DBDBB0D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{EFB27D49-E014-4947-A234-23884DBDBB0D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{EFB27D49-E014-4947-A234-23884DBDBB0D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{EFB27D49-E014-4947-A234-23884DBDBB0D}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal
