@@ -209,6 +209,38 @@ public sealed class HomeViewModelTests
     }
 
     [Fact]
+    public void GameStateChangedUpdatesButtonsThroughUiDispatcher()
+    {
+        var gameService = new FakeGameService(GameState.Running)
+        {
+            RunningInstanceCount = 1
+        };
+        var dispatcher = new RecordingUiDispatcher();
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            new FakeSettingsRepository(new LauncherSettings()),
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            dispatcher,
+            new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeCreateLinkedAccountUseCase(),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        viewModel.ApplyAuthenticatedSession("token", "admin", "account:1", 1);
+
+        gameService.RaiseGameStateChanged(GameState.Ready);
+
+        Assert.Equal(1, dispatcher.InvokeCount);
+        Assert.True(viewModel.CanPlay);
+        Assert.Equal("Play", viewModel.PlayButtonText);
+    }
+
+    [Fact]
     public async Task InitializeShowsCreateSecondAccountWhenNoLinkedAccountIsConfigured()
     {
         var settings = new FakeSettingsRepository(new LauncherSettings
@@ -603,10 +635,16 @@ public sealed class HomeViewModelTests
             RunningInstanceCount = Math.Max(RunningInstanceCount, _runningAccountIds.Count);
             GameInfo.State = GameState.Running;
         }
+        private event EventHandler<GameState>? GameStateChangedHandlers;
         public event EventHandler<GameState>? GameStateChanged
         {
-            add { }
-            remove { }
+            add => GameStateChangedHandlers += value;
+            remove => GameStateChangedHandlers -= value;
+        }
+        public void RaiseGameStateChanged(GameState state)
+        {
+            GameInfo.State = state;
+            GameStateChangedHandlers?.Invoke(this, state);
         }
         public Task<bool> CheckForUpdatesAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task InstallGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
@@ -812,6 +850,17 @@ public sealed class HomeViewModelTests
     private sealed class ImmediateUiDispatcher : IUiDispatcher
     {
         public void Invoke(Action action) => action();
+    }
+
+    private sealed class RecordingUiDispatcher : IUiDispatcher
+    {
+        public int InvokeCount { get; private set; }
+
+        public void Invoke(Action action)
+        {
+            InvokeCount++;
+            action();
+        }
     }
 
     private sealed class FakePlayGameUseCase : IPlayGameUseCase

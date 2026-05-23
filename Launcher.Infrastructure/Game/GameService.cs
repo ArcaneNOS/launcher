@@ -26,6 +26,7 @@ public class GameService : IGameService
 
     private string _currentInstallPath = string.Empty;
     private readonly Dictionary<string, IGameClientLifetimeLease> _clientLifetimeLeases = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, GameProcessRegistration> _gameProcesses = new(StringComparer.Ordinal);
     private readonly Dictionary<string, IGameforgeLauncherEmulator> _launcherEmulators = new(StringComparer.Ordinal);
     private GameManifest? _remoteManifest;
 
@@ -289,6 +290,20 @@ public class GameService : IGameService
 
         if (gameProcess != null)
         {
+            if (HasProcessExited(gameProcess))
+            {
+                HandleGameClientLifetimeClosed(lifetimePipeName);
+                gameProcess.Dispose();
+                return;
+            }
+
+            TrackGameProcess(lifetimePipeName, gameProcess);
+            if (HasProcessExited(gameProcess) || !_launchSessions.IsPipeRunning(lifetimePipeName))
+            {
+                HandleGameClientLifetimeClosed(lifetimePipeName);
+                return;
+            }
+
             if (launcherEmulator is not null)
             {
                 lock (_emulatorSyncRoot)
@@ -306,6 +321,7 @@ public class GameService : IGameService
 
         _launchSessions.RemoveAccount(accountId);
         DisposeClientLifetimeLease(lifetimePipeName);
+        DisposeGameProcess(lifetimePipeName);
         launcherEmulator?.Dispose();
     }
 
@@ -397,6 +413,54 @@ public class GameService : IGameService
         lease?.Dispose();
     }
 
+    private void TrackGameProcess(string pipeName, Process process)
+    {
+        EventHandler exitedHandler = (_, _) => HandleGameClientLifetimeClosed(pipeName);
+        process.EnableRaisingEvents = true;
+        process.Exited += exitedHandler;
+
+        lock (_emulatorSyncRoot)
+        {
+            _gameProcesses[pipeName] = new GameProcessRegistration(process, exitedHandler);
+        }
+    }
+
+    private void DisposeGameProcess(string pipeName)
+    {
+        GameProcessRegistration? registration = null;
+        lock (_emulatorSyncRoot)
+        {
+            if (_gameProcesses.Remove(pipeName, out var found))
+                registration = found;
+        }
+
+        if (registration is null)
+            return;
+
+        try
+        {
+            registration.Process.Exited -= registration.ExitedHandler;
+        }
+        catch
+        {
+            // Process handles can become invalid during fast client shutdown.
+        }
+
+        registration.Process.Dispose();
+    }
+
+    private static bool HasProcessExited(Process process)
+    {
+        try
+        {
+            return process.HasExited;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
     private void HandleGameClientLifetimeClosed(string pipeName)
     {
         if (!_launchSessions.RemovePipe(pipeName))
@@ -404,7 +468,10 @@ public class GameService : IGameService
 
         DisposeClientLifetimeLease(pipeName);
         DisposeEmulator(pipeName);
+        DisposeGameProcess(pipeName);
         GameInfo.State = RunningInstanceCount > 0 ? GameState.Running : GameState.Ready;
         GameStateChanged?.Invoke(this, GameInfo.State);
     }
+
+    private sealed record GameProcessRegistration(Process Process, EventHandler ExitedHandler);
 }

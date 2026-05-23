@@ -183,12 +183,15 @@ public partial class HomeViewModel : ViewModelBase
 
     private void OnGameStateChanged(object? sender, GameState state)
     {
-        GameInfo = _gameService.GameInfo;
-        UpdatePlayButton();
-        UpdateSecondAccountButton();
+        _uiDispatcher.Invoke(() =>
+        {
+            GameInfo = _gameService.GameInfo;
+            UpdatePlayButton();
+            UpdateSecondAccountButton();
 
-        if (state is GameState.Ready or GameState.NotInstalled or GameState.UpdateAvailable)
-            SaveCachedState();
+            if (state is GameState.Ready or GameState.NotInstalled or GameState.UpdateAvailable)
+                SaveCachedState();
+        });
     }
 
     private void OnProgressChanged(object? sender, DownloadProgress progress)
