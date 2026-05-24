@@ -41,8 +41,8 @@ tools/                    # PowerShell scripts for manifest generation and deplo
 ## Quick Start
 
 1. Clone the repository.
-2. Configure Backblaze B2 credentials via environment variables:
-   `ARCANE_B2_ENDPOINT_URL`, `ARCANE_B2_BUCKET_NAME`, `ARCANE_B2_ACCESS_KEY_ID`, `ARCANE_B2_SECRET_ACCESS_KEY`, `ARCANE_B2_CDN_BASE_URL`
+2. The launcher downloads game files through the Cloudflare CDN at `https://cdn.arcanegn.com`.
+   No Backblaze keys are required in the launcher runtime. Set `ARCANE_CDN_BASE_URL` only if you need to override the CDN base URL for testing.
 3. Configure local launcher settings as needed under `%LOCALAPPDATA%\Arcane\Launcher\settings.json`.
 4. Build and run: `dotnet run --project Launcher.App\Launcher.App.csproj`
 5. Configure production API endpoints and social links before shipping.
@@ -58,6 +58,8 @@ cd tools
 # Upload to Backblaze B2
 .\upload-to-b2.ps1 -GameFolder "C:\GameBuild"
 ```
+
+The manifest and upload scripts exclude local-only artifacts such as launcher binaries, launcher dependency DLLs, `.bak`, `.log*`, `NostaleEU.ini`, debug symbols, and `runtimes/`. Deployment credentials are only needed for upload tooling and should not be shipped with the launcher.
 
 ## Requirements
 

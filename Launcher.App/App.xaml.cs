@@ -123,7 +123,8 @@ public partial class App : System.Windows.Application
         services.AddSingleton<INewsService, NewsService>();
         services.AddSingleton<IConfigDatSettingsService, ConfigDatSettingsService>();
         services.AddSingleton<ISocialLinksService, SocialLinksService>();
-        services.AddSingleton<ICloudStorageService, BackblazeCloudStorage>();
+        services.AddHttpClient<ICloudStorageService, CdnCloudStorage>(client =>
+            client.BaseAddress = CdnCloudStorage.ResolveBaseUri());
         services.AddSingleton<IDownloadService, DownloadService>();
         services.AddSingleton<GameforgeLauncherSettings>();
         services.AddSingleton<GameforgeSessionRegistry>();

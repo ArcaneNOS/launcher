@@ -167,8 +167,54 @@ public partial class HomeViewModel : ViewModelBase
 
     private void OnSessionInvalidated(object? sender, string message)
     {
+        if (IsTransientHeartbeatFailure(message))
+        {
+            _uiDispatcher.Invoke(() =>
+            {
+                SetError(message);
+                UpdatePlayButton();
+                UpdateSecondAccountButton();
+            });
+            return;
+        }
+
+        _ = RecoverInvalidatedSessionAsync(message);
+    }
+
+    private async Task RecoverInvalidatedSessionAsync(string message)
+    {
+        await Task.Yield();
+
+        var accountId = _currentAccountId;
+        var fallbackUsername = LoggedInUsername;
+        if (!string.IsNullOrWhiteSpace(accountId))
+        {
+            try
+            {
+                var result = await _autoSignInUseCase.ExecuteAsync(accountId, CancellationToken.None);
+                if (result.Success && result.Value.Success)
+                {
+                    _uiDispatcher.Invoke(() =>
+                    {
+                        if (!string.Equals(_currentAccountId, accountId, StringComparison.Ordinal))
+                            return;
+
+                        ClearError();
+                        ApplySuccessfulLogin(result.Value, fallbackUsername);
+                    });
+                    return;
+                }
+            }
+            catch
+            {
+            }
+        }
+
         _uiDispatcher.Invoke(() =>
         {
+            if (!string.Equals(_currentAccountId, accountId, StringComparison.Ordinal))
+                return;
+
             _signOutUseCase.Execute();
             _heartbeatClient.Stop();
             _currentToken = null;
@@ -179,6 +225,12 @@ public partial class HomeViewModel : ViewModelBase
             _linkedSecondAccount = null;
             SetError(message);
         });
+    }
+
+    private static bool IsTransientHeartbeatFailure(string message)
+    {
+        return string.Equals(message, "Lost connection to server", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(message, "Connection error", StringComparison.OrdinalIgnoreCase);
     }
 
     private void OnGameStateChanged(object? sender, GameState state)
