@@ -12,6 +12,9 @@ public sealed class InstallerScriptTests
         Assert.Contains("windowsdesktop-runtime-8.0.27-win-x64.exe", script);
         Assert.Contains("/install /quiet /norestart", script);
         Assert.Contains("DiskSpanning=yes", script);
+        Assert.Contains(@"Name: ""{app}""; Permissions: users-modify", script);
+        Assert.Contains("runasoriginaluser", script);
+        Assert.Contains("ArchitecturesAllowed=x64compatible", script);
         Assert.Contains("RegGetValueNames", script);
         Assert.DoesNotContain("powershell", script, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("upx", script, StringComparison.OrdinalIgnoreCase);
@@ -31,6 +34,7 @@ public sealed class InstallerScriptTests
         Assert.Contains(@"$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", script);
         Assert.Contains("Reset-Directory -Path $outputDir", script);
         Assert.Contains("Refusing to reset a drive root", script);
+        Assert.Contains("No code-signing certificate was supplied", script);
         Assert.Contains("iscc", script);
     }
 
