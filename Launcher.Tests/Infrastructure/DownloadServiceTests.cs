@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
 using Launcher.Application.Abstractions;
 using Launcher.Domain.Downloads;
 using Launcher.Domain.Game;
@@ -36,6 +38,40 @@ public sealed class DownloadServiceTests : IDisposable
 
         Assert.False(completed);
         Assert.IsType<OperationCanceledException>(failed);
+    }
+
+    [Fact]
+    public async Task StartDownloadAsyncReportsCheckingFilesBeforeDownloadingFirstFile()
+    {
+        var fileContents = Encoding.UTF8.GetBytes("payload");
+        var storage = new RecordingCloudStorageService(fileContents);
+        var service = new DownloadService(storage);
+        var progressEvents = new List<DownloadProgress>();
+        service.ProgressChanged += (_, progress) =>
+        {
+            progressEvents.Add(progress);
+            storage.MarkProgressReported();
+        };
+        var manifest = new GameManifest
+        {
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "client.exe",
+                    Hash = Convert.ToHexString(SHA256.HashData(fileContents)).ToLowerInvariant(),
+                    Size = fileContents.Length
+                }
+            ],
+            TotalSize = fileContents.Length
+        };
+
+        await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
+
+        Assert.True(storage.ProgressWasReportedBeforeDownload);
+        Assert.NotEmpty(progressEvents);
+        Assert.Equal("Checking files", progressEvents[0].FileName);
+        Assert.Equal(fileContents.Length, progressEvents[0].TotalBytes);
     }
 
     [Fact]
@@ -104,6 +140,38 @@ public sealed class DownloadServiceTests : IDisposable
         public override Task<GameManifest?> GetManifestAsync(CancellationToken cancellationToken = default)
         {
             throw new OperationCanceledException(cancellationToken);
+        }
+    }
+
+    private sealed class RecordingCloudStorageService : FakeCloudStorageService
+    {
+        private readonly byte[] _fileContents;
+        private bool _progressWasReported;
+
+        public RecordingCloudStorageService(byte[] fileContents)
+        {
+            _fileContents = fileContents;
+        }
+
+        public bool ProgressWasReportedBeforeDownload { get; private set; }
+
+        public void MarkProgressReported()
+        {
+            _progressWasReported = true;
+        }
+
+        public override async Task DownloadFileAsync(
+            string remotePath,
+            string localPath,
+            IProgress<DownloadProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            ProgressWasReportedBeforeDownload = _progressWasReported;
+            var directory = Path.GetDirectoryName(localPath);
+            if (!string.IsNullOrWhiteSpace(directory))
+                Directory.CreateDirectory(directory);
+
+            await File.WriteAllBytesAsync(localPath, _fileContents, cancellationToken);
         }
     }
 

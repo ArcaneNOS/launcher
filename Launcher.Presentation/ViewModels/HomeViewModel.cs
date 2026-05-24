@@ -115,12 +115,12 @@ public partial class HomeViewModel : ViewModelBase
         : _localization["Login.Login"];
 
     public double DisplayDownloadProgressPercentage => DownloadProgress is { TotalBytes: > 0 }
-        ? DownloadProgress.ProgressPercentage
-        : 0;
+        ? Math.Max(DownloadProgress.ProgressPercentage, ShowDownloadProgress ? 2 : 0)
+        : ShowDownloadProgress ? 2 : 0;
 
     public string DisplayDownloadPercent => DownloadProgress is { TotalBytes: > 0 }
-        ? $"{DisplayDownloadProgressPercentage:0.0}%"
-        : _localization["Common.None"];
+        ? $"{DownloadProgress.ProgressPercentage:0.0}%"
+        : ShowDownloadProgress ? "0.0%" : _localization["Common.None"];
 
     public string DisplayDownloadFileName
     {
@@ -128,7 +128,9 @@ public partial class HomeViewModel : ViewModelBase
         {
             var raw = DownloadProgress?.FileName;
             if (string.IsNullOrWhiteSpace(raw))
-                return _localization["Common.None"];
+                return ShowDownloadProgress
+                    ? _localization["Download.Calculating"]
+                    : _localization["Common.None"];
 
             string fileName;
             try
@@ -150,17 +152,17 @@ public partial class HomeViewModel : ViewModelBase
 
     public string DisplayDownloadTotalSize => DownloadProgress is { TotalBytes: > 0 }
         ? DownloadProgress.FormattedTotal
-        : _localization["Common.None"];
+        : ShowDownloadProgress ? _localization["Download.Calculating"] : _localization["Common.None"];
 
     public string DisplayDownloadSpeed => DownloadProgress is { SpeedBytesPerSecond: > 0 }
         ? DownloadProgress.FormattedSpeed
-        : _localization["Common.None"];
+        : ShowDownloadProgress ? _localization["Download.Calculating"] : _localization["Common.None"];
 
     public bool ShowDownloadProgress => GameInfo.State is GameState.Downloading or GameState.Installing;
 
     partial void OnGameInfoChanged(GameInfo value)
     {
-        OnPropertyChanged(nameof(ShowDownloadProgress));
+        NotifyDownloadDisplayChanged();
         UpdatePlayButton();
         UpdateSecondAccountButton();
     }
@@ -242,7 +244,7 @@ public partial class HomeViewModel : ViewModelBase
             if (sameGameInfoInstance)
             {
                 OnPropertyChanged(nameof(GameInfo));
-                OnPropertyChanged(nameof(ShowDownloadProgress));
+                NotifyDownloadDisplayChanged();
             }
 
             UpdatePlayButton();
@@ -260,11 +262,7 @@ public partial class HomeViewModel : ViewModelBase
 
     partial void OnDownloadProgressChanged(DownloadProgress? value)
     {
-        OnPropertyChanged(nameof(DisplayDownloadProgressPercentage));
-        OnPropertyChanged(nameof(DisplayDownloadPercent));
-        OnPropertyChanged(nameof(DisplayDownloadFileName));
-        OnPropertyChanged(nameof(DisplayDownloadTotalSize));
-        OnPropertyChanged(nameof(DisplayDownloadSpeed));
+        NotifyDownloadDisplayChanged();
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
@@ -272,6 +270,13 @@ public partial class HomeViewModel : ViewModelBase
         UpdatePlayButton();
         UpdateSecondAccountButton();
         OnPropertyChanged(nameof(LoginButtonText));
+        NotifyDownloadDisplayChanged();
+    }
+
+    private void NotifyDownloadDisplayChanged()
+    {
+        OnPropertyChanged(nameof(ShowDownloadProgress));
+        OnPropertyChanged(nameof(DisplayDownloadProgressPercentage));
         OnPropertyChanged(nameof(DisplayDownloadPercent));
         OnPropertyChanged(nameof(DisplayDownloadFileName));
         OnPropertyChanged(nameof(DisplayDownloadTotalSize));

@@ -611,24 +611,6 @@
                 FocusVisualStyle="{x:Null}"
                 IsEnabled="{Binding CanUseSecondAccount}"
                 Command="{Binding SecondAccountCommand}">
-            <Button.Style>
-                <Style TargetType="Button">
-                    <Setter Property="Visibility"
-                            Value="Collapsed" />
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding GameInfo.State}"
-                                     Value="{x:Static models:GameState.Ready}">
-                            <Setter Property="Visibility"
-                                    Value="Visible" />
-                        </DataTrigger>
-                        <DataTrigger Binding="{Binding GameInfo.State}"
-                                     Value="{x:Static models:GameState.Running}">
-                            <Setter Property="Visibility"
-                                    Value="Visible" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </Button.Style>
             <Button.Template>
                 <ControlTemplate TargetType="Button">
                     <Grid>
