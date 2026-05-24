@@ -10,8 +10,8 @@ namespace Launcher.Infrastructure.Settings;
 
 public sealed class SettingsRepository : ISettingsRepository
 {
-    private const bool ForceLauncherUpdatesDisabled = true;
-    private const bool ForceGameUpdatesDisabled = true;
+    private const bool ForceLauncherUpdatesEnabled = true;
+    private const bool ForceGameUpdatesEnabled = true;
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
@@ -71,15 +71,11 @@ public sealed class SettingsRepository : ISettingsRepository
         if (string.IsNullOrWhiteSpace(settings.InstallPath))
             settings.InstallPath = ArcaneProduct.DefaultGameInstallPath;
 
-        if (ForceLauncherUpdatesDisabled)
-            settings.AutoUpdate = false;
+        if (ForceLauncherUpdatesEnabled)
+            settings.AutoUpdate = true;
 
-        if (ForceGameUpdatesDisabled)
-        {
-            settings.GameUpdatesEnabled = false;
-            if (settings.CachedGameState is GameState.NotInstalled or GameState.UpdateAvailable or GameState.Error)
-                settings.CachedGameState = GameState.Ready;
-        }
+        if (ForceGameUpdatesEnabled)
+            settings.GameUpdatesEnabled = true;
 
         var defaults = new LauncherSettings();
         settings.AuthServerUrl = defaults.AuthServerUrl;
