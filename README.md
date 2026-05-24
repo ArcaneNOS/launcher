@@ -106,7 +106,7 @@ The output zip is written to `artifacts\portable\ArcaneLauncherPortable-win-x64.
 
 - `Forgot password` and `Registration` are present in the login UI but are not wired to any action yet.
 - Launcher self-update service exists, but there is no completed user-facing flow to download and apply launcher updates.
-- Social links still default to generic platform homepages, and the website link still uses a placeholder/default configuration.
+- Social links still default to generic platform homepages; the website link points to `https://arcanegn.com`.
 - Default backend endpoints still point to localhost values until production configuration is supplied.
 - Backblaze B2 credentials must be supplied through environment or CI secrets and are no longer intended to live in source.
 - `AutoUpdate` and `ParallelDownloads` are exposed in settings, but runtime behavior does not fully honor those settings yet.
