@@ -28,13 +28,12 @@ A modern game launcher built with WPF and .NET 8 for downloading, updating, and 
 ## Project Structure
 
 ```
-Launcher.App/             # WPF application entry point, windows, pages, and resources
+Launcher.App/             # WPF application entry point, windows, pages, and image resources
 Launcher.Presentation/    # MVVM view models and UI-facing abstractions
 Launcher.Application/     # Use cases and application service contracts
 Launcher.Domain/          # Core product constants, settings, game, and manifest models
 Launcher.Infrastructure/  # Auth, storage, updates, localization, settings, and system adapters
 Launcher.Tests/           # Automated tests
-images/                   # Launcher artwork and static image assets
 tools/                    # PowerShell scripts for manifest generation and deployment
 ```
 

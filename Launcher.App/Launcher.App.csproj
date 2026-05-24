@@ -19,15 +19,9 @@
 
   <ItemGroup>
     <Resource Include="app.ico" />
-    <Resource Include="..\images\*.png">
-      <Link>images\%(Filename)%(Extension)</Link>
-    </Resource>
-    <Resource Include="..\images\login\*.png">
-      <Link>images\login\%(Filename)%(Extension)</Link>
-    </Resource>
-    <Resource Include="..\images\launcher\*.png">
-      <Link>images\launcher\%(Filename)%(Extension)</Link>
-    </Resource>
+    <Resource Include="images\*.png" />
+    <Resource Include="images\login\*.png" />
+    <Resource Include="images\launcher\*.png" />
   </ItemGroup>
 
   <ItemGroup>
