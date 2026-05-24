@@ -67,6 +67,22 @@ public sealed class HomePageXamlTests
     }
 
     [Fact]
+    public void HomePageDoesNotCollapseSecondAccountButtonDuringTransientGameStates()
+    {
+        var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml"));
+        var secondButtonStart = xaml.IndexOf("x:Name=\"SecondAccountButton\"", StringComparison.Ordinal);
+        var buttonsEnd = xaml.IndexOf("</StackPanel>", secondButtonStart, StringComparison.Ordinal);
+
+        Assert.True(secondButtonStart >= 0);
+        Assert.True(buttonsEnd > secondButtonStart);
+
+        var secondButtonXaml = xaml[secondButtonStart..buttonsEnd];
+        Assert.DoesNotContain("Value=\"Collapsed\"", secondButtonXaml);
+        Assert.DoesNotContain("GameState.Ready", secondButtonXaml);
+        Assert.DoesNotContain("GameState.Running", secondButtonXaml);
+    }
+
+    [Fact]
     public void SecondAccountPromptUsesLauncherInputAndImageButtons()
     {
         var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Windows", "TextInputDialogWindow.xaml"));

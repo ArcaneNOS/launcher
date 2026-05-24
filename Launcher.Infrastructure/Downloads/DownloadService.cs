@@ -42,6 +42,12 @@ public class DownloadService : IDownloadService
         try
         {
             var downloadToken = _cancellationTokenSource.Token;
+            ReportProgress(new DownloadProgress
+            {
+                FileName = "Checking files",
+                TotalBytes = manifest.TotalSize > 0 ? manifest.TotalSize : manifest.Files.Sum(file => file.Size)
+            });
+
             var filesToDownload = await GetFilesToDownloadAsync(manifest, destinationPath);
 
             var totalSize = filesToDownload.Sum(f => f.Size);
@@ -61,15 +67,14 @@ public class DownloadService : IDownloadService
 
                 var progress = new Progress<DownloadProgress>(p =>
                 {
-                    CurrentProgress = new DownloadProgress
+                    ReportProgress(new DownloadProgress
                     {
                         FileName = file.Path,
                         BytesDownloaded = downloadedSize + p.BytesDownloaded,
                         TotalBytes = totalSize,
                         SpeedBytesPerSecond = p.SpeedBytesPerSecond,
                         EstimatedTimeRemaining = p.EstimatedTimeRemaining
-                    };
-                    ProgressChanged?.Invoke(this, CurrentProgress);
+                    });
                 });
 
                 await _cloudStorage.DownloadFileAsync(
@@ -101,6 +106,12 @@ public class DownloadService : IDownloadService
             IsDownloading = false;
             CurrentProgress = null;
         }
+    }
+
+    private void ReportProgress(DownloadProgress progress)
+    {
+        CurrentProgress = progress;
+        ProgressChanged?.Invoke(this, progress);
     }
 
     public Task PauseDownloadAsync()

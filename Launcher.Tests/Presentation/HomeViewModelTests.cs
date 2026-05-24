@@ -198,6 +198,21 @@ public sealed class HomeViewModelTests
     }
 
     [Fact]
+    public void DownloadProgressDisplayDoesNotShowNoneWhileWaitingForFirstProgressEvent()
+    {
+        var viewModel = CreateViewModel(new FakeGameService(GameState.Downloading));
+
+        viewModel.GameInfo = new GameInfo { State = GameState.Downloading };
+
+        Assert.True(viewModel.ShowDownloadProgress);
+        Assert.Equal("Calculating...", viewModel.DisplayDownloadFileName);
+        Assert.Equal("Calculating...", viewModel.DisplayDownloadTotalSize);
+        Assert.Equal("0.0%", viewModel.DisplayDownloadPercent);
+        Assert.Equal("Calculating...", viewModel.DisplayDownloadSpeed);
+        Assert.True(viewModel.DisplayDownloadProgressPercentage > 0);
+    }
+
+    [Fact]
     public void ReadyPlayButtonTextUsesPlayLabel()
     {
         var viewModel = CreateViewModel(new FakeGameService(GameState.Ready));
@@ -257,6 +272,7 @@ public sealed class HomeViewModelTests
         Assert.Equal("Downloading", viewModel.PlayButtonText);
         Assert.Contains(nameof(HomeViewModel.GameInfo), changedProperties);
         Assert.Contains(nameof(HomeViewModel.ShowDownloadProgress), changedProperties);
+        Assert.Contains(nameof(HomeViewModel.DisplayDownloadFileName), changedProperties);
     }
 
     [Fact]
@@ -1231,6 +1247,7 @@ public sealed class HomeViewModelTests
                 "Login.InvalidCredentials" => "Invalid credentials.",
                 "Login.ConnectionError" => "Connection error.",
                 "Login.SessionExpired" => "Session expired.",
+                "Download.Calculating" => "Calculating...",
                 "Common.None" => "None",
                 _ => $"[{key}]"
             };
