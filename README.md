@@ -35,6 +35,7 @@ Launcher.Domain/          # Core product constants, settings, game, and manifest
 Launcher.Infrastructure/  # Auth, storage, updates, localization, settings, and system adapters
 Launcher.Tests/           # Automated tests
 tools/                    # PowerShell scripts for manifest generation and deployment
+installer/                # Inno Setup script for the end-user installer
 ```
 
 ## Quick Start
@@ -60,11 +61,22 @@ cd tools
 
 The manifest and upload scripts exclude local-only artifacts such as launcher binaries, launcher dependency DLLs, `.bak`, `.log*`, `NostaleEU.ini`, debug symbols, and `runtimes/`. Deployment credentials are only needed for upload tooling and should not be shipped with the launcher.
 
+## Installer
+
+The installer build flow packages a cleaned copy of `C:\Arcane`, bundles the Microsoft .NET 8 Desktop Runtime x64 prerequisite, and configures the launcher install path to the folder selected by the user during setup.
+
+```powershell
+.\tools\build-installer.ps1
+```
+
+Build outputs are written under `artifacts\installer\`. Because the full game payload is larger than the Windows single-setup executable limit, the compiler emits `ArcaneSetup.exe` plus `.bin` payload parts that must stay beside it. The script requires Inno Setup 6 (`iscc.exe`) to compile the setup package; pass `-InnoSetupCompilerPath` if it is not on `PATH`. Use `-SignToolPath` and `-CertificateThumbprint` to sign `Arcane.App.exe` in the payload and the final installer. Installer builds skip the Release obfuscation step by default to reduce false positives; pass `-ObfuscateLauncher` only when you explicitly want that tradeoff.
+
 ## Requirements
 
 - Windows 10/11
-- .NET 8 Runtime
+- .NET 8 Desktop Runtime
 - AWS CLI (for uploads only)
+- Inno Setup 6 (for installer builds only)
 
 ## Delivery Status
 

@@ -179,11 +179,7 @@ public partial class MainWindow : Window
         if (IsGameRunning())
         {
             e.Cancel = true;
-            System.Windows.MessageBox.Show(
-                _localizationService["Main.Warning.CloseGameBeforeClosing"],
-                _localizationService["AppTitle"],
-                System.Windows.MessageBoxButton.OK,
-                System.Windows.MessageBoxImage.Information);
+            HideToTray();
             return;
         }
 
