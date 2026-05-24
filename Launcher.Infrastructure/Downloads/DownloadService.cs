@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using Launcher.Application.Abstractions;
 using Launcher.Domain.Downloads;
 using Launcher.Domain.Manifests;
@@ -48,7 +49,7 @@ public class DownloadService : IDownloadService
                 TotalBytes = manifest.TotalSize > 0 ? manifest.TotalSize : manifest.Files.Sum(file => file.Size)
             });
 
-            var filesToDownload = await GetFilesToDownloadAsync(manifest, destinationPath);
+            var filesToDownload = await GetFilesToDownloadAsync(manifest, destinationPath, downloadToken);
 
             var totalSize = filesToDownload.Sum(f => f.Size);
             long downloadedSize = 0;
@@ -133,16 +134,87 @@ public class DownloadService : IDownloadService
         return Task.CompletedTask;
     }
 
-    private async Task<IReadOnlyList<FileEntry>> GetFilesToDownloadAsync(GameManifest manifest, string destinationPath)
+    private static async Task<IReadOnlyList<FileEntry>> GetFilesToDownloadAsync(
+        GameManifest manifest,
+        string destinationPath,
+        CancellationToken cancellationToken)
     {
-        var hashes = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var localManifest = await LoadLocalManifestAsync(destinationPath, cancellationToken);
+        var localFiles = localManifest?.Files.ToDictionary(
+            file => file.Path,
+            StringComparer.OrdinalIgnoreCase);
+
+        var filesToDownload = new List<FileEntry>();
         foreach (var file in manifest.Files)
         {
-            var localPath = Path.Combine(destinationPath, file.Path);
-            hashes[file.Path] = File.Exists(localPath) ? await ComputeFileHashAsync(localPath) : null;
+            cancellationToken.ThrowIfCancellationRequested();
+
+            if (NeedsDownload(destinationPath, file, localFiles))
+                filesToDownload.Add(file);
         }
 
-        return ManifestDiffer.SelectFilesToDownload(manifest, path => hashes.TryGetValue(path, out var hash) ? hash : null);
+        return filesToDownload;
+    }
+
+    private static bool NeedsDownload(
+        string destinationPath,
+        FileEntry remoteFile,
+        IReadOnlyDictionary<string, FileEntry>? localFiles)
+    {
+        var localPath = Path.Combine(destinationPath, remoteFile.Path);
+        if (!File.Exists(localPath))
+            return true;
+
+        long localLength;
+        try
+        {
+            localLength = new FileInfo(localPath).Length;
+        }
+        catch (IOException)
+        {
+            return true;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return true;
+        }
+
+        if (localLength != remoteFile.Size)
+            return true;
+
+        if (localFiles is null ||
+            !localFiles.TryGetValue(remoteFile.Path, out var localFile))
+        {
+            return true;
+        }
+
+        return localFile.Size != remoteFile.Size ||
+               !localFile.Hash.Equals(remoteFile.Hash, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<GameManifest?> LoadLocalManifestAsync(
+        string destinationPath,
+        CancellationToken cancellationToken)
+    {
+        var manifestPath = Path.Combine(destinationPath, "manifest.json");
+        if (!File.Exists(manifestPath))
+            return null;
+
+        try
+        {
+            await using var stream = File.OpenRead(manifestPath);
+            return await JsonSerializer.DeserializeAsync<GameManifest>(
+                stream,
+                cancellationToken: cancellationToken);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
     }
 
     private static async Task<string> ComputeFileHashAsync(

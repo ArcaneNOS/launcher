@@ -83,10 +83,9 @@ public class GameService : IGameService
                 GameInfo.InstalledVersion = localManifest?.Version ?? string.Empty;
 
                 var hasChangedFiles = GameInfo.InstalledVersion == GameInfo.LatestVersion &&
-                                      await HasMissingOrChangedFilesAsync(
+                                      HasMissingOrSizeChangedFiles(
                                           GameInfo.InstallPath,
-                                          _remoteManifest,
-                                          cancellationToken);
+                                          _remoteManifest);
 
                 GameInfo.State = GameInfo.InstalledVersion != GameInfo.LatestVersion || hasChangedFiles
                     ? GameState.UpdateAvailable
@@ -382,21 +381,31 @@ public class GameService : IGameService
         return Convert.ToHexString(hash).ToLowerInvariant();
     }
 
-    private static async Task<bool> HasMissingOrChangedFilesAsync(
+    private static bool HasMissingOrSizeChangedFiles(
         string installPath,
-        GameManifest manifest,
-        CancellationToken cancellationToken)
+        GameManifest manifest)
     {
         foreach (var file in manifest.Files)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
             var localPath = Path.Combine(installPath, file.Path);
             if (!File.Exists(localPath))
                 return true;
 
-            var localHash = await ComputeFileHashAsync(localPath, cancellationToken);
-            if (!localHash.Equals(file.Hash, StringComparison.OrdinalIgnoreCase))
+            long localLength;
+            try
+            {
+                localLength = new FileInfo(localPath).Length;
+            }
+            catch (IOException)
+            {
+                return true;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return true;
+            }
+
+            if (localLength != file.Size)
                 return true;
         }
 

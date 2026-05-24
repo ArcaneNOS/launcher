@@ -51,6 +51,7 @@ public partial class HomeViewModel : ViewModelBase
     [ObservableProperty] private bool _isHomeReady;
     [ObservableProperty] private bool _isSecondAccountBusy;
     [ObservableProperty] private bool _isVerifying;
+    [ObservableProperty] private bool _showSecondAccountButton;
     [ObservableProperty] private string _latestNewsSummary = string.Empty;
     [ObservableProperty] private string _latestNewsText = string.Empty;
     [ObservableProperty] private string _latestNewsTitle = string.Empty;
@@ -329,6 +330,9 @@ public partial class HomeViewModel : ViewModelBase
         var canUseGameState = GameInfo.State is GameState.Ready or GameState.Running;
         var capacityAvailable = GameInfo.State != GameState.Running ||
                                 _gameService.RunningInstanceCount < _gameService.MaxRunningInstances;
+        ShowSecondAccountButton = IsLoggedIn &&
+                                  _currentAccountNumericId.HasValue &&
+                                  canUseGameState;
         CanUseSecondAccount = IsLoggedIn &&
                               _currentAccountNumericId.HasValue &&
                               canUseGameState &&
