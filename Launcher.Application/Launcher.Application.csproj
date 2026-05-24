@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <AssemblyName>Arcane.Application</AssemblyName>
     <TargetFramework>net8.0</TargetFramework>
   </PropertyGroup>
 

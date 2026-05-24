@@ -1,0 +1,179 @@
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using Launcher.Application.Abstractions;
+using Launcher.Domain.Downloads;
+using Launcher.Domain.Manifests;
+
+namespace Launcher.Infrastructure.Storage;
+
+/// <summary>
+///     Cloud storage service implementation that downloads public launcher payloads through the Arcane CDN.
+/// </summary>
+public sealed class CdnCloudStorage : ICloudStorageService
+{
+    public static readonly Uri DefaultBaseUri = new("https://cdn.arcanegn.com/");
+
+    private readonly HttpClient _httpClient;
+
+    public CdnCloudStorage(HttpClient httpClient)
+    {
+        _httpClient = httpClient;
+        _httpClient.BaseAddress ??= ResolveBaseUri();
+    }
+
+    public static Uri ResolveBaseUri()
+    {
+        var configured = Environment.GetEnvironmentVariable("ARCANE_CDN_BASE_URL")
+            ?? Environment.GetEnvironmentVariable("ARCANE_B2_CDN_BASE_URL");
+        return string.IsNullOrWhiteSpace(configured)
+            ? DefaultBaseUri
+            : new Uri(EnsureTrailingSlash(configured.Trim()), UriKind.Absolute);
+    }
+
+    public async Task<GameManifest?> GetManifestAsync(CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            await using var stream = await _httpClient.GetStreamAsync("manifest.json", cancellationToken);
+            return await JsonSerializer.DeserializeAsync<GameManifest>(stream, cancellationToken: cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Error fetching manifest: {ex.Message}");
+            return null;
+        }
+    }
+
+    public async Task DownloadFileAsync(
+        string remotePath,
+        string localPath,
+        IProgress<DownloadProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        using var response = await _httpClient.GetAsync(
+            NormalizeRemotePath(remotePath),
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        var directory = Path.GetDirectoryName(localPath);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
+        await using var input = await response.Content.ReadAsStreamAsync(cancellationToken);
+        await using var output = new FileStream(localPath, FileMode.Create, FileAccess.Write, FileShare.None);
+
+        await CopyWithProgressAsync(
+            input,
+            output,
+            remotePath,
+            response.Content.Headers.ContentLength ?? 0,
+            progress,
+            cancellationToken);
+    }
+
+    public async Task DownloadChunkAsync(
+        string remotePath,
+        string localPath,
+        long offset,
+        long length,
+        CancellationToken cancellationToken = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, NormalizeRemotePath(remotePath));
+        request.Headers.Range = new RangeHeaderValue(offset, offset + length - 1);
+
+        using var response = await _httpClient.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken);
+        response.EnsureSuccessStatusCode();
+
+        var directory = Path.GetDirectoryName(localPath);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+
+        await using var fileStream = new FileStream(localPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        fileStream.Seek(offset, SeekOrigin.Begin);
+
+        await using var responseStream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        await responseStream.CopyToAsync(fileStream, cancellationToken);
+    }
+
+    public async Task<bool> FileExistsAsync(string remotePath, CancellationToken cancellationToken = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Head, NormalizeRemotePath(remotePath));
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        return response.IsSuccessStatusCode;
+    }
+
+    public async Task<string> GetFileHashAsync(string remotePath, CancellationToken cancellationToken = default)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Head, NormalizeRemotePath(remotePath));
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        return response.Headers.ETag?.Tag.Trim('"') ?? string.Empty;
+    }
+
+    private static async Task CopyWithProgressAsync(
+        Stream input,
+        Stream output,
+        string remotePath,
+        long totalBytes,
+        IProgress<DownloadProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var buffer = new byte[81920];
+        var stopwatch = Stopwatch.StartNew();
+        long downloaded = 0;
+        long lastReported = 0;
+
+        while (true)
+        {
+            var read = await input.ReadAsync(buffer, cancellationToken);
+            if (read == 0)
+                break;
+
+            await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            downloaded += read;
+
+            var elapsed = stopwatch.Elapsed.TotalSeconds;
+            var delta = downloaded - lastReported;
+            var speed = elapsed > 0 ? delta / elapsed : 0;
+            lastReported = downloaded;
+            stopwatch.Restart();
+
+            var remaining = speed > 0 && totalBytes > downloaded
+                ? TimeSpan.FromSeconds((totalBytes - downloaded) / speed)
+                : TimeSpan.Zero;
+
+            progress?.Report(new DownloadProgress
+            {
+                FileName = Path.GetFileName(remotePath),
+                BytesDownloaded = downloaded,
+                TotalBytes = totalBytes,
+                SpeedBytesPerSecond = speed,
+                EstimatedTimeRemaining = remaining
+            });
+        }
+    }
+
+    private static string NormalizeRemotePath(string remotePath)
+    {
+        if (string.IsNullOrWhiteSpace(remotePath))
+            throw new ArgumentException("Remote path is required.", nameof(remotePath));
+
+        return remotePath.Replace('\\', '/').TrimStart('/');
+    }
+
+    private static string EnsureTrailingSlash(string url)
+    {
+        return url.EndsWith("/", StringComparison.Ordinal) ? url : $"{url}/";
+    }
+}

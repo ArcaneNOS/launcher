@@ -71,6 +71,29 @@ public sealed class AppProjectRelocationTests
         }
     }
 
+    [Fact]
+    public void RuntimeProjectsEmitArcaneNamedArtifacts()
+    {
+        var root = FindRepositoryRoot();
+        var expectedAssemblyNames = new Dictionary<string, string>
+        {
+            ["Launcher.App/Launcher.App.csproj"] = "Arcane.App",
+            ["Launcher.Application/Launcher.Application.csproj"] = "Arcane.Application",
+            ["Launcher.Domain/Launcher.Domain.csproj"] = "Arcane.Domain",
+            ["Launcher.Infrastructure/Launcher.Infrastructure.csproj"] = "Arcane.Infrastructure",
+            ["Launcher.Presentation/Launcher.Presentation.csproj"] = "Arcane.Presentation"
+        };
+
+        foreach (var (projectPath, assemblyName) in expectedAssemblyNames)
+        {
+            var projectText = File.ReadAllText(Path.Combine(
+                root,
+                projectPath.Replace('/', Path.DirectorySeparatorChar)));
+
+            Assert.Contains($"<AssemblyName>{assemblyName}</AssemblyName>", projectText);
+        }
+    }
+
     private static string FindRepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
