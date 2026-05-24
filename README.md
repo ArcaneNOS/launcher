@@ -71,10 +71,20 @@ The installer build flow packages a cleaned copy of `C:\Arcane`, bundles the Mic
 
 Build outputs are written under `artifacts\installer\`. Because the full game payload is larger than the Windows single-setup executable limit, the compiler emits `ArcaneSetup.exe` plus `.bin` payload parts that must stay beside it. The script requires Inno Setup 6 (`iscc.exe`) to compile the setup package; pass `-InnoSetupCompilerPath` if it is not on `PATH`. Use `-SignToolPath` and `-CertificateThumbprint` to sign `Arcane.App.exe` in the payload and the final installer. Unsigned builds can still show Microsoft Defender SmartScreen as `Unknown publisher`; the legitimate fix is a trusted code-signing certificate and reputation, not packing or hiding the executable. Installer builds skip the Release obfuscation step by default to reduce false positives; pass `-ObfuscateLauncher` only when you explicitly want that tradeoff.
 
+## Portable Launcher
+
+The portable launcher build publishes `Arcane.App.exe` as a self-contained .NET 8 Windows x64 app, so users do not need to install the .NET Desktop Runtime separately.
+
+```powershell
+.\tools\publish-portable-launcher.ps1
+```
+
+The output zip is written to `artifacts\portable\ArcaneLauncherPortable-win-x64.zip`. Users extract it and run `Arcane.App.exe`; the launcher then downloads or updates game files from the CDN. This does not remove SmartScreen `Unknown publisher` warnings for unsigned builds, but it avoids an installer and avoids asking for administrator rights.
+
 ## Requirements
 
 - Windows 10/11
-- .NET 8 Desktop Runtime
+- .NET 8 Desktop Runtime for framework-dependent local runs; portable published builds include the required runtime
 - AWS CLI (for uploads only)
 - Inno Setup 6 (for installer builds only)
 
