@@ -77,8 +77,9 @@ public partial class LoginViewModel : ViewModelBase
 
         try
         {
+            var autoLogin = !ForceRememberAccount && RememberMe;
             var result = await _signInUseCase.ExecuteAsync(
-                new SignInRequest(Username, Password, RememberMe, AutoLogin, ForceRemember: ForceRememberAccount));
+                new SignInRequest(Username, Password, RememberMe, autoLogin, ForceRemember: ForceRememberAccount));
 
             if (!result.Success)
             {

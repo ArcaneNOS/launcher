@@ -54,11 +54,54 @@ public sealed class LoginViewModelTests
         Assert.False(viewModel.IsLoggedIn);
     }
 
+    [Fact]
+    public async Task LoginCommandTreatsRememberMeAsAutoLogin()
+    {
+        var signIn = new FakeSignInUseCase(AuthResult.Successful("token", "Erwann", 42));
+        var viewModel = new LoginViewModel(
+            signIn,
+            new FakeLoadSavedCredentialsUseCase(),
+            new FakeLocalizationService())
+        {
+            Username = "erwann",
+            Password = "secret",
+            RememberMe = true,
+            AutoLogin = false
+        };
+
+        await viewModel.LoginCommand.ExecuteAsync(null);
+
+        Assert.NotNull(signIn.Request);
+        Assert.True(signIn.Request.RememberMe);
+        Assert.True(signIn.Request.AutoLogin);
+        Assert.True(viewModel.IsLoggedIn);
+    }
+
     private sealed class FakeSignInUseCase : ISignInUseCase
     {
+        private readonly AuthResult _result;
+
+        public FakeSignInUseCase()
+            : this(AuthResult.Failed("Auth.InvalidCredentials", "Invalid credentials."))
+        {
+        }
+
+        public FakeSignInUseCase(AuthResult result)
+        {
+            _result = result;
+        }
+
+        public SignInRequest? Request { get; private set; }
+
         public Task<ApplicationResult<AuthResult>> ExecuteAsync(SignInRequest request, CancellationToken cancellationToken = default)
         {
-            return Task.FromResult(ApplicationResult<AuthResult>.Fail("Auth.InvalidCredentials", "Invalid credentials."));
+            Request = request;
+            return Task.FromResult(
+                _result.Success
+                    ? ApplicationResult<AuthResult>.Ok(_result)
+                    : ApplicationResult<AuthResult>.Fail(
+                        _result.ErrorCode ?? "Auth.InvalidCredentials",
+                        _result.ErrorMessage ?? "Invalid credentials."));
         }
     }
 

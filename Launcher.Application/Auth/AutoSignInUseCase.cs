@@ -28,17 +28,19 @@ public sealed class AutoSignInUseCase : IAutoSignInUseCase
         CancellationToken cancellationToken = default)
     {
         var settings = await _settingsRepository.LoadAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(accountId) && !settings.AutoLoginEnabled)
-        {
-            return ApplicationResult<AuthResult>.Fail("Auth.AutoLoginDisabled", "Automatic login is disabled.");
-        }
-
         var selectedAccountId = accountId ?? settings.SelectedAccountId;
         var credentials = await _credentialStore.LoadAsync(selectedAccountId, cancellationToken);
         if (credentials is null && accountId is null && !string.IsNullOrWhiteSpace(selectedAccountId))
             credentials = await _credentialStore.LoadAsync(cancellationToken);
         if (credentials is null)
         {
+            if (string.IsNullOrWhiteSpace(accountId) && !settings.AutoLoginEnabled)
+            {
+                return ApplicationResult<AuthResult>.Fail(
+                    "Auth.AutoLoginDisabled",
+                    "Automatic login is disabled.");
+            }
+
             return ApplicationResult<AuthResult>.Fail("Auth.NoSavedCredentials", "No saved credentials are available.");
         }
 
@@ -65,6 +67,8 @@ public sealed class AutoSignInUseCase : IAutoSignInUseCase
         var displayName = authResult.AccountName ?? credentials.DisplayName;
         settings.LastUsername = displayName;
         settings.SelectedAccountId = accountSlotId;
+        if (string.IsNullOrWhiteSpace(accountId))
+            settings.AutoLoginEnabled = true;
         UpsertAccountProfile(settings.SavedAccounts, accountSlotId, credentials.Username, displayName, authResult.AccountId);
         await _settingsRepository.SaveAsync(settings, cancellationToken);
 
