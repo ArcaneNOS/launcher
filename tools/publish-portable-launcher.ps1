@@ -84,7 +84,7 @@ $publishArgs = @(
     "-o",
     $publishDir,
     "-p:PublishSingleFile=true",
-    "-p:EnableCompressionInSingleFile=true",
+    "-p:EnableCompressionInSingleFile=false",
     "-p:IncludeNativeLibrariesForSelfExtract=true",
     "-p:DebugType=none",
     "-p:DebugSymbols=false"
