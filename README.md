@@ -79,7 +79,7 @@ The portable launcher build publishes `Arcane.App.exe` as a self-contained .NET 
 .\tools\publish-portable-launcher.ps1
 ```
 
-The output zip is written to `artifacts\portable\ArcaneLauncherPortable-win-x64.zip`. Users extract it and run `Arcane.App.exe`; the launcher then downloads or updates game files from the CDN. This does not remove SmartScreen `Unknown publisher` warnings for unsigned builds, but it avoids an installer and avoids asking for administrator rights.
+The output zip is written to `artifacts\portable\ArcaneLauncherPortable-win-x64.zip`. Users extract it and run `Arcane.App.exe`; the launcher then downloads or updates game files from the CDN. This does not remove SmartScreen `Unknown publisher` warnings for unsigned builds, but it avoids an installer. The launcher intentionally requests administrator rights, so users will see a UAC prompt.
 
 ## Requirements
 
