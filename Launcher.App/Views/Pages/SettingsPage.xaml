@@ -5,7 +5,7 @@
       xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
       xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
       xmlns:loc="clr-namespace:Launcher.App.Core"
-      xmlns:viewmodels="clr-namespace:Launcher.Presentation.ViewModels;assembly=Launcher.Presentation"
+      xmlns:viewmodels="clr-namespace:Launcher.Presentation.ViewModels;assembly=Arcane.Presentation"
       mc:Ignorable="d"
       d:DataContext="{d:DesignInstance viewmodels:SettingsViewModel}"
       Title="{loc:Loc Settings.Title}">
