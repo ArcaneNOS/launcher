@@ -11,6 +11,8 @@ public sealed class PortableLauncherScriptTests
         Assert.Contains("--self-contained", script);
         Assert.Contains("win-x64", script);
         Assert.Contains("PublishSingleFile=true", script);
+        Assert.Contains("EnableCompressionInSingleFile=false", script);
+        Assert.DoesNotContain("EnableCompressionInSingleFile=true", script);
         Assert.Contains("IncludeNativeLibrariesForSelfExtract=true", script);
         Assert.Contains("-p:SkipObfuscation=true", script);
         Assert.Contains("Copy-Item -Path", script);
@@ -20,6 +22,16 @@ public sealed class PortableLauncherScriptTests
         Assert.Contains(@"$PackageName-$RuntimeIdentifier.zip", script);
         Assert.DoesNotContain("windowsdesktop-runtime", script, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Inno", script, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void AppProjectDefaultsToUncompressedSingleFilePublishing()
+    {
+        var project = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Launcher.App.csproj"));
+
+        Assert.Contains("<PublishSingleFile>true</PublishSingleFile>", project);
+        Assert.Contains("<EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>", project);
+        Assert.DoesNotContain("<EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>", project);
     }
 
     private static string FindRepositoryRoot()
