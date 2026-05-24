@@ -13,7 +13,7 @@ public sealed class InstallerScriptTests
         Assert.Contains("/install /quiet /norestart", script);
         Assert.Contains("DiskSpanning=yes", script);
         Assert.Contains(@"Name: ""{app}""; Permissions: users-modify", script);
-        Assert.Contains("runasoriginaluser", script);
+        Assert.DoesNotContain("runasoriginaluser", script);
         Assert.Contains("ArchitecturesAllowed=x64compatible", script);
         Assert.Contains("RegGetValueNames", script);
         Assert.DoesNotContain("powershell", script, StringComparison.OrdinalIgnoreCase);

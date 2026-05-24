@@ -61,8 +61,8 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Run]
 Filename: "{tmp}\{#DotNetRuntimeInstaller}"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installing Microsoft .NET 8 Desktop Runtime..."; Flags: waituntilterminated; Check: NeedsWindowsDesktopRuntime8
-Filename: "{app}\{#MyAppExeName}"; Parameters: "--configure-install-path ""{app}"""; StatusMsg: "Configuring Arcane Launcher..."; Flags: runhidden waituntilterminated runasoriginaluser
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent unchecked runasoriginaluser
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--configure-install-path ""{app}"""; StatusMsg: "Configuring Arcane Launcher..."; Flags: runhidden waituntilterminated
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent unchecked
 
 [Code]
 function StartsWith(Value: string; Prefix: string): Boolean;

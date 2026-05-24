@@ -3,12 +3,12 @@ namespace Launcher.Tests.App;
 public sealed class AppManifestTests
 {
     [Fact]
-    public void LauncherRunsAsInvokerInsteadOfRequestingAdministratorElevation()
+    public void LauncherRequestsAdministratorElevation()
     {
         var manifest = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "app.manifest"));
 
-        Assert.Contains(@"<requestedExecutionLevel level=""asInvoker"" uiAccess=""false""/>", manifest);
-        Assert.DoesNotContain(@"<requestedExecutionLevel level=""requireAdministrator""", manifest);
+        Assert.Contains(@"<requestedExecutionLevel level=""requireAdministrator"" uiAccess=""false""/>", manifest);
+        Assert.DoesNotContain(@"<requestedExecutionLevel level=""asInvoker""", manifest);
     }
 
     private static string FindRepositoryRoot()
