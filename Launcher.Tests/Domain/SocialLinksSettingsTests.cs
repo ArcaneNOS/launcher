@@ -9,6 +9,6 @@ public sealed class SocialLinksSettingsTests
     {
         var settings = new SocialLinksSettings();
 
-        Assert.Equal("https://arcane.to/", settings.Website);
+        Assert.Equal("https://arcanegn.com", settings.Website);
     }
 }
