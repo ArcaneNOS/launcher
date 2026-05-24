@@ -44,6 +44,26 @@ public sealed class AutoSignInUseCaseTests
     }
 
     [Fact]
+    public async Task AutoSignInUsesSavedCredentialsWhenLegacyAutoLoginFlagIsDisabled()
+    {
+        var settings = new FakeSettingsRepository();
+        settings.Current.AutoLoginEnabled = false;
+        settings.Current.SelectedAccountId = "account:2";
+        var credentials = new FakeCredentialStore(
+            new SavedCredentials("account:2", "second", "secret-2", "Second", 2));
+        var gateway = new FakeAuthGateway();
+        var useCase = new AutoSignInUseCase(credentials, gateway, new FakeTokenValidator(), settings);
+
+        var result = await useCase.ExecuteAsync(cancellationToken: CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal("second", gateway.Username);
+        Assert.Equal("secret-2", gateway.Password);
+        Assert.Equal("account:2", result.Value.AccountSlotId);
+        Assert.True(settings.Current.AutoLoginEnabled);
+    }
+
+    [Fact]
     public async Task AutoSignInRejectsExpiredToken()
     {
         var settings = new FakeSettingsRepository();

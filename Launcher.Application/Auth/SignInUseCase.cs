@@ -55,9 +55,13 @@ public sealed class SignInUseCase : ISignInUseCase
                 request.AutoLogin,
                 cancellationToken);
         }
+        else
+        {
+            await _credentialStore.ClearAsync(cancellationToken);
+        }
         var settings = await _settingsRepository.LoadAsync(cancellationToken);
         settings.LastUsername = displayName;
-        settings.AutoLoginEnabled = request.RememberMe && request.AutoLogin;
+        settings.AutoLoginEnabled = saveAccount && !request.ForceRemember && (request.AutoLogin || request.RememberMe);
         if (saveAccount)
         {
             settings.SelectedAccountId = accountSlotId;

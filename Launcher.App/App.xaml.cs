@@ -52,8 +52,10 @@ public partial class App : System.Windows.Application
         var authenticationSession = Services.GetRequiredService<AuthenticationSession>();
         var attemptedStartupAutoLogin = false;
         var isAuthenticated = false;
+        var credentialStore = Services.GetRequiredService<ICredentialStore>();
+        var hasSavedCredentials = credentialStore.HasSavedCredentials;
 
-        if (settingsState.Current.AutoLoginEnabled)
+        if (settingsState.Current.AutoLoginEnabled || hasSavedCredentials)
         {
             attemptedStartupAutoLogin = true;
             var autoSignInUseCase = Services.GetRequiredService<IAutoSignInUseCase>();
