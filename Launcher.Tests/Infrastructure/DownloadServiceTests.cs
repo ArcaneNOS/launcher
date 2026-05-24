@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Launcher.Application.Abstractions;
 using Launcher.Domain.Downloads;
 using Launcher.Domain.Game;
@@ -72,6 +73,46 @@ public sealed class DownloadServiceTests : IDisposable
         Assert.NotEmpty(progressEvents);
         Assert.Equal("Checking files", progressEvents[0].FileName);
         Assert.Equal(fileContents.Length, progressEvents[0].TotalBytes);
+    }
+
+    [Fact]
+    public async Task StartDownloadAsyncSkipsCurrentManifestFilesWithoutHashingExistingPayloads()
+    {
+        Directory.CreateDirectory(_installPath);
+        var fileContents = Encoding.UTF8.GetBytes("payload");
+        var localPath = Path.Combine(_installPath, "client.exe");
+        await File.WriteAllBytesAsync(localPath, fileContents);
+        var manifest = new GameManifest
+        {
+            Version = "1.0.0",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "client.exe",
+                    Hash = Convert.ToHexString(SHA256.HashData(fileContents)).ToLowerInvariant(),
+                    Size = fileContents.Length
+                }
+            ],
+            TotalSize = fileContents.Length
+        };
+        await File.WriteAllTextAsync(
+            Path.Combine(_installPath, "manifest.json"),
+            JsonSerializer.Serialize(manifest));
+
+        await using var lockedFile = new FileStream(localPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var storage = new RecordingCloudStorageService(fileContents);
+        var service = new DownloadService(storage);
+        var completed = false;
+        Exception? failed = null;
+        service.DownloadCompleted += (_, _) => completed = true;
+        service.DownloadFailed += (_, ex) => failed = ex;
+
+        await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
+
+        Assert.True(completed);
+        Assert.Null(failed);
+        Assert.False(storage.DownloadFileCalled);
     }
 
     [Fact]
@@ -154,6 +195,7 @@ public sealed class DownloadServiceTests : IDisposable
         }
 
         public bool ProgressWasReportedBeforeDownload { get; private set; }
+        public bool DownloadFileCalled { get; private set; }
 
         public void MarkProgressReported()
         {
@@ -166,6 +208,7 @@ public sealed class DownloadServiceTests : IDisposable
             IProgress<DownloadProgress>? progress = null,
             CancellationToken cancellationToken = default)
         {
+            DownloadFileCalled = true;
             ProgressWasReportedBeforeDownload = _progressWasReported;
             var directory = Path.GetDirectoryName(localPath);
             if (!string.IsNullOrWhiteSpace(directory))

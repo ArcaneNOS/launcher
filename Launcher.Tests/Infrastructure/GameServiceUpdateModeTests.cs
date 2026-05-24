@@ -99,6 +99,48 @@ public sealed class GameServiceUpdateModeTests : IDisposable
     }
 
     [Fact]
+    public async Task CheckForUpdatesTrustsCurrentManifestWithoutHashingExistingPayloads()
+    {
+        Directory.CreateDirectory(_installPath);
+        var localPath = Path.Combine(_installPath, "data/current.bin");
+        Directory.CreateDirectory(Path.GetDirectoryName(localPath)!);
+        await File.WriteAllTextAsync(localPath, "game");
+        var manifest = new GameManifest
+        {
+            Version = "1.0.0",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "data/current.bin",
+                    Hash = "unused-current-manifest-hash",
+                    Size = 4
+                }
+            ]
+        };
+        await File.WriteAllTextAsync(
+            Path.Combine(_installPath, "manifest.json"),
+            JsonSerializer.Serialize(manifest));
+
+        await using var lockedFile = new FileStream(localPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var service = new GameService(
+            new ReturningCloudStorageService(manifest),
+            new FakeDownloadService(),
+            new FakeSettingsRepository(new LauncherSettings
+            {
+                InstallPath = _installPath,
+                GameUpdatesEnabled = true
+            }),
+            new FakeGameforgeLauncherEmulatorFactory(),
+            new FakeGameClientLifetimeMonitor());
+
+        var updateAvailable = await service.CheckForUpdatesAsync(CancellationToken.None);
+
+        Assert.False(updateAvailable);
+        Assert.Equal(GameState.Ready, service.GameInfo.State);
+    }
+
+    [Fact]
     public async Task LaunchUnlocksWhenProcessExitsBeforeLifetimePipeConnects()
     {
         Directory.CreateDirectory(_installPath);

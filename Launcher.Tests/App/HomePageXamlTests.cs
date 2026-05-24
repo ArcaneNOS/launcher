@@ -67,7 +67,7 @@ public sealed class HomePageXamlTests
     }
 
     [Fact]
-    public void HomePageDoesNotCollapseSecondAccountButtonDuringTransientGameStates()
+    public void HomePageBindsSecondAccountButtonVisibilityToViewModel()
     {
         var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml"));
         var secondButtonStart = xaml.IndexOf("x:Name=\"SecondAccountButton\"", StringComparison.Ordinal);
@@ -77,7 +77,7 @@ public sealed class HomePageXamlTests
         Assert.True(buttonsEnd > secondButtonStart);
 
         var secondButtonXaml = xaml[secondButtonStart..buttonsEnd];
-        Assert.DoesNotContain("Value=\"Collapsed\"", secondButtonXaml);
+        Assert.Contains("Visibility=\"{Binding ShowSecondAccountButton, Converter={StaticResource BoolToVisibilityConverter}}\"", secondButtonXaml);
         Assert.DoesNotContain("GameState.Ready", secondButtonXaml);
         Assert.DoesNotContain("GameState.Running", secondButtonXaml);
     }

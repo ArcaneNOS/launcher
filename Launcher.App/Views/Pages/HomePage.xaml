@@ -609,6 +609,7 @@
                 Padding="0"
                 Cursor="Hand"
                 FocusVisualStyle="{x:Null}"
+                Visibility="{Binding ShowSecondAccountButton, Converter={StaticResource BoolToVisibilityConverter}}"
                 IsEnabled="{Binding CanUseSecondAccount}"
                 Command="{Binding SecondAccountCommand}">
             <Button.Template>

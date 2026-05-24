@@ -437,6 +437,22 @@ public sealed class HomeViewModelTests
     }
 
     [Fact]
+    public void SecondAccountButtonIsHiddenUntilGameCanBePlayed()
+    {
+        var viewModel = CreateViewModel(new FakeGameService(GameState.UpdateAvailable));
+
+        viewModel.ApplyAuthenticatedSession("owner-token", "admin", "account:7", 7);
+        viewModel.GameInfo = new GameInfo { State = GameState.UpdateAvailable };
+        Assert.False(viewModel.ShowSecondAccountButton);
+
+        viewModel.GameInfo = new GameInfo { State = GameState.Downloading };
+        Assert.False(viewModel.ShowSecondAccountButton);
+
+        viewModel.GameInfo = new GameInfo { State = GameState.Ready };
+        Assert.True(viewModel.ShowSecondAccountButton);
+    }
+
+    [Fact]
     public async Task InitializeStartsGameUpdateAutomaticallyWhenUpdateIsAvailable()
     {
         var gameInfo = new GameInfo { State = GameState.UpdateAvailable };
