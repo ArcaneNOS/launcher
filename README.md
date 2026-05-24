@@ -69,7 +69,7 @@ The installer build flow packages a cleaned copy of `C:\Arcane`, bundles the Mic
 .\tools\build-installer.ps1
 ```
 
-Build outputs are written under `artifacts\installer\`. Because the full game payload is larger than the Windows single-setup executable limit, the compiler emits `ArcaneSetup.exe` plus `.bin` payload parts that must stay beside it. The script requires Inno Setup 6 (`iscc.exe`) to compile the setup package; pass `-InnoSetupCompilerPath` if it is not on `PATH`. Use `-SignToolPath` and `-CertificateThumbprint` to sign `Arcane.App.exe` in the payload and the final installer. Installer builds skip the Release obfuscation step by default to reduce false positives; pass `-ObfuscateLauncher` only when you explicitly want that tradeoff.
+Build outputs are written under `artifacts\installer\`. Because the full game payload is larger than the Windows single-setup executable limit, the compiler emits `ArcaneSetup.exe` plus `.bin` payload parts that must stay beside it. The script requires Inno Setup 6 (`iscc.exe`) to compile the setup package; pass `-InnoSetupCompilerPath` if it is not on `PATH`. Use `-SignToolPath` and `-CertificateThumbprint` to sign `Arcane.App.exe` in the payload and the final installer. Unsigned builds can still show Microsoft Defender SmartScreen as `Unknown publisher`; the legitimate fix is a trusted code-signing certificate and reputation, not packing or hiding the executable. Installer builds skip the Release obfuscation step by default to reduce false positives; pass `-ObfuscateLauncher` only when you explicitly want that tradeoff.
 
 ## Requirements
 

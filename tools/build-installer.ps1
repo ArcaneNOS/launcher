@@ -75,6 +75,14 @@ function Invoke-CodeSign {
     }
 }
 
+function Write-UnsignedPackageWarning {
+    if ($SignToolPath -and $CertificateThumbprint) {
+        return
+    }
+
+    Write-Warning "No code-signing certificate was supplied. SmartScreen may show 'Unknown publisher' until the installer is signed with a trusted code-signing certificate and gains reputation."
+}
+
 function Reset-Directory {
     param([Parameter(Mandatory = $true)][string]$Path)
 
@@ -156,4 +164,5 @@ if ($LASTEXITCODE -ne 0) {
 
 $installerPath = Join-Path $outputDir "ArcaneSetup.exe"
 Invoke-CodeSign -Path $installerPath
+Write-UnsignedPackageWarning
 Write-Host "Built installer: $installerPath"
