@@ -14,6 +14,7 @@ public sealed class AutoSignInUseCaseTests
         var useCase = new AutoSignInUseCase(
             new FakeCredentialStore(),
             new FakeAuthGateway(),
+            new FakeTokenValidator(),
             settings);
 
         var result = await useCase.ExecuteAsync();
@@ -31,7 +32,7 @@ public sealed class AutoSignInUseCaseTests
         var credentials = new FakeCredentialStore(
             new SavedCredentials("account:2", "second", "secret-2", "Second", 2));
         var gateway = new FakeAuthGateway();
-        var useCase = new AutoSignInUseCase(credentials, gateway, settings);
+        var useCase = new AutoSignInUseCase(credentials, gateway, new FakeTokenValidator(), settings);
 
         var result = await useCase.ExecuteAsync("account:2", CancellationToken.None);
 
@@ -42,16 +43,68 @@ public sealed class AutoSignInUseCaseTests
         Assert.Equal("Second", settings.Current.LastUsername);
     }
 
+    [Fact]
+    public async Task AutoSignInRejectsExpiredToken()
+    {
+        var settings = new FakeSettingsRepository();
+        settings.Current.AutoLoginEnabled = true;
+        settings.Current.SelectedAccountId = "account:2";
+        var credentials = new FakeCredentialStore(
+            new SavedCredentials("account:2", "second", "secret-2", "Second", 2));
+        var useCase = new AutoSignInUseCase(
+            credentials,
+            new FakeAuthGateway(AuthResult.Successful("expired-token", "Second", 2)),
+            new FakeTokenValidator(isExpired: true),
+            settings);
+
+        var result = await useCase.ExecuteAsync(cancellationToken: CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Equal("Auth.SessionExpired", result.Error?.Code);
+        Assert.Null(settings.Current.LastUsername);
+    }
+
     private sealed class FakeAuthGateway : IAuthGateway
     {
         public string? Username { get; private set; }
         public string? Password { get; private set; }
+        private readonly AuthResult _result;
+
+        public FakeAuthGateway()
+            : this(AuthResult.Successful("token", "Second", 2))
+        {
+        }
+
+        public FakeAuthGateway(AuthResult result)
+        {
+            _result = result;
+        }
 
         public Task<AuthResult> AuthenticateAsync(string username, string password, CancellationToken cancellationToken)
         {
             Username = username;
             Password = password;
-            return Task.FromResult(AuthResult.Successful("token", "Second", 2));
+            return Task.FromResult(_result);
+        }
+    }
+
+    private sealed class FakeTokenValidator : IAuthTokenValidator
+    {
+        private readonly bool _isExpired;
+
+        public FakeTokenValidator(bool isExpired = false)
+        {
+            _isExpired = isExpired;
+        }
+
+        public bool IsExpired(string? token)
+        {
+            return _isExpired;
+        }
+
+        public bool ShouldRefresh(string? token)
+        {
+            return false;
         }
     }
 

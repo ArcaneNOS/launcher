@@ -7,16 +7,19 @@ namespace Launcher.Application.Auth;
 public sealed class AutoSignInUseCase : IAutoSignInUseCase
 {
     private readonly IAuthGateway _authGateway;
+    private readonly IAuthTokenValidator _authTokenValidator;
     private readonly ICredentialStore _credentialStore;
     private readonly ISettingsRepository _settingsRepository;
 
     public AutoSignInUseCase(
         ICredentialStore credentialStore,
         IAuthGateway authGateway,
+        IAuthTokenValidator authTokenValidator,
         ISettingsRepository settingsRepository)
     {
         _credentialStore = credentialStore;
         _authGateway = authGateway;
+        _authTokenValidator = authTokenValidator;
         _settingsRepository = settingsRepository;
     }
 
@@ -49,6 +52,13 @@ public sealed class AutoSignInUseCase : IAutoSignInUseCase
             return ApplicationResult<AuthResult>.Fail(
                 authResult.ErrorCode ?? "Auth.Failed",
                 authResult.ErrorMessage ?? "Authentication failed.");
+        }
+
+        if (_authTokenValidator.IsExpired(authResult.Token))
+        {
+            return ApplicationResult<AuthResult>.Fail(
+                "Auth.SessionExpired",
+                "Your session has expired. Please sign in again.");
         }
 
         var accountSlotId = credentials.AccountId;
