@@ -68,6 +68,14 @@ public sealed class GameLaunchSessionTracker
         }
     }
 
+    public bool IsPipeRunning(string pipeName)
+    {
+        lock (_syncRoot)
+        {
+            return _sessions.Any(session => session.PipeName == pipeName);
+        }
+    }
+
     public bool RemovePipe(string pipeName)
     {
         lock (_syncRoot)

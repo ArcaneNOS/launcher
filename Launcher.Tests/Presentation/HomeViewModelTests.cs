@@ -209,6 +209,121 @@ public sealed class HomeViewModelTests
     }
 
     [Fact]
+    public void GameStateChangedUpdatesButtonsThroughUiDispatcher()
+    {
+        var gameService = new FakeGameService(GameState.Running)
+        {
+            RunningInstanceCount = 1
+        };
+        var dispatcher = new RecordingUiDispatcher();
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            new FakeSettingsRepository(new LauncherSettings()),
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            dispatcher,
+            new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeCreateLinkedAccountUseCase(),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        viewModel.ApplyAuthenticatedSession("token", "admin", "account:1", 1);
+
+        gameService.RaiseGameStateChanged(GameState.Ready);
+
+        Assert.Equal(1, dispatcher.InvokeCount);
+        Assert.True(viewModel.CanPlay);
+        Assert.Equal("Play", viewModel.PlayButtonText);
+    }
+
+    [Fact]
+    public async Task SessionInvalidatedRefreshesSavedSessionInsteadOfDisablingPlay()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            AutoLoginEnabled = true,
+            CachedGameState = GameState.Ready
+        });
+        var gameService = new FakeGameService(GameState.Ready);
+        var autoSignIn = new FakeAutoSignInUseCase(
+            ApplicationResult<AuthResult>.Ok(
+                AuthResult.Successful("fresh-token", "admin", 7).WithAccountSlotId("account:7")));
+        var signOut = new FakeSignOutUseCase();
+        var heartbeatClient = new FakeHeartbeatClient();
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            autoSignIn,
+            signOut,
+            heartbeatClient,
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeCreateLinkedAccountUseCase(),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        viewModel.ApplyAuthenticatedSession("old-token", "admin", "account:7", 7);
+        viewModel.GameInfo = gameService.GameInfo;
+
+        heartbeatClient.RaiseSessionInvalidated("Session invalidated - you may have logged in from another device");
+        await WaitUntilAsync(() => heartbeatClient.LastStartedToken == "fresh-token");
+
+        Assert.Equal("account:7", autoSignIn.AccountId);
+        Assert.False(signOut.ExecuteCalled);
+        Assert.True(viewModel.IsLoggedIn);
+        Assert.Equal("admin", viewModel.LoggedInUsername);
+        Assert.True(viewModel.CanPlay);
+        Assert.Equal("Play", viewModel.PlayButtonText);
+        Assert.Equal("fresh-token", heartbeatClient.LastStartedToken);
+    }
+
+    [Fact]
+    public void HeartbeatConnectionLossKeepsPlayEnabledForRetry()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Ready
+        });
+        var gameService = new FakeGameService(GameState.Ready);
+        var signOut = new FakeSignOutUseCase();
+        var heartbeatClient = new FakeHeartbeatClient();
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            signOut,
+            heartbeatClient,
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeCreateLinkedAccountUseCase(),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        viewModel.ApplyAuthenticatedSession("token", "admin", "account:7", 7);
+        viewModel.GameInfo = gameService.GameInfo;
+
+        heartbeatClient.RaiseSessionInvalidated("Lost connection to server");
+
+        Assert.False(signOut.ExecuteCalled);
+        Assert.True(viewModel.IsLoggedIn);
+        Assert.True(viewModel.CanPlay);
+        Assert.Equal("Play", viewModel.PlayButtonText);
+        Assert.Equal("Lost connection to server", viewModel.ErrorMessage);
+    }
+
+    [Fact]
     public async Task InitializeShowsCreateSecondAccountWhenNoLinkedAccountIsConfigured()
     {
         var settings = new FakeSettingsRepository(new LauncherSettings
@@ -603,10 +718,16 @@ public sealed class HomeViewModelTests
             RunningInstanceCount = Math.Max(RunningInstanceCount, _runningAccountIds.Count);
             GameInfo.State = GameState.Running;
         }
+        private event EventHandler<GameState>? GameStateChangedHandlers;
         public event EventHandler<GameState>? GameStateChanged
         {
-            add { }
-            remove { }
+            add => GameStateChangedHandlers += value;
+            remove => GameStateChangedHandlers -= value;
+        }
+        public void RaiseGameStateChanged(GameState state)
+        {
+            GameInfo.State = state;
+            GameStateChangedHandlers?.Invoke(this, state);
         }
         public Task<bool> CheckForUpdatesAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task InstallGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
@@ -770,10 +891,12 @@ public sealed class HomeViewModelTests
         }
 
         public bool ExecuteCalled { get; private set; }
+        public string? AccountId { get; private set; }
 
         public Task<ApplicationResult<AuthResult>> ExecuteAsync(string? accountId = null, CancellationToken cancellationToken = default)
         {
             ExecuteCalled = true;
+            AccountId = accountId;
             return Task.FromResult(_result);
         }
     }
@@ -791,27 +914,48 @@ public sealed class HomeViewModelTests
 
     private sealed class FakeSignOutUseCase : ISignOutUseCase
     {
+        public bool ExecuteCalled { get; private set; }
+
         public void Execute()
         {
+            ExecuteCalled = true;
         }
     }
 
     private sealed class FakeHeartbeatClient : IHeartbeatClient
     {
         public bool IsRunning { get; private set; }
+        public string? LastStartedToken { get; private set; }
+        private event EventHandler<string>? SessionInvalidatedHandlers;
         public event EventHandler<string>? SessionInvalidated
         {
-            add { }
-            remove { }
+            add => SessionInvalidatedHandlers += value;
+            remove => SessionInvalidatedHandlers -= value;
         }
         public Task<bool> PulseAsync(string token, CancellationToken cancellationToken = default) => Task.FromResult(true);
-        public void Start(string token) => IsRunning = true;
+        public void Start(string token)
+        {
+            LastStartedToken = token;
+            IsRunning = true;
+        }
         public void Stop() => IsRunning = false;
+        public void RaiseSessionInvalidated(string message) => SessionInvalidatedHandlers?.Invoke(this, message);
     }
 
     private sealed class ImmediateUiDispatcher : IUiDispatcher
     {
         public void Invoke(Action action) => action();
+    }
+
+    private sealed class RecordingUiDispatcher : IUiDispatcher
+    {
+        public int InvokeCount { get; private set; }
+
+        public void Invoke(Action action)
+        {
+            InvokeCount++;
+            action();
+        }
     }
 
     private sealed class FakePlayGameUseCase : IPlayGameUseCase

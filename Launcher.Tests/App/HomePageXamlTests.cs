@@ -30,7 +30,7 @@ public sealed class HomePageXamlTests
     }
 
     [Fact]
-    public void HomePagePlayButtonDoesNotUseBlueDownloadHoverForStartStates()
+    public void HomePagePlayButtonUsesAnimatedStartHoverWithoutBlueDownloadHover()
     {
         var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml"));
         var playButtonStart = xaml.IndexOf("x:Name=\"PlayButton\"", StringComparison.Ordinal);
@@ -40,9 +40,14 @@ public sealed class HomePageXamlTests
         Assert.True(secondButtonStart > playButtonStart);
 
         var playButtonXaml = xaml[playButtonStart..secondButtonStart];
-        Assert.DoesNotContain("<Trigger Property=\"IsMouseOver\"", playButtonXaml);
-        Assert.DoesNotContain("<Trigger Property=\"IsPressed\"", playButtonXaml);
+        Assert.Contains("x:Name=\"PlayButtonNormalImage\"", playButtonXaml);
+        Assert.Contains("x:Name=\"PlayButtonHoverImage\"", playButtonXaml);
+        Assert.Contains("x:Name=\"PlayButtonScale\"", playButtonXaml);
+        Assert.Contains("<Trigger Property=\"IsMouseOver\"", playButtonXaml);
+        Assert.Contains("Storyboard.TargetName=\"PlayButtonHoverImage\"", playButtonXaml);
+        Assert.Contains("Storyboard.TargetName=\"PlayButtonScale\"", playButtonXaml);
         Assert.Contains("Value=\"/images/launcher/start_button_active.png\"", playButtonXaml);
+        Assert.DoesNotContain("Value=\"/images/launcher/download_button_active.png\"", playButtonXaml[playButtonXaml.IndexOf("GameState.Ready", StringComparison.Ordinal)..]);
     }
 
     [Fact]

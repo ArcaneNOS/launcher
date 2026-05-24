@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <AssemblyName>Arcane.App</AssemblyName>
     <TargetFramework>net8.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -45,4 +46,38 @@
     <PackageReference Include="Velopack" Version="0.0.1298" />
     <PackageReference Include="WPF-UI" Version="4.1.0" />
   </ItemGroup>
+
+  <!-- Release-only post-build obfuscation. -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <ObfuscatorProject>$(MSBuildThisFileDirectory)..\Launcher.Obfuscator\Launcher.Obfuscator.csproj</ObfuscatorProject>
+    <ObfuscatorDll>$(MSBuildThisFileDirectory)..\Launcher.Obfuscator\bin\Release\net8.0\Launcher.Obfuscator.dll</ObfuscatorDll>
+    <ObfuscationTargets>Arcane.Domain;Arcane.Application;Arcane.Infrastructure;Arcane.Presentation;Arcane.App</ObfuscationTargets>
+    <SkipObfuscation Condition="'$(SkipObfuscation)' == ''">false</SkipObfuscation>
+  </PropertyGroup>
+
+  <Target Name="BuildObfuscatorTool"
+          Condition="'$(Configuration)' == 'Release' and '$(SkipObfuscation)' != 'true'"
+          BeforeTargets="ObfuscateAssemblies">
+    <Exec Command="dotnet build &quot;$(ObfuscatorProject)&quot; -c Release --nologo -v q"
+          ConsoleToMSBuild="false" />
+  </Target>
+
+  <Target Name="ObfuscateAssemblies"
+          AfterTargets="Build"
+          Condition="'$(Configuration)' == 'Release' and '$(SkipObfuscation)' != 'true'">
+    <ItemGroup>
+      <ObfTargetAsm Include="$(ObfuscationTargets.Split(';'))" />
+    </ItemGroup>
+    <Message Importance="high" Text="[Obfuscator] Running on %(ObfTargetAsm.Identity)" />
+    <Exec Command="dotnet &quot;$(ObfuscatorDll)&quot; &quot;$(TargetDir)%(ObfTargetAsm.Identity).dll&quot; $(ObfuscatorExtraArgs)" />
+  </Target>
+
+  <!-- After per-assembly obfuscation, patch Arcane.App.dll with SHA256 hashes of its siblings
+       for runtime tamper detection. Runs last so the hashes reflect the post-obfuscation bytes. -->
+  <Target Name="InjectIntegrityCheck"
+          AfterTargets="ObfuscateAssemblies"
+          Condition="'$(Configuration)' == 'Release' and '$(SkipObfuscation)' != 'true' and '$(SkipIntegrityCheck)' != 'true'">
+    <Message Importance="high" Text="[Obfuscator] Injecting integrity check into Arcane.App.dll" />
+    <Exec Command="dotnet &quot;$(ObfuscatorDll)&quot; --inject-integrity &quot;$(TargetDir)Arcane.App.dll&quot; &quot;$(TargetDir)Arcane.Domain.dll&quot; &quot;$(TargetDir)Arcane.Application.dll&quot; &quot;$(TargetDir)Arcane.Infrastructure.dll&quot; &quot;$(TargetDir)Arcane.Presentation.dll&quot;" />
+  </Target>
 </Project>
