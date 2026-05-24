@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Launcher.Application.Abstractions;
 using Launcher.Domain.Downloads;
 using Launcher.Domain.Game;
@@ -57,6 +58,44 @@ public sealed class GameServiceUpdateModeTests : IDisposable
             () => service.LaunchGameAsync("token", "account"));
 
         Assert.Equal(Path.Combine(_installPath, "localhost.exe"), ex.FileName);
+    }
+
+    [Fact]
+    public async Task CheckForUpdatesMarksUpdateAvailableWhenCurrentVersionFileIsMissing()
+    {
+        Directory.CreateDirectory(_installPath);
+        var manifest = new GameManifest
+        {
+            Version = "1.0.0",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "data/missing.bin",
+                    Hash = "f2ca1bb6c7e907d06dafe4687e579fce75b125df5c76ed69839225b14d75cbc5",
+                    Size = 4
+                }
+            ]
+        };
+        await File.WriteAllTextAsync(
+            Path.Combine(_installPath, "manifest.json"),
+            JsonSerializer.Serialize(manifest));
+
+        var service = new GameService(
+            new ReturningCloudStorageService(manifest),
+            new FakeDownloadService(),
+            new FakeSettingsRepository(new LauncherSettings
+            {
+                InstallPath = _installPath,
+                GameUpdatesEnabled = true
+            }),
+            new FakeGameforgeLauncherEmulatorFactory(),
+            new FakeGameClientLifetimeMonitor());
+
+        var updateAvailable = await service.CheckForUpdatesAsync(CancellationToken.None);
+
+        Assert.True(updateAvailable);
+        Assert.Equal(GameState.UpdateAvailable, service.GameInfo.State);
     }
 
     [Fact]
@@ -122,6 +161,50 @@ public sealed class GameServiceUpdateModeTests : IDisposable
         {
             GetManifestCalled = true;
             throw new UnreachableException("Update-disabled mode must not fetch the remote manifest.");
+        }
+
+        public Task DownloadFileAsync(
+            string remotePath,
+            string localPath,
+            IProgress<DownloadProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            throw new UnreachableException();
+        }
+
+        public Task DownloadChunkAsync(
+            string remotePath,
+            string localPath,
+            long offset,
+            long length,
+            CancellationToken cancellationToken = default)
+        {
+            throw new UnreachableException();
+        }
+
+        public Task<bool> FileExistsAsync(string remotePath, CancellationToken cancellationToken = default)
+        {
+            throw new UnreachableException();
+        }
+
+        public Task<string> GetFileHashAsync(string remotePath, CancellationToken cancellationToken = default)
+        {
+            throw new UnreachableException();
+        }
+    }
+
+    private sealed class ReturningCloudStorageService : ICloudStorageService
+    {
+        private readonly GameManifest _manifest;
+
+        public ReturningCloudStorageService(GameManifest manifest)
+        {
+            _manifest = manifest;
+        }
+
+        public Task<GameManifest?> GetManifestAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult<GameManifest?>(_manifest);
         }
 
         public Task DownloadFileAsync(

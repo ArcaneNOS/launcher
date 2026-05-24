@@ -82,7 +82,13 @@ public class GameService : IGameService
                 var localManifest = JsonSerializer.Deserialize<GameManifest>(localJson);
                 GameInfo.InstalledVersion = localManifest?.Version ?? string.Empty;
 
-                GameInfo.State = GameInfo.InstalledVersion != GameInfo.LatestVersion
+                var hasChangedFiles = GameInfo.InstalledVersion == GameInfo.LatestVersion &&
+                                      await HasMissingOrChangedFilesAsync(
+                                          GameInfo.InstallPath,
+                                          _remoteManifest,
+                                          cancellationToken);
+
+                GameInfo.State = GameInfo.InstalledVersion != GameInfo.LatestVersion || hasChangedFiles
                     ? GameState.UpdateAvailable
                     : GameState.Ready;
             }
@@ -374,6 +380,27 @@ public class GameService : IGameService
         await using var stream = File.OpenRead(filePath);
         var hash = await sha256.ComputeHashAsync(stream, cancellationToken);
         return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    private static async Task<bool> HasMissingOrChangedFilesAsync(
+        string installPath,
+        GameManifest manifest,
+        CancellationToken cancellationToken)
+    {
+        foreach (var file in manifest.Files)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+
+            var localPath = Path.Combine(installPath, file.Path);
+            if (!File.Exists(localPath))
+                return true;
+
+            var localHash = await ComputeFileHashAsync(localPath, cancellationToken);
+            if (!localHash.Equals(file.Hash, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
     }
 
     private static void NormalizeInstallPath(LauncherSettings settings)

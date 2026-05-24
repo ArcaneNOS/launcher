@@ -241,6 +241,25 @@ public sealed class HomeViewModelTests
     }
 
     [Fact]
+    public void GameStateChangedNotifiesNestedGameStateBindingsWhenGameInfoInstanceIsReused()
+    {
+        var gameService = new FakeGameService(GameState.UpdateAvailable);
+        var viewModel = CreateViewModel(gameService);
+        viewModel.ApplyAuthenticatedSession("token", "admin", "account:7", 7);
+        viewModel.GameInfo = gameService.GameInfo;
+
+        var changedProperties = new List<string?>();
+        viewModel.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
+
+        gameService.RaiseGameStateChanged(GameState.Downloading);
+
+        Assert.True(viewModel.ShowDownloadProgress);
+        Assert.Equal("Downloading", viewModel.PlayButtonText);
+        Assert.Contains(nameof(HomeViewModel.GameInfo), changedProperties);
+        Assert.Contains(nameof(HomeViewModel.ShowDownloadProgress), changedProperties);
+    }
+
+    [Fact]
     public async Task SessionInvalidatedRefreshesSavedSessionInsteadOfDisablingPlay()
     {
         var settings = new FakeSettingsRepository(new LauncherSettings
@@ -399,6 +418,39 @@ public sealed class HomeViewModelTests
         Assert.Equal(7, linkedAccountUseCase.SyncOwnerAccountId);
         Assert.Equal("Play second account", viewModel.SecondAccountButtonText);
         Assert.True(viewModel.CanUseSecondAccount);
+    }
+
+    [Fact]
+    public async Task InitializeStartsGameUpdateAutomaticallyWhenUpdateIsAvailable()
+    {
+        var gameInfo = new GameInfo { State = GameState.UpdateAvailable };
+        var gameService = new FakeGameService(GameState.UpdateAvailable);
+        var playGameUseCase = new AutoUpdatePlayGameUseCase(gameInfo);
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            new FakeSettingsRepository(new LauncherSettings
+            {
+                InstallPath = @"D:\Arcane",
+                AutoUpdate = true,
+                CachedGameState = GameState.UpdateAvailable
+            }),
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            playGameUseCase,
+            new FakeCreateLinkedAccountUseCase(),
+            new FakeInitializeHomeUseCase(gameInfo));
+
+        await viewModel.InitializeAsync();
+
+        Assert.True(playGameUseCase.ExecuteCalled);
+        Assert.Equal(GameState.Ready, viewModel.GameInfo.State);
+        Assert.Equal("Play", viewModel.PlayButtonText);
     }
 
     [Fact]
@@ -989,6 +1041,30 @@ public sealed class HomeViewModelTests
             AccountNumericId = accountNumericId;
             _gameInfo.State = GameState.Running;
             _gameService?.MarkAccountRunning(accountId);
+            return Task.FromResult(ApplicationResult<PlayGameResult>.Ok(new PlayGameResult(_gameInfo, null)));
+        }
+    }
+
+    private sealed class AutoUpdatePlayGameUseCase : IPlayGameUseCase
+    {
+        private readonly GameInfo _gameInfo;
+
+        public AutoUpdatePlayGameUseCase(GameInfo gameInfo)
+        {
+            _gameInfo = gameInfo;
+        }
+
+        public bool ExecuteCalled { get; private set; }
+
+        public Task<ApplicationResult<PlayGameResult>> ExecuteAsync(
+            string? token = null,
+            string? accountName = null,
+            string? accountId = null,
+            long? accountNumericId = null,
+            CancellationToken cancellationToken = default)
+        {
+            ExecuteCalled = true;
+            _gameInfo.State = GameState.Ready;
             return Task.FromResult(ApplicationResult<PlayGameResult>.Ok(new PlayGameResult(_gameInfo, null)));
         }
     }

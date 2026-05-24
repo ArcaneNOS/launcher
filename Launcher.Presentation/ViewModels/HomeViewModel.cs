@@ -237,7 +237,14 @@ public partial class HomeViewModel : ViewModelBase
     {
         _uiDispatcher.Invoke(() =>
         {
+            var sameGameInfoInstance = ReferenceEquals(GameInfo, _gameService.GameInfo);
             GameInfo = _gameService.GameInfo;
+            if (sameGameInfoInstance)
+            {
+                OnPropertyChanged(nameof(GameInfo));
+                OnPropertyChanged(nameof(ShowDownloadProgress));
+            }
+
             UpdatePlayButton();
             UpdateSecondAccountButton();
 
@@ -546,6 +553,25 @@ public partial class HomeViewModel : ViewModelBase
         await _settingsRepository.SaveAsync(settings, CancellationToken.None);
     }
 
+    private async Task AutoUpdateGameIfNeededAsync()
+    {
+        if (!_settings.AutoUpdate || GameInfo.State != GameState.UpdateAvailable)
+            return;
+
+        await EnsureInstallPathForDownloadAsync();
+        var result = await _playGameUseCase.ExecuteAsync(cancellationToken: CancellationToken.None);
+        if (!result.Success)
+        {
+            SetError(result.Error?.Message ?? _localization["Login.ConnectionError"]);
+            return;
+        }
+
+        GameInfo = result.Value.GameInfo;
+        UpdatePlayButton();
+        UpdateSecondAccountButton();
+        SaveCachedState();
+    }
+
     [RelayCommand]
     private void Logout()
     {
@@ -616,6 +642,7 @@ public partial class HomeViewModel : ViewModelBase
         UpdatePlayButton();
         UpdateSecondAccountButton();
         SaveCachedState();
+        await AutoUpdateGameIfNeededAsync();
     }
 
     private async Task ShowDelayedVerifyingIndicator(CancellationToken cancellationToken)

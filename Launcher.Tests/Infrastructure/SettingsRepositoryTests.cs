@@ -11,13 +11,13 @@ public sealed class SettingsRepositoryTests : IDisposable
     private readonly string _root = Path.Combine(Path.GetTempPath(), "ArcaneSettingsTests", Guid.NewGuid().ToString("N"));
 
     [Fact]
-    public void DefaultsUseArcaneFolderAndKeepUpdatesDisabled()
+    public void DefaultsUseArcaneFolderAndKeepUpdatesEnabled()
     {
         var settings = new LauncherSettings();
 
         Assert.Equal(@"C:\Arcane", settings.InstallPath);
-        Assert.False(settings.AutoUpdate);
-        Assert.False(settings.GameUpdatesEnabled);
+        Assert.True(settings.AutoUpdate);
+        Assert.True(settings.GameUpdatesEnabled);
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public sealed class SettingsRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task LoadForcesTemporaryUpdateOffModeAndClearsCachedUpdateState()
+    public async Task LoadReEnablesUpdateModeAndPreservesCachedUpdateState()
     {
         var paths = new FakeAppDataPathProvider(_root);
         Directory.CreateDirectory(paths.ArcaneLauncherFolder);
@@ -63,8 +63,8 @@ public sealed class SettingsRepositoryTests : IDisposable
             Path.Combine(paths.ArcaneLauncherFolder, "settings.json"),
             JsonSerializer.Serialize(new LauncherSettings
             {
-                AutoUpdate = true,
-                GameUpdatesEnabled = true,
+                AutoUpdate = false,
+                GameUpdatesEnabled = false,
                 CachedGameState = GameState.UpdateAvailable,
                 InstallPath = @"D:\Arcane"
             }));
@@ -73,30 +73,30 @@ public sealed class SettingsRepositoryTests : IDisposable
 
         var settings = await repository.LoadAsync(CancellationToken.None);
 
-        Assert.False(settings.AutoUpdate);
-        Assert.False(settings.GameUpdatesEnabled);
-        Assert.Equal(GameState.Ready, settings.CachedGameState);
+        Assert.True(settings.AutoUpdate);
+        Assert.True(settings.GameUpdatesEnabled);
+        Assert.Equal(GameState.UpdateAvailable, settings.CachedGameState);
         Assert.Equal(@"D:\Arcane", settings.InstallPath);
     }
 
     [Fact]
-    public async Task SaveForcesTemporaryUpdateOffMode()
+    public async Task SaveReEnablesUpdateMode()
     {
         var paths = new FakeAppDataPathProvider(_root);
         var repository = new SettingsRepository(paths);
 
         await repository.SaveAsync(new LauncherSettings
         {
-            AutoUpdate = true,
-            GameUpdatesEnabled = true,
+            AutoUpdate = false,
+            GameUpdatesEnabled = false,
             CachedGameState = GameState.UpdateAvailable
         }, CancellationToken.None);
 
         var json = await File.ReadAllTextAsync(Path.Combine(paths.ArcaneLauncherFolder, "settings.json"));
         var saved = JsonSerializer.Deserialize<LauncherSettings>(json)!;
-        Assert.False(saved.AutoUpdate);
-        Assert.False(saved.GameUpdatesEnabled);
-        Assert.Equal(GameState.Ready, saved.CachedGameState);
+        Assert.True(saved.AutoUpdate);
+        Assert.True(saved.GameUpdatesEnabled);
+        Assert.Equal(GameState.UpdateAvailable, saved.CachedGameState);
     }
 
     [Fact]

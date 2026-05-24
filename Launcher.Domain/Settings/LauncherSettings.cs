@@ -10,8 +10,8 @@ public sealed class LauncherSettings
     [JsonPropertyName("installPath")] public string InstallPath { get; set; } = ArcaneProduct.DefaultGameInstallPath;
     [JsonPropertyName("theme")] public LauncherTheme Theme { get; set; } = LauncherTheme.Dark;
     [JsonPropertyName("language")] public string Language { get; set; } = string.Empty;
-    [JsonPropertyName("autoUpdate")] public bool AutoUpdate { get; set; }
-    [JsonPropertyName("gameUpdatesEnabled")] public bool GameUpdatesEnabled { get; set; }
+    [JsonPropertyName("autoUpdate")] public bool AutoUpdate { get; set; } = true;
+    [JsonPropertyName("gameUpdatesEnabled")] public bool GameUpdatesEnabled { get; set; } = true;
     [JsonPropertyName("minimizeToTray")] public bool MinimizeToTray { get; set; } = true;
     [JsonPropertyName("maxDownloadSpeed")] public long MaxDownloadSpeedBytesPerSecond { get; set; }
     [JsonPropertyName("parallelDownloads")] public int ParallelDownloads { get; set; } = 4;
