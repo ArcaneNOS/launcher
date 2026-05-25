@@ -30,6 +30,21 @@ public sealed class HomePageXamlTests
     }
 
     [Fact]
+    public void HomePagePlayButtonStaysVisibleForRepairStates()
+    {
+        var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml"));
+        var playButtonStart = xaml.IndexOf("x:Name=\"PlayButton\"", StringComparison.Ordinal);
+        var secondButtonStart = xaml.IndexOf("x:Name=\"SecondAccountButton\"", StringComparison.Ordinal);
+
+        Assert.True(playButtonStart >= 0);
+        Assert.True(secondButtonStart > playButtonStart);
+
+        var playButtonXaml = xaml[playButtonStart..secondButtonStart];
+        Assert.Contains("Value=\"{x:Static models:GameState.Error}\"", playButtonXaml);
+        Assert.Contains("Value=\"{x:Static models:GameState.Repairing}\"", playButtonXaml);
+    }
+
+    [Fact]
     public void HomePagePlayButtonUsesAnimatedStartHoverWithoutBlueDownloadHover()
     {
         var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml"));

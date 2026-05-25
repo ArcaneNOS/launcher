@@ -450,6 +450,16 @@
                             <Setter Property="Visibility"
                                     Value="Visible" />
                         </DataTrigger>
+                        <DataTrigger Binding="{Binding GameInfo.State}"
+                                     Value="{x:Static models:GameState.Repairing}">
+                            <Setter Property="Visibility"
+                                    Value="Visible" />
+                        </DataTrigger>
+                        <DataTrigger Binding="{Binding GameInfo.State}"
+                                     Value="{x:Static models:GameState.Error}">
+                            <Setter Property="Visibility"
+                                    Value="Visible" />
+                        </DataTrigger>
                     </Style.Triggers>
                 </Style>
             </Button.Style>
