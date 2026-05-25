@@ -276,6 +276,22 @@ public sealed class HomeViewModelTests
     }
 
     [Fact]
+    public void GameErrorStateShowsDiagnosticMessage()
+    {
+        var gameService = new FakeGameService(GameState.Ready);
+        var viewModel = CreateViewModel(gameService);
+
+        gameService.GameInfo.LastErrorMessage = "Download failed: CDN 403 at https://cdn.arcanegn.com/client/data/missing.bin";
+        gameService.RaiseGameStateChanged(GameState.Error);
+
+        Assert.Equal(
+            "Download failed: CDN 403 at https://cdn.arcanegn.com/client/data/missing.bin",
+            viewModel.ErrorMessage);
+        Assert.Equal("Repair", viewModel.PlayButtonText);
+        Assert.True(viewModel.CanPlay);
+    }
+
+    [Fact]
     public async Task SessionInvalidatedRefreshesSavedSessionInsteadOfDisablingPlay()
     {
         var settings = new FakeSettingsRepository(new LauncherSettings

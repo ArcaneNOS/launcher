@@ -45,6 +45,16 @@ public sealed class HomePageXamlTests
     }
 
     [Fact]
+    public void HomePageRendersHomeErrorMessage()
+    {
+        var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml"));
+
+        Assert.Contains("x:Name=\"HomeErrorMessage\"", xaml);
+        Assert.Contains("Text=\"{Binding ErrorMessage}\"", xaml);
+        Assert.Contains("Converter={StaticResource NullToBoolConverter}", xaml);
+    }
+
+    [Fact]
     public void HomePagePlayButtonUsesAnimatedStartHoverWithoutBlueDownloadHover()
     {
         var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml"));

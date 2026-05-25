@@ -3,6 +3,8 @@ using System.Text.Json;
 using Launcher.Application.Abstractions;
 using Launcher.Domain.Downloads;
 using Launcher.Domain.Manifests;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Launcher.Infrastructure.Downloads;
 
@@ -12,13 +14,17 @@ namespace Launcher.Infrastructure.Downloads;
 public class DownloadService : IDownloadService
 {
     private readonly ICloudStorageService _cloudStorage;
+    private readonly ILogger<DownloadService> _logger;
 
     private CancellationTokenSource? _cancellationTokenSource;
     private bool _isPaused;
 
-    public DownloadService(ICloudStorageService cloudStorage)
+    public DownloadService(
+        ICloudStorageService cloudStorage,
+        ILogger<DownloadService>? logger = null)
     {
         _cloudStorage = cloudStorage;
+        _logger = logger ?? NullLogger<DownloadService>.Instance;
     }
 
     public event EventHandler<DownloadProgress>? ProgressChanged;
@@ -96,10 +102,12 @@ public class DownloadService : IDownloadService
         }
         catch (OperationCanceledException ex)
         {
+            _logger.LogInformation(ex, "Game download was cancelled");
             DownloadFailed?.Invoke(this, ex);
         }
         catch (Exception ex)
         {
+            _logger.LogError(ex, "Game download failed");
             DownloadFailed?.Invoke(this, ex);
         }
         finally

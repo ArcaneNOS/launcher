@@ -8,6 +8,8 @@ using Launcher.Domain.Game;
 using Launcher.Domain.Manifests;
 using Launcher.Domain.Settings;
 using Launcher.Infrastructure.Gameforge;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Launcher.Infrastructure.Game;
 
@@ -20,6 +22,7 @@ public class GameService : IGameService
     private readonly IDownloadService _downloadService;
     private readonly IGameforgeLauncherEmulatorFactory _emulatorFactory;
     private readonly IGameClientLifetimeMonitor _clientLifetimeMonitor;
+    private readonly ILogger<GameService> _logger;
     private readonly ISettingsRepository _settingsRepository;
     private readonly GameLaunchSessionTracker _launchSessions = new(2);
     private readonly object _emulatorSyncRoot = new();
@@ -35,13 +38,15 @@ public class GameService : IGameService
         IDownloadService downloadService,
         ISettingsRepository settingsRepository,
         IGameforgeLauncherEmulatorFactory emulatorFactory,
-        IGameClientLifetimeMonitor clientLifetimeMonitor)
+        IGameClientLifetimeMonitor clientLifetimeMonitor,
+        ILogger<GameService>? logger = null)
     {
         _cloudStorage = cloudStorage;
         _downloadService = downloadService;
         _settingsRepository = settingsRepository;
         _emulatorFactory = emulatorFactory;
         _clientLifetimeMonitor = clientLifetimeMonitor;
+        _logger = logger ?? NullLogger<GameService>.Instance;
 
         _downloadService.DownloadCompleted += OnDownloadCompleted;
         _downloadService.DownloadFailed += OnDownloadFailed;
@@ -64,6 +69,7 @@ public class GameService : IGameService
 
             if (!settings.GameUpdatesEnabled)
             {
+                ClearGameError();
                 GameInfo.State = GameState.Ready;
                 GameStateChanged?.Invoke(this, GameInfo.State);
                 return false;
@@ -71,8 +77,12 @@ public class GameService : IGameService
 
             _remoteManifest = await _cloudStorage.GetManifestAsync(cancellationToken);
             if (_remoteManifest == null)
+            {
+                SetGameError("Update check failed: CDN manifest response was empty.");
                 return false;
+            }
 
+            ClearGameError();
             GameInfo.LatestVersion = _remoteManifest.Version;
 
             var localManifestPath = Path.Combine(GameInfo.InstallPath, "manifest.json");
@@ -106,8 +116,7 @@ public class GameService : IGameService
         catch (Exception ex)
         {
             Debug.WriteLine($"[GameService] CheckForUpdates error: {ex.Message}");
-            GameInfo.State = GameState.Error;
-            GameStateChanged?.Invoke(this, GameInfo.State);
+            SetGameError($"Update check failed: {DescribeException(ex)}", ex);
             return false;
         }
     }
@@ -123,6 +132,7 @@ public class GameService : IGameService
         {
             _currentInstallPath = settings.InstallPath;
             GameInfo.InstallPath = settings.InstallPath;
+            ClearGameError();
             GameInfo.State = GameState.Ready;
             GameStateChanged?.Invoke(this, GameInfo.State);
             return;
@@ -132,11 +142,15 @@ public class GameService : IGameService
         {
             await CheckForUpdatesAsync(cancellationToken);
             if (_remoteManifest == null)
-                throw new InvalidOperationException("Unable to fetch manifest");
+                throw new InvalidOperationException(
+                    string.IsNullOrWhiteSpace(GameInfo.LastErrorMessage)
+                        ? "Unable to fetch manifest"
+                        : GameInfo.LastErrorMessage);
         }
 
         _currentInstallPath = settings.InstallPath;
         GameInfo.InstallPath = settings.InstallPath;
+        ClearGameError();
         GameInfo.State = GameState.Downloading;
         GameStateChanged?.Invoke(this, GameInfo.State);
 
@@ -197,8 +211,11 @@ public class GameService : IGameService
 
         if (!allValid)
         {
-            GameInfo.State = GameState.Error;
-            GameStateChanged?.Invoke(this, GameInfo.State);
+            SetGameError("Integrity check failed: one or more game files are missing or changed.");
+        }
+        else
+        {
+            ClearGameError();
         }
 
         return allValid;
@@ -228,9 +245,9 @@ public class GameService : IGameService
 
         if (!File.Exists(baseExePath))
         {
-            GameInfo.State = GameState.Error;
-            GameStateChanged?.Invoke(this, GameInfo.State);
-            throw new FileNotFoundException("Game executable not found", baseExePath);
+            var exception = new FileNotFoundException("Game executable not found", baseExePath);
+            SetGameError($"Launch failed: {DescribeException(exception)}", exception);
+            throw exception;
         }
 
         var lifetimePipeName = _clientLifetimeMonitor.CreatePipeName(accountId);
@@ -317,6 +334,7 @@ public class GameService : IGameService
                 }
             }
 
+            ClearGameError();
             GameInfo.State = GameState.Running;
             GameInfo.LastPlayed = DateTime.Now;
             GameStateChanged?.Invoke(this, GameInfo.State);
@@ -338,6 +356,7 @@ public class GameService : IGameService
         if (Directory.Exists(installPath))
             Directory.Delete(installPath, true);
 
+        ClearGameError();
         GameInfo.State = GameState.NotInstalled;
         GameInfo.InstalledVersion = string.Empty;
         GameStateChanged?.Invoke(this, GameInfo.State);
@@ -345,6 +364,7 @@ public class GameService : IGameService
 
     private void OnDownloadCompleted(object? sender, string path)
     {
+        ClearGameError();
         GameInfo.State = GameState.Ready;
         GameInfo.InstalledVersion = _remoteManifest?.Version ?? string.Empty;
         SaveLocalManifest(path);
@@ -353,8 +373,32 @@ public class GameService : IGameService
 
     private void OnDownloadFailed(object? sender, Exception ex)
     {
+        SetGameError($"Download failed: {DescribeException(ex)}", ex);
+    }
+
+    private void SetGameError(string message, Exception? exception = null)
+    {
+        GameInfo.LastErrorMessage = message;
+        GameInfo.LastErrorDetails = exception?.ToString() ?? message;
         GameInfo.State = GameState.Error;
+        if (exception is null)
+            _logger.LogError("{Message}", message);
+        else
+            _logger.LogError(exception, "{Message}", message);
         GameStateChanged?.Invoke(this, GameInfo.State);
+    }
+
+    private void ClearGameError()
+    {
+        GameInfo.LastErrorMessage = string.Empty;
+        GameInfo.LastErrorDetails = string.Empty;
+    }
+
+    private static string DescribeException(Exception exception)
+    {
+        return string.IsNullOrWhiteSpace(exception.Message)
+            ? exception.GetType().Name
+            : exception.Message;
     }
 
     private void SaveLocalManifest(string? downloadPath = null)

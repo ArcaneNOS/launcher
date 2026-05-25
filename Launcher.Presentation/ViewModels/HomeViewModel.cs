@@ -38,6 +38,7 @@ public partial class HomeViewModel : ViewModelBase
     private long? _currentAccountNumericId;
     private string? _currentToken;
     private LauncherAccountProfile? _linkedSecondAccount;
+    private string? _activeGameErrorMessage;
     private int _selectedNewsIndex = -1;
 
     [ObservableProperty] private bool _canPlay;
@@ -166,6 +167,7 @@ public partial class HomeViewModel : ViewModelBase
         NotifyDownloadDisplayChanged();
         UpdatePlayButton();
         UpdateSecondAccountButton();
+        ApplyGameErrorMessage();
     }
 
     private void OnSessionInvalidated(object? sender, string message)
@@ -250,6 +252,7 @@ public partial class HomeViewModel : ViewModelBase
 
             UpdatePlayButton();
             UpdateSecondAccountButton();
+            ApplyGameErrorMessage();
 
             if (state is GameState.Ready or GameState.NotInstalled or GameState.UpdateAvailable)
                 SaveCachedState();
@@ -339,6 +342,25 @@ public partial class HomeViewModel : ViewModelBase
                               capacityAvailable &&
                               !isSecondAccountRunning &&
                               !IsSecondAccountBusy;
+    }
+
+    private void ApplyGameErrorMessage()
+    {
+        if (GameInfo.State == GameState.Error &&
+            !string.IsNullOrWhiteSpace(GameInfo.LastErrorMessage))
+        {
+            _activeGameErrorMessage = GameInfo.LastErrorMessage;
+            SetError(GameInfo.LastErrorMessage);
+            return;
+        }
+
+        if (_activeGameErrorMessage is not null &&
+            string.Equals(ErrorMessage, _activeGameErrorMessage, StringComparison.Ordinal))
+        {
+            ClearError();
+        }
+
+        _activeGameErrorMessage = null;
     }
 
     private bool IsCurrentAccountRunning() =>
