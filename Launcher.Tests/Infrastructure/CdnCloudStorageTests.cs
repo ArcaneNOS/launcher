@@ -41,6 +41,25 @@ public sealed class CdnCloudStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task GetManifestAsyncReportsStatusAndUrlWhenCdnManifestFails()
+    {
+        ClearStorageEnvironment();
+        using var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)
+        {
+            ReasonPhrase = "Not Found"
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(httpClient);
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(
+            () => storage.GetManifestAsync(CancellationToken.None));
+
+        Assert.Contains("manifest.json", ex.Message);
+        Assert.Contains("404", ex.Message);
+        Assert.Contains("https://cdn.arcanegn.com/manifest.json", ex.Message);
+    }
+
+    [Fact]
     public async Task DownloadFileAsyncStreamsFileFromCdnPathWithoutStorageCredentials()
     {
         ClearStorageEnvironment();
@@ -61,6 +80,29 @@ public sealed class CdnCloudStorageTests : IDisposable
         Assert.Equal(HttpMethod.Get, request.Method);
         Assert.Equal("https://cdn.arcanegn.com/client/nested/file.dat", request.RequestUri?.ToString());
         Assert.Null(request.Headers.Authorization);
+    }
+
+    [Fact]
+    public async Task DownloadFileAsyncReportsStatusAndUrlWhenCdnFileFails()
+    {
+        ClearStorageEnvironment();
+        Directory.CreateDirectory(_tempPath);
+        using var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.Forbidden)
+        {
+            ReasonPhrase = "Forbidden"
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(httpClient);
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(
+            () => storage.DownloadFileAsync(
+                "client/nested/file.dat",
+                Path.Combine(_tempPath, "nested", "file.dat"),
+                cancellationToken: CancellationToken.None));
+
+        Assert.Contains("client/nested/file.dat", ex.Message);
+        Assert.Contains("403", ex.Message);
+        Assert.Contains("https://cdn.arcanegn.com/client/nested/file.dat", ex.Message);
     }
 
     public void Dispose()

@@ -99,6 +99,62 @@ public sealed class GameServiceUpdateModeTests : IDisposable
     }
 
     [Fact]
+    public async Task CheckForUpdatesStoresManifestFetchFailureForDiagnostics()
+    {
+        var service = new GameService(
+            new FailingManifestCloudStorageService(new HttpRequestException("CDN 404 at https://cdn.arcanegn.com/manifest.json")),
+            new FakeDownloadService(),
+            new FakeSettingsRepository(new LauncherSettings
+            {
+                InstallPath = _installPath,
+                GameUpdatesEnabled = true
+            }),
+            new FakeGameforgeLauncherEmulatorFactory(),
+            new FakeGameClientLifetimeMonitor());
+
+        var updateAvailable = await service.CheckForUpdatesAsync(CancellationToken.None);
+
+        Assert.False(updateAvailable);
+        Assert.Equal(GameState.Error, service.GameInfo.State);
+        Assert.Contains("Update check failed", service.GameInfo.LastErrorMessage);
+        Assert.Contains("CDN 404", service.GameInfo.LastErrorMessage);
+    }
+
+    [Fact]
+    public async Task InstallGameStoresDownloadFailureForDiagnostics()
+    {
+        var manifest = new GameManifest
+        {
+            Version = "1.0.0",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "data/missing.bin",
+                    Hash = "f2ca1bb6c7e907d06dafe4687e579fce75b125df5c76ed69839225b14d75cbc5",
+                    Size = 4
+                }
+            ]
+        };
+        var service = new GameService(
+            new ReturningCloudStorageService(manifest),
+            new FailingDownloadService(new HttpRequestException("CDN 403 at https://cdn.arcanegn.com/client/data/missing.bin")),
+            new FakeSettingsRepository(new LauncherSettings
+            {
+                InstallPath = _installPath,
+                GameUpdatesEnabled = true
+            }),
+            new FakeGameforgeLauncherEmulatorFactory(),
+            new FakeGameClientLifetimeMonitor());
+
+        await service.InstallGameAsync(null, CancellationToken.None);
+
+        Assert.Equal(GameState.Error, service.GameInfo.State);
+        Assert.Contains("Download failed", service.GameInfo.LastErrorMessage);
+        Assert.Contains("CDN 403", service.GameInfo.LastErrorMessage);
+    }
+
+    [Fact]
     public async Task CheckForUpdatesTrustsCurrentManifestWithoutHashingExistingPayloads()
     {
         Directory.CreateDirectory(_installPath);
@@ -279,6 +335,50 @@ public sealed class GameServiceUpdateModeTests : IDisposable
         }
     }
 
+    private sealed class FailingManifestCloudStorageService : ICloudStorageService
+    {
+        private readonly Exception _exception;
+
+        public FailingManifestCloudStorageService(Exception exception)
+        {
+            _exception = exception;
+        }
+
+        public Task<GameManifest?> GetManifestAsync(CancellationToken cancellationToken = default)
+        {
+            throw _exception;
+        }
+
+        public Task DownloadFileAsync(
+            string remotePath,
+            string localPath,
+            IProgress<DownloadProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            throw new UnreachableException();
+        }
+
+        public Task DownloadChunkAsync(
+            string remotePath,
+            string localPath,
+            long offset,
+            long length,
+            CancellationToken cancellationToken = default)
+        {
+            throw new UnreachableException();
+        }
+
+        public Task<bool> FileExistsAsync(string remotePath, CancellationToken cancellationToken = default)
+        {
+            throw new UnreachableException();
+        }
+
+        public Task<string> GetFileHashAsync(string remotePath, CancellationToken cancellationToken = default)
+        {
+            throw new UnreachableException();
+        }
+    }
+
     private sealed class FakeDownloadService : IDownloadService
     {
         public bool IsDownloading => false;
@@ -305,6 +405,43 @@ public sealed class GameServiceUpdateModeTests : IDisposable
             CancellationToken cancellationToken = default)
         {
             throw new UnreachableException();
+        }
+
+        public Task PauseDownloadAsync() => Task.CompletedTask;
+        public Task ResumeDownloadAsync() => Task.CompletedTask;
+        public Task CancelDownloadAsync() => Task.CompletedTask;
+    }
+
+    private sealed class FailingDownloadService : IDownloadService
+    {
+        private readonly Exception _exception;
+
+        public FailingDownloadService(Exception exception)
+        {
+            _exception = exception;
+        }
+
+        public bool IsDownloading => false;
+        public DownloadProgress? CurrentProgress => null;
+        public event EventHandler<DownloadProgress>? ProgressChanged
+        {
+            add { }
+            remove { }
+        }
+        public event EventHandler<string>? DownloadCompleted
+        {
+            add { }
+            remove { }
+        }
+        public event EventHandler<Exception>? DownloadFailed;
+
+        public Task StartDownloadAsync(
+            GameManifest manifest,
+            string destinationPath,
+            CancellationToken cancellationToken = default)
+        {
+            DownloadFailed?.Invoke(this, _exception);
+            return Task.CompletedTask;
         }
 
         public Task PauseDownloadAsync() => Task.CompletedTask;

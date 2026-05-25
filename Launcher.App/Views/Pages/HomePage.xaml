@@ -397,6 +397,35 @@
         <Grid Grid.RowSpan="2"
               Panel.ZIndex="6"
               Visibility="{Binding IsHomeReady, Converter={StaticResource BoolToVisibilityConverter}}">
+            <TextBlock x:Name="HomeErrorMessage"
+                       Text="{Binding ErrorMessage}"
+                       Width="820"
+                       MaxHeight="46"
+                       Margin="60,0,60,144"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Bottom"
+                       TextAlignment="Center"
+                       TextWrapping="Wrap"
+                       TextTrimming="CharacterEllipsis"
+                       FontFamily="Open Sans"
+                       FontSize="13"
+                       FontWeight="SemiBold"
+                       Foreground="#FFFFC6C6">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Visibility"
+                                Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ErrorMessage, Converter={StaticResource NullToBoolConverter}}"
+                                         Value="True">
+                                <Setter Property="Visibility"
+                                        Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+
             <StackPanel x:Name="HomeActionButtonsPanel"
                         Orientation="Horizontal"
                         HorizontalAlignment="Center"

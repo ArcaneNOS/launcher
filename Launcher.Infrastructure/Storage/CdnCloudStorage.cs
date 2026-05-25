@@ -6,6 +6,8 @@ using System.Text.Json;
 using Launcher.Application.Abstractions;
 using Launcher.Domain.Downloads;
 using Launcher.Domain.Manifests;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Launcher.Infrastructure.Storage;
 
@@ -17,10 +19,14 @@ public sealed class CdnCloudStorage : ICloudStorageService
     public static readonly Uri DefaultBaseUri = new("https://cdn.arcanegn.com/");
 
     private readonly HttpClient _httpClient;
+    private readonly ILogger<CdnCloudStorage> _logger;
 
-    public CdnCloudStorage(HttpClient httpClient)
+    public CdnCloudStorage(
+        HttpClient httpClient,
+        ILogger<CdnCloudStorage>? logger = null)
     {
         _httpClient = httpClient;
+        _logger = logger ?? NullLogger<CdnCloudStorage>.Instance;
         _httpClient.BaseAddress ??= ResolveBaseUri();
     }
 
@@ -37,17 +43,35 @@ public sealed class CdnCloudStorage : ICloudStorageService
     {
         try
         {
-            await using var stream = await _httpClient.GetStreamAsync("manifest.json", cancellationToken);
-            return await JsonSerializer.DeserializeAsync<GameManifest>(stream, cancellationToken: cancellationToken);
+            const string manifestPath = "manifest.json";
+            using var response = await _httpClient.GetAsync(
+                manifestPath,
+                HttpCompletionOption.ResponseHeadersRead,
+                cancellationToken);
+            ThrowIfCdnRequestFailed("CDN manifest request failed", response, ResolveUri(manifestPath));
+
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            var manifest = await JsonSerializer.DeserializeAsync<GameManifest>(stream, cancellationToken: cancellationToken);
+            return manifest ?? throw new InvalidDataException(
+                $"CDN manifest response was empty at {GetRequestUri(response)}");
         }
         catch (OperationCanceledException)
         {
             throw;
         }
+        catch (JsonException ex)
+        {
+            var wrapped = new InvalidDataException(
+                $"CDN manifest response is invalid JSON at {ResolveUri("manifest.json")}: {ex.Message}",
+                ex);
+            _logger.LogError(wrapped, "CDN manifest JSON parse failed");
+            throw wrapped;
+        }
         catch (Exception ex)
         {
             Debug.WriteLine($"Error fetching manifest: {ex.Message}");
-            return null;
+            _logger.LogError(ex, "CDN manifest fetch failed");
+            throw;
         }
     }
 
@@ -57,11 +81,12 @@ public sealed class CdnCloudStorage : ICloudStorageService
         IProgress<DownloadProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
+        var normalizedRemotePath = NormalizeRemotePath(remotePath);
         using var response = await _httpClient.GetAsync(
-            NormalizeRemotePath(remotePath),
+            normalizedRemotePath,
             HttpCompletionOption.ResponseHeadersRead,
             cancellationToken);
-        response.EnsureSuccessStatusCode();
+        ThrowIfCdnRequestFailed("CDN file request failed", response, ResolveUri(normalizedRemotePath));
 
         var directory = Path.GetDirectoryName(localPath);
         if (!string.IsNullOrEmpty(directory))
@@ -86,14 +111,15 @@ public sealed class CdnCloudStorage : ICloudStorageService
         long length,
         CancellationToken cancellationToken = default)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, NormalizeRemotePath(remotePath));
+        var normalizedRemotePath = NormalizeRemotePath(remotePath);
+        using var request = new HttpRequestMessage(HttpMethod.Get, normalizedRemotePath);
         request.Headers.Range = new RangeHeaderValue(offset, offset + length - 1);
 
         using var response = await _httpClient.SendAsync(
             request,
             HttpCompletionOption.ResponseHeadersRead,
             cancellationToken);
-        response.EnsureSuccessStatusCode();
+        ThrowIfCdnRequestFailed("CDN chunk request failed", response, ResolveUri(normalizedRemotePath));
 
         var directory = Path.GetDirectoryName(localPath);
         if (!string.IsNullOrEmpty(directory))
@@ -175,5 +201,35 @@ public sealed class CdnCloudStorage : ICloudStorageService
     private static string EnsureTrailingSlash(string url)
     {
         return url.EndsWith("/", StringComparison.Ordinal) ? url : $"{url}/";
+    }
+
+    private static void ThrowIfCdnRequestFailed(
+        string operation,
+        HttpResponseMessage response,
+        Uri fallbackUri)
+    {
+        if (response.IsSuccessStatusCode)
+            return;
+
+        var statusCode = (int)response.StatusCode;
+        var reason = string.IsNullOrWhiteSpace(response.ReasonPhrase)
+            ? response.StatusCode.ToString()
+            : response.ReasonPhrase;
+        throw new HttpRequestException(
+            $"{operation}: HTTP {statusCode} {reason} at {GetRequestUri(response, fallbackUri)}",
+            null,
+            response.StatusCode);
+    }
+
+    private static string GetRequestUri(HttpResponseMessage response, Uri? fallbackUri = null)
+    {
+        return response.RequestMessage?.RequestUri?.ToString() ??
+               fallbackUri?.ToString() ??
+               "unknown CDN URL";
+    }
+
+    private Uri ResolveUri(string remotePath)
+    {
+        return new Uri(_httpClient.BaseAddress ?? ResolveBaseUri(), NormalizeRemotePath(remotePath));
     }
 }
