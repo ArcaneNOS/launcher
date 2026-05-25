@@ -2,6 +2,8 @@
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <AssemblyName>Arcane.App</AssemblyName>
+    <AssemblyTitle>Arcane Launcher</AssemblyTitle>
+    <FileDescription>Arcane Launcher</FileDescription>
     <TargetFramework>net8.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -12,9 +14,9 @@
     <StartupObject>Launcher.App.Program</StartupObject>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <PublishSingleFile>true</PublishSingleFile>
+    <PublishSingleFile>false</PublishSingleFile>
     <EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
 
   <ItemGroup>
@@ -73,5 +75,27 @@
           Condition="'$(Configuration)' == 'Release' and '$(SkipObfuscation)' != 'true' and '$(SkipIntegrityCheck)' != 'true'">
     <Message Importance="high" Text="[Obfuscator] Injecting integrity check into Arcane.App.dll" />
     <Exec Command="dotnet &quot;$(ObfuscatorDll)&quot; --inject-integrity &quot;$(TargetDir)Arcane.App.dll&quot; &quot;$(TargetDir)Arcane.Domain.dll&quot; &quot;$(TargetDir)Arcane.Application.dll&quot; &quot;$(TargetDir)Arcane.Infrastructure.dll&quot; &quot;$(TargetDir)Arcane.Presentation.dll&quot;" />
+  </Target>
+
+  <!-- `dotnet publish` copies the CLEAN intermediate assemblies into $(PublishDir), bypassing
+       the obfuscated build output above. So for published builds we must re-run obfuscation and
+       integrity injection against the files that actually ship. This guarantees the shipped DLLs
+       are obfuscated AND that the integrity hashes baked into Arcane.App.dll match the shipped
+       siblings (a stale hash would crash the launcher at startup). Only valid for folder
+       (non single-file) publishes, where the assemblies sit loose in $(PublishDir). -->
+  <Target Name="ObfuscatePublishAssemblies"
+          AfterTargets="Publish"
+          Condition="'$(Configuration)' == 'Release' and '$(SkipObfuscation)' != 'true' and '$(PublishSingleFile)' != 'true'">
+    <Exec Command="dotnet build &quot;$(ObfuscatorProject)&quot; -c Release --nologo -v q" ConsoleToMSBuild="false" />
+    <ItemGroup>
+      <PublishObfTargetAsm Include="$(ObfuscationTargets.Split(';'))" />
+    </ItemGroup>
+    <Message Importance="high" Text="[Obfuscator] (publish) Running on %(PublishObfTargetAsm.Identity)" />
+    <Exec Command="dotnet &quot;$(ObfuscatorDll)&quot; &quot;$(PublishDir)%(PublishObfTargetAsm.Identity).dll&quot; $(ObfuscatorExtraArgs)" />
+    <Message Importance="high"
+             Condition="'$(SkipIntegrityCheck)' != 'true'"
+             Text="[Obfuscator] (publish) Injecting integrity check into Arcane.App.dll" />
+    <Exec Condition="'$(SkipIntegrityCheck)' != 'true'"
+          Command="dotnet &quot;$(ObfuscatorDll)&quot; --inject-integrity &quot;$(PublishDir)Arcane.App.dll&quot; &quot;$(PublishDir)Arcane.Domain.dll&quot; &quot;$(PublishDir)Arcane.Application.dll&quot; &quot;$(PublishDir)Arcane.Infrastructure.dll&quot; &quot;$(PublishDir)Arcane.Presentation.dll&quot;" />
   </Target>
 </Project>

@@ -4,4 +4,17 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
   </PropertyGroup>
+
+  <!-- Shared publisher/version metadata. Real, non-generic file properties on every
+       assembly reduce antivirus heuristic false positives for unsigned builds. -->
+  <PropertyGroup>
+    <Company>ArcaneGN</Company>
+    <Product>Arcane Launcher</Product>
+    <Authors>ArcaneGN</Authors>
+    <Copyright>Copyright © ArcaneGN 2026</Copyright>
+    <Version>1.0.0</Version>
+    <FileVersion>1.0.0.0</FileVersion>
+    <AssemblyVersion>1.0.0.0</AssemblyVersion>
+    <NeutralLanguage>en</NeutralLanguage>
+  </PropertyGroup>
 </Project>

@@ -73,18 +73,34 @@ Build outputs are written under `artifacts\installer\`. Because the full game pa
 
 ## Portable Launcher
 
-The portable launcher build publishes `Arcane.App.exe` as a self-contained .NET 8 Windows x64 app, so users do not need to install the .NET Desktop Runtime separately.
+The portable launcher build publishes a self-contained .NET 8 Windows x64 folder: `Arcane.App.exe`, `Arcane.App.dll`, `.deps.json`, `.runtimeconfig.json`, app dependency DLLs, and the required .NET runtime DLLs sit beside each other. Users do not need to install the Microsoft .NET 8 Desktop Runtime manually.
 
 ```powershell
 .\tools\publish-portable-launcher.ps1
 ```
 
-The output zip is written to `artifacts\portable\ArcaneLauncherPortable-win-x64.zip`. Users extract it and run `Arcane.App.exe`; the launcher then downloads or updates game files from the CDN. Portable builds are intentionally published as uncompressed single-file bundles to avoid packed-executable false positives where possible. This does not remove SmartScreen `Unknown publisher` warnings for unsigned builds, but it avoids an installer. The launcher intentionally requests administrator rights, so users will see a UAC prompt.
+The output zip is written to `artifacts\portable\ArcaneLauncherPortable-win-x64.zip`. Users extract the folder and run `Arcane.App.exe`; the launcher then downloads or updates game files from the CDN. The build is intentionally **not single-file** and does not use a self-extracting executable. A single-file .NET bundle is one of the common antivirus heuristic triggers, so the portable output is a normal loose-DLL folder with real publisher/version metadata on the assemblies.
+
+Obfuscation is **off by default** for portable builds because unobfuscated loose DLLs are the most AV-friendly output. Pass `-ObfuscateLauncher` only when you explicitly want the protection tradeoff. Because `dotnet publish` copies the clean intermediate assemblies into the publish folder, the obfuscation and integrity-injection steps run a second time against the actual published files (`ObfuscatePublishAssemblies` target) when obfuscation is enabled.
+
+- `-ObfuscatorExtraArgs "--no-virtualize --no-junk --no-strings"` tunes which passes run. String encryption, control-flow flattening, junk code, and virtualization are the passes most likely to raise AV heuristics, so dialing them back is the main lever for balancing protection against false positives.
+
+This does **not** remove SmartScreen `Unknown publisher` warnings for unsigned builds; the only honest fix for that is a trusted code-signing certificate plus reputation. The launcher intentionally requests administrator rights, so users will see a UAC prompt.
+
+## SmartScreen ("Windows protected your PC")
+
+Microsoft Defender SmartScreen shows the "Windows protected your PC / unrecognized app" dialog when an **unsigned** executable that has no reputation is launched **and** the file carries a *Mark-of-the-Web* (the "downloaded from the internet" flag). There is no legitimate code-level trick that suppresses this for files other people download — anything that hides the binary's origin or fakes a signature is malware behaviour. The legitimate ways to get past it, in order of durability:
+
+1. **Distribute via the installer (recommended, free).** Files written by the admin installer (`ArcaneSetup.exe`) do **not** receive the Mark-of-the-Web, so the installed `Arcane.App.exe` launches with **no** SmartScreen prompt. Only the downloaded `ArcaneSetup.exe` itself prompts once (and that prompt also disappears once the installer is signed). This is the most reliable free path.
+2. **Unblock the portable build.** The portable zip re-stamps the Mark-of-the-Web on every extracted file, so the launcher prompts on each machine until unblocked. The package ships `Unblock-Launcher.cmd`, which clears that flag on the extracted folder only (the scripted equivalent of *file → Properties → Unblock* / *More info → Run anyway*). It does not disable SmartScreen or change any system setting.
+3. **Code signing (the only durable fix).** Pass `-SignToolPath` and `-CertificateThumbprint` to either `build-installer.ps1` or `publish-portable-launcher.ps1` to sign the launcher (and, for the installer, `ArcaneSetup.exe`). An **EV** code-signing certificate grants SmartScreen reputation immediately; a standard **OV** certificate or **Azure Trusted Signing** (low monthly cost, chains to a Microsoft-trusted root) accrues reputation as downloads accumulate. For open-source distribution, **SignPath.io** offers free signing. When a signing certificate is supplied, the portable build omits the unblock helper because a signed build does not raise the prompt.
+
+Do **not** work around SmartScreen by disabling it system-wide via Group Policy or the registry — that weakens protection for everything on the machine and does nothing for end users.
 
 ## Requirements
 
 - Windows 10/11
-- .NET 8 Desktop Runtime for framework-dependent local runs; portable published builds include the required runtime
+- .NET 8 Desktop Runtime for local development runs; the portable published zip includes the required runtime DLLs
 - AWS CLI (for uploads only)
 - Inno Setup 6 (for installer builds only)
 
