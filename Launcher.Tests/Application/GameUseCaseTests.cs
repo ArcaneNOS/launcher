@@ -66,6 +66,39 @@ public sealed class GameUseCaseTests
     }
 
     [Fact]
+    public async Task PlayGameReauthenticatesAndRetriesWhenHeartbeatRejectsSavedSession()
+    {
+        var gameService = new FakeGameService(GameState.Ready);
+        var heartbeatClient = new FakeHeartbeatClient(pulseResults: [false, true]);
+        var useCase = new PlayGameUseCase(
+            gameService,
+            new FakeTokenValidator(isExpired: false),
+            new FakeCredentialStore(new SavedCredentials(
+                "account:42",
+                "erwann",
+                "secret",
+                "Erwann",
+                42)),
+            new FakeAuthGateway(AuthResult.Successful("fresh-token", "ArcaneUser", 42).WithAccountSlotId("account:42")),
+            heartbeatClient);
+
+        var result = await useCase.ExecuteAsync(
+            "server-rejected-token",
+            "old-user",
+            "account:42",
+            42,
+            CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal(["server-rejected-token", "fresh-token"], heartbeatClient.PulsedTokens);
+        Assert.Equal("fresh-token", heartbeatClient.StartedToken);
+        Assert.Equal("fresh-token", gameService.LaunchedToken);
+        Assert.Equal("ArcaneUser", gameService.LaunchedAccountName);
+        Assert.Equal("account:42", gameService.LaunchedAccountId);
+        Assert.Equal("fresh-token", result.Value.RefreshedAuthentication?.Token);
+    }
+
+    [Fact]
     public async Task PlayGameKeepsRefreshRecommendedTokenWhenNoSavedCredentialsExist()
     {
         var gameService = new FakeGameService(GameState.Ready);
@@ -289,15 +322,21 @@ public sealed class GameUseCaseTests
     {
         private readonly Action? _pulseCallback;
         private readonly Action? _startCallback;
+        private readonly Queue<bool> _pulseResults;
 
-        public FakeHeartbeatClient(Action? pulseCallback = null, Action? startCallback = null)
+        public FakeHeartbeatClient(
+            Action? pulseCallback = null,
+            Action? startCallback = null,
+            IEnumerable<bool>? pulseResults = null)
         {
             _pulseCallback = pulseCallback;
             _startCallback = startCallback;
+            _pulseResults = new Queue<bool>(pulseResults ?? [true]);
         }
 
         public bool IsRunning { get; private set; }
         public string? PulsedToken { get; private set; }
+        public List<string> PulsedTokens { get; } = [];
         public string? StartedToken { get; private set; }
 
         public event EventHandler<string>? SessionInvalidated
@@ -309,8 +348,9 @@ public sealed class GameUseCaseTests
         public Task<bool> PulseAsync(string token, CancellationToken cancellationToken = default)
         {
             PulsedToken = token;
+            PulsedTokens.Add(token);
             _pulseCallback?.Invoke();
-            return Task.FromResult(true);
+            return Task.FromResult(_pulseResults.Count > 0 ? _pulseResults.Dequeue() : true);
         }
 
         public void Start(string token)
