@@ -6,6 +6,7 @@ param(
     [string]$PackageName = "ArcaneLauncherPortable",
     [switch]$NoZip,
     [switch]$ObfuscateLauncher,
+    [string]$ObfuscatorExtraArgs,
     [string]$SignToolPath,
     [string]$CertificateThumbprint,
     [string]$TimestampUrl = "http://timestamp.digicert.com"
@@ -70,6 +71,8 @@ Reset-Directory -Path $publishDir
 Reset-Directory -Path $packageDir
 Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
 
+# Self-contained folder layout: Arcane.App.exe plus app and .NET runtime DLLs beside it.
+# This avoids single-file/self-extracting bundle shapes while keeping .NET install-free for users.
 $publishArgs = @(
     "publish",
     $projectPath,
@@ -83,16 +86,21 @@ $publishArgs = @(
     "minimal",
     "-o",
     $publishDir,
-    "-p:PublishSingleFile=true",
-    "-p:EnableCompressionInSingleFile=false",
-    "-p:IncludeNativeLibrariesForSelfExtract=true",
+    "-p:SelfContained=true",
+    "-p:PublishSingleFile=false",
+    "-p:IncludeNativeLibrariesForSelfExtract=false",
     "-p:DebugType=none",
     "-p:DebugSymbols=false"
 )
 
+# Portable builds skip obfuscation by default to keep the shipped DLLs as normal-looking
+# managed assemblies. Pass -ObfuscateLauncher only when you explicitly want that tradeoff.
 if (-not $ObfuscateLauncher) {
     $publishArgs += "-p:SkipObfuscation=true"
     $publishArgs += "-p:SkipIntegrityCheck=true"
+}
+elseif ($ObfuscatorExtraArgs) {
+    $publishArgs += "-p:ObfuscatorExtraArgs=$ObfuscatorExtraArgs"
 }
 
 & dotnet @publishArgs
@@ -107,6 +115,16 @@ if (-not (Test-Path -LiteralPath $launcherPath -PathType Leaf)) {
 
 Invoke-CodeSign -Path $launcherPath
 Copy-Item -Path (Join-Path $publishDir "*") -Destination $packageDir -Recurse -Force
+
+# Ship the unblock helper so users who hit a SmartScreen prompt on the downloaded
+# portable build can clear the Mark-of-the-Web on the extracted folder. Skipped when
+# the build is code-signed, since signed builds do not raise that prompt.
+if (-not ($SignToolPath -and $CertificateThumbprint)) {
+    $unblockHelper = Join-Path $PSScriptRoot "Unblock-Launcher.cmd"
+    if (Test-Path -LiteralPath $unblockHelper -PathType Leaf) {
+        Copy-Item -LiteralPath $unblockHelper -Destination $packageDir -Force
+    }
+}
 
 if (-not $NoZip) {
     Compress-Archive -Path (Join-Path $packageDir "*") -DestinationPath $zipPath -CompressionLevel Optimal -Force

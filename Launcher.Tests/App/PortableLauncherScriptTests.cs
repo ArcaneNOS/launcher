@@ -3,17 +3,21 @@ namespace Launcher.Tests.App;
 public sealed class PortableLauncherScriptTests
 {
     [Fact]
-    public void PublishPortableLauncherScriptBuildsSelfContainedZipWithoutRuntimeInstaller()
+    public void PublishPortableLauncherScriptBuildsSelfContainedFolderWithSidecarDlls()
     {
         var script = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "tools", "publish-portable-launcher.ps1"));
 
         Assert.Contains("\"publish\"", script);
         Assert.Contains("--self-contained", script);
+        Assert.Contains("\"true\"", script);
         Assert.Contains("win-x64", script);
-        Assert.Contains("PublishSingleFile=true", script);
-        Assert.Contains("EnableCompressionInSingleFile=false", script);
+        Assert.Contains("-p:SelfContained=true", script);
+        Assert.Contains("PublishSingleFile=false", script);
+        Assert.Contains("IncludeNativeLibrariesForSelfExtract=false", script);
+        Assert.DoesNotContain("-p:SelfContained=false", script);
+        Assert.DoesNotContain("PublishSingleFile=true", script);
         Assert.DoesNotContain("EnableCompressionInSingleFile=true", script);
-        Assert.Contains("IncludeNativeLibrariesForSelfExtract=true", script);
+        Assert.DoesNotContain("IncludeNativeLibrariesForSelfExtract=true", script);
         Assert.Contains("-p:SkipObfuscation=true", script);
         Assert.Contains("Copy-Item -Path", script);
         Assert.Contains("Compress-Archive -Path", script);
@@ -25,12 +29,13 @@ public sealed class PortableLauncherScriptTests
     }
 
     [Fact]
-    public void AppProjectDefaultsToUncompressedSingleFilePublishing()
+    public void AppProjectDefaultsToLooseFilePublishing()
     {
         var project = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Launcher.App.csproj"));
 
-        Assert.Contains("<PublishSingleFile>true</PublishSingleFile>", project);
-        Assert.Contains("<EnableCompressionInSingleFile>false</EnableCompressionInSingleFile>", project);
+        Assert.Contains("<PublishSingleFile>false</PublishSingleFile>", project);
+        Assert.Contains("<IncludeNativeLibrariesForSelfExtract>false</IncludeNativeLibrariesForSelfExtract>", project);
+        Assert.DoesNotContain("<PublishSingleFile>true</PublishSingleFile>", project);
         Assert.DoesNotContain("<EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>", project);
     }
 
