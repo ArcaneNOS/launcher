@@ -69,9 +69,8 @@ public sealed class PlayGameUseCase : IPlayGameUseCase
                     }
                     else
                     {
-                        refreshedAuthentication = await _authGateway.AuthenticateAsync(
-                            credentials.Username,
-                            credentials.Password,
+                        refreshedAuthentication = await AuthenticateSavedCredentialsAsync(
+                            credentials,
                             cancellationToken);
 
                         if (!refreshedAuthentication.Success)
@@ -87,13 +86,13 @@ public sealed class PlayGameUseCase : IPlayGameUseCase
                         }
                         else
                         {
-                            launchToken = refreshedAuthentication.Token;
-                            launchAccountName = refreshedAuthentication.AccountName ?? credentials.Username;
-                            launchAccountId = refreshedAuthentication.AccountSlotId ??
-                                              LauncherAccountProfile.CreateStableId(
-                                                  refreshedAuthentication.AccountId,
-                                                  credentials.Username);
-                            launchAccountNumericId = refreshedAuthentication.AccountId ?? credentials.AccountNumericId;
+                            ApplyAuthenticationForLaunch(
+                                refreshedAuthentication,
+                                credentials,
+                                ref launchToken,
+                                ref launchAccountName,
+                                ref launchAccountId,
+                                ref launchAccountNumericId);
                         }
                     }
                 }
@@ -108,9 +107,43 @@ public sealed class PlayGameUseCase : IPlayGameUseCase
                 var heartbeatAccepted = await _heartbeatClient.PulseAsync(launchToken, cancellationToken);
                 if (!heartbeatAccepted)
                 {
+                    if (refreshedAuthentication is null)
+                    {
+                        var credentials = await _credentialStore.LoadAsync(launchAccountId, cancellationToken);
+                        if (credentials is not null)
+                        {
+                            var retryAuthentication = await AuthenticateSavedCredentialsAsync(
+                                credentials,
+                                cancellationToken);
+                            if (retryAuthentication.Success)
+                            {
+                                refreshedAuthentication = retryAuthentication;
+                                ApplyAuthenticationForLaunch(
+                                    refreshedAuthentication,
+                                    credentials,
+                                    ref launchToken,
+                                    ref launchAccountName,
+                                    ref launchAccountId,
+                                    ref launchAccountNumericId);
+                                if (!string.IsNullOrWhiteSpace(launchToken))
+                                    heartbeatAccepted = await _heartbeatClient.PulseAsync(launchToken, cancellationToken);
+                            }
+                        }
+                    }
+
+                    if (!heartbeatAccepted)
+                    {
+                        return ApplicationResult<PlayGameResult>.Fail(
+                            "Auth.HeartbeatFailed",
+                            "Unable to validate the launcher session. Please sign in again.");
+                    }
+                }
+
+                if (string.IsNullOrWhiteSpace(launchToken))
+                {
                     return ApplicationResult<PlayGameResult>.Fail(
-                        "Auth.HeartbeatFailed",
-                        "Unable to validate the launcher session. Please sign in again.");
+                        "Auth.SessionExpired",
+                        "Your session has expired. Please sign in again.");
                 }
 
                 _heartbeatClient.Start(launchToken);
@@ -136,5 +169,36 @@ public sealed class PlayGameUseCase : IPlayGameUseCase
 
         return ApplicationResult<PlayGameResult>.Ok(
             new PlayGameResult(_gameService.GameInfo, refreshedAuthentication));
+    }
+
+    private async Task<AuthResult> AuthenticateSavedCredentialsAsync(
+        SavedCredentials credentials,
+        CancellationToken cancellationToken)
+    {
+        var authentication = await _authGateway.AuthenticateAsync(
+            credentials.Username,
+            credentials.Password,
+            cancellationToken);
+        return authentication.Success
+            ? authentication.WithAccountSlotId(
+                authentication.AccountSlotId ??
+                (authentication.AccountId.HasValue
+                    ? LauncherAccountProfile.CreateStableId(authentication.AccountId, credentials.Username)
+                    : credentials.AccountId))
+            : authentication;
+    }
+
+    private static void ApplyAuthenticationForLaunch(
+        AuthResult authentication,
+        SavedCredentials credentials,
+        ref string? launchToken,
+        ref string? launchAccountName,
+        ref string? launchAccountId,
+        ref long? launchAccountNumericId)
+    {
+        launchToken = authentication.Token;
+        launchAccountName = authentication.AccountName ?? credentials.DisplayName;
+        launchAccountId = authentication.AccountSlotId ?? credentials.AccountId;
+        launchAccountNumericId = authentication.AccountId ?? credentials.AccountNumericId;
     }
 }
