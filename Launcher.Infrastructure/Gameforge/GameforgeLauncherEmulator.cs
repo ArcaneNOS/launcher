@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using Launcher.Infrastructure.Game;
 using Microsoft.Extensions.Logging;
+using Microsoft.Win32;
 
 namespace Launcher.Infrastructure.Gameforge;
 
@@ -72,6 +73,8 @@ public sealed class GameforgeLauncherEmulator : IGameforgeLauncherEmulator
 
         _pipeServerHost.EnsureStarted();
 
+        EnsureClientApiInstallLocation();
+
         if (_settings.KillGameforgeClient)
             KillGameforgeClient();
 
@@ -108,6 +111,50 @@ public sealed class GameforgeLauncherEmulator : IGameforgeLauncherEmulator
 
         _disposed = true;
         _sessionRegistry.Unregister(SessionId);
+    }
+
+    /// <summary>
+    ///     Points gameforge_api.dll at our game folder so it loads the *patched* gameforge_client_api.dll
+    ///     (which opens \\.\pipe\ArcaneClientJSONRPC) instead of the real one in Program Files.
+    ///
+    ///     gameforge_api.dll resolves the DLL load path from
+    ///     HKLM\SOFTWARE\...\Uninstall\{ClientApplicationId}_is1\InstallLocation, then loads
+    ///     "&lt;InstallLocation&gt;/gameforge_client_api.dll" by ABSOLUTE path. NostaleClientX hardens its DLL
+    ///     search, so the bare-name fallback (empty InstallLocation) never resolves from the game folder —
+    ///     hence we must supply an absolute path here. We deliberately use a custom ClientApplicationId GUID
+    ///     (NOT the real Gameforge one) so this key is ours alone and the real Gameforge client keeps using
+    ///     its own key -> its own PF DLL -> \\.\pipe\GameforgeClientJSONRPC. Both coexist.
+    ///
+    ///     The 32-bit registry view is required because the game (and gameforge_api.dll) are 32-bit and read
+    ///     from the WOW6432Node hive. Requires elevation (the launcher manifest is requireAdministrator).
+    /// </summary>
+    private void EnsureClientApiInstallLocation()
+    {
+        var subKey =
+            $@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{{{_settings.ClientApplicationId}}}_is1";
+        try
+        {
+            using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32);
+            using var key = hklm.CreateSubKey(subKey, writable: true);
+            var current = key.GetValue("InstallLocation") as string;
+            if (!string.Equals(current, _installPath, StringComparison.OrdinalIgnoreCase))
+            {
+                key.SetValue("InstallLocation", _installPath, RegistryValueKind.String);
+                _logger.LogInformation(
+                    "Set gameforge_client_api.dll InstallLocation -> {InstallPath} (key {SubKey})",
+                    _installPath,
+                    subKey);
+            }
+        }
+        catch (Exception ex)
+        {
+            // If this fails (e.g. not elevated), gf init will fail with "gf init failed!" because the
+            // patched DLL won't be found. Surface it loudly rather than silently launching a broken client.
+            _logger.LogError(
+                ex,
+                "Failed to set InstallLocation registry key {SubKey}; the game will not find the patched gameforge_client_api.dll",
+                subKey);
+        }
     }
 
     private void KillGameforgeClient()
