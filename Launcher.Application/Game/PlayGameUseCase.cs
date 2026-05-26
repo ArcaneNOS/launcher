@@ -47,6 +47,30 @@ public sealed class PlayGameUseCase : IPlayGameUseCase
                 break;
             case GameState.Ready:
             case GameState.Running when _gameService.RunningInstanceCount < _gameService.MaxRunningInstances:
+                // Clicking Play (or "play second account") re-checks for game updates first. Only do this
+                // when no instance is running: a running instance keeps the game files in use (they can't
+                // be patched) and has already validated them, and re-checking would overwrite the Running
+                // state the instance-limit routing relies on. If an update is found, apply it and stop here
+                // (the player clicks Play again to launch the updated build, matching the UpdateAvailable
+                // path); if the install went missing, install it. A failed check (e.g. CDN unreachable)
+                // leaves the state Ready/Error and falls through to launching the installed game rather
+                // than blocking it.
+                if (_gameService.RunningInstanceCount == 0)
+                {
+                    var updateAvailable = await _gameService.CheckForUpdatesAsync(cancellationToken);
+                    if (updateAvailable)
+                    {
+                        await _gameService.UpdateGameAsync(null, cancellationToken);
+                        break;
+                    }
+
+                    if (_gameService.GameInfo.State == GameState.NotInstalled)
+                    {
+                        await _gameService.InstallGameAsync(null, cancellationToken);
+                        break;
+                    }
+                }
+
                 var launchToken = token;
                 var launchAccountName = accountName;
                 var launchAccountId = accountId;

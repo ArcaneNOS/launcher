@@ -213,6 +213,76 @@ public sealed class GameUseCaseTests
         Assert.Null(gameService.LaunchedToken);
     }
 
+    [Fact]
+    public async Task PlayChecksForUpdatesAndAppliesUpdateInsteadOfLaunchingWhenAvailable()
+    {
+        var gameService = new FakeGameService(GameState.Ready)
+        {
+            RunningInstanceCount = 0,
+            UpdateAvailableResult = true
+        };
+        var useCase = new PlayGameUseCase(
+            gameService,
+            new FakeTokenValidator(isExpired: false),
+            new FakeCredentialStore(null),
+            new FakeAuthGateway(AuthResult.Successful("token", "Erwann", 42)),
+            new FakeHeartbeatClient());
+
+        var result = await useCase.ExecuteAsync("token", "Erwann", "account:42", 42, CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.True(gameService.CheckForUpdatesCalled);
+        Assert.True(gameService.UpdateCalled);
+        Assert.Null(gameService.LaunchedToken);
+    }
+
+    [Fact]
+    public async Task PlayChecksForUpdatesThenLaunchesWhenUpToDate()
+    {
+        var gameService = new FakeGameService(GameState.Ready)
+        {
+            RunningInstanceCount = 0,
+            UpdateAvailableResult = false
+        };
+        var useCase = new PlayGameUseCase(
+            gameService,
+            new FakeTokenValidator(isExpired: false),
+            new FakeCredentialStore(null),
+            new FakeAuthGateway(AuthResult.Successful("token", "Erwann", 42)),
+            new FakeHeartbeatClient());
+
+        var result = await useCase.ExecuteAsync("token", "Erwann", "account:42", 42, CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.True(gameService.CheckForUpdatesCalled);
+        Assert.False(gameService.UpdateCalled);
+        Assert.Equal("token", gameService.LaunchedToken);
+    }
+
+    [Fact]
+    public async Task SecondAccountLaunchSkipsUpdateCheckWhileAnInstanceIsRunning()
+    {
+        var gameService = new FakeGameService(GameState.Running)
+        {
+            RunningInstanceCount = 1,
+            MaxRunningInstances = 2,
+            UpdateAvailableResult = true
+        };
+        var useCase = new PlayGameUseCase(
+            gameService,
+            new FakeTokenValidator(isExpired: false),
+            new FakeCredentialStore(null),
+            new FakeAuthGateway(AuthResult.Successful("token", "Second", 2)),
+            new FakeHeartbeatClient());
+
+        var result = await useCase.ExecuteAsync("token", "Second", "account:2", 2, CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.False(gameService.CheckForUpdatesCalled);
+        Assert.False(gameService.UpdateCalled);
+        Assert.Equal("token", gameService.LaunchedToken);
+    }
+
     private sealed class FakeGameService : IGameService
     {
         public FakeGameService(GameState state)
@@ -222,6 +292,9 @@ public sealed class GameUseCaseTests
 
         public GameInfo GameInfo { get; } = new();
         public bool InstallCalled { get; private set; }
+        public bool UpdateCalled { get; private set; }
+        public bool CheckForUpdatesCalled { get; private set; }
+        public bool UpdateAvailableResult { get; set; }
         public string? LaunchedAccountName { get; private set; }
         public string? LaunchedAccountId { get; private set; }
         public string? LaunchedToken { get; private set; }
@@ -234,13 +307,22 @@ public sealed class GameUseCaseTests
             add { }
             remove { }
         }
-        public Task<bool> CheckForUpdatesAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<bool> CheckForUpdatesAsync(CancellationToken cancellationToken = default)
+        {
+            CheckForUpdatesCalled = true;
+            GameInfo.State = UpdateAvailableResult ? GameState.UpdateAvailable : GameState.Ready;
+            return Task.FromResult(UpdateAvailableResult);
+        }
         public Task InstallGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default)
         {
             InstallCalled = true;
             return Task.CompletedTask;
         }
-        public Task UpdateGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task UpdateGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default)
+        {
+            UpdateCalled = true;
+            return Task.CompletedTask;
+        }
         public Task<bool> VerifyIntegrityAsync(IProgress<double>? progress = null, CancellationToken cancellationToken = default) => Task.FromResult(true);
         public Task RepairGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task LaunchGameAsync(string? token = null, string? accountName = null, string? accountId = null, long? accountNumericId = null)
