@@ -33,8 +33,8 @@ SetupIconFile=..\Launcher.App\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2
 SolidCompression=yes
-DiskSpanning=yes
-DiskSliceSize=max
+; Base-only installer (launcher + .NET runtime ~70 MB); the launcher downloads the game from
+; the CDN on first run, so disk spanning is unnecessary -> single ArcaneSetup.exe.
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
