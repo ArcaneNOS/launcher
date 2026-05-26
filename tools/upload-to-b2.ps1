@@ -24,39 +24,7 @@ if ([string]::IsNullOrWhiteSpace($Endpoint) -or
 $env:AWS_ACCESS_KEY_ID = $AccessKeyId
 $env:AWS_SECRET_ACCESS_KEY = $SecretAccessKey
 
-function Test-ExcludedClientFile {
-    param(
-        [Parameter(Mandatory=$true)]
-        [System.IO.FileInfo]$File,
-
-        [Parameter(Mandatory=$true)]
-        [string]$RelativePath
-    )
-
-    $name = $File.Name
-    $relative = $RelativePath.Replace('\', '/')
-
-    if ($relative -ieq "NostaleEU.ini") { return $true }
-    if ($relative -match '(?i)^runtimes/') { return $true }
-    if ($name -match '(?i)\.bak($|[._-])') { return $true }
-    if ($name -match '(?i)\.before-') { return $true }
-    if ($name -match '(?i)\.log($|[._-])') { return $true }
-    if ($name -match '(?i)\.prev($|[._-]|\d)') { return $true }
-    if ($name -match '(?i)\.pdb$') { return $true }
-    if ($name -match '(?i)^Launcher\.') { return $true }
-    if ($name -match '(?i)^Arcane\.(App|Application|Domain|Infrastructure|Presentation)(\.|$)') { return $true }
-    if ($name -match '(?i)^ArcaneLauncher') { return $true }
-    if ($name -match '(?i)^NostaleLauncher\.exe$') { return $true }
-    if ($name -match '(?i)^AWSSDK\.') { return $true }
-    if ($name -match '(?i)^CommunityToolkit\.Mvvm\.dll$') { return $true }
-    if ($name -match '(?i)^Microsoft\.Extensions\.') { return $true }
-    if ($name -match '(?i)^NuGet\.Versioning\.dll$') { return $true }
-    if ($name -match '(?i)^System\.(CodeDom|Diagnostics\.|IO\.Pipelines|Management|Text\.)') { return $true }
-    if ($name -match '(?i)^Velopack\.dll$') { return $true }
-    if ($name -match '(?i)^Wpf\.Ui') { return $true }
-
-    return $false
-}
+. "$PSScriptRoot\client-file-exclusions.ps1"
 
 function New-CleanUploadStage {
     param(
@@ -67,11 +35,12 @@ function New-CleanUploadStage {
     $stageRoot = Join-Path $env:TEMP ("arcane-client-upload-stage-" + [Guid]::NewGuid().ToString("N"))
     New-Item -ItemType Directory -Path $stageRoot | Out-Null
 
+    $exclusionContext = New-ClientFileExclusionContext -GameFolder $SourceFolder
     $linked = 0
     $excluded = 0
     Get-ChildItem -LiteralPath $SourceFolder -Recurse -File -Force | ForEach-Object {
         $relativePath = $_.FullName.Substring($SourceFolder.Length + 1)
-        if (Test-ExcludedClientFile -File $_ -RelativePath $relativePath) {
+        if (Test-ExcludedClientFile -File $_ -RelativePath $relativePath -Context $exclusionContext -ExcludeManifest:$false) {
             $excluded++
             return
         }
