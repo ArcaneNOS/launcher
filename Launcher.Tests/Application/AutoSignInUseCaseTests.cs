@@ -1,5 +1,6 @@
 using Launcher.Application.Abstractions;
 using Launcher.Application.Auth;
+using Launcher.Domain.Accounts;
 using Launcher.Domain.Settings;
 
 namespace Launcher.Tests.Application;
@@ -82,6 +83,36 @@ public sealed class AutoSignInUseCaseTests
         Assert.False(result.Success);
         Assert.Equal("Auth.SessionExpired", result.Error?.Code);
         Assert.Null(settings.Current.LastUsername);
+    }
+
+    [Fact]
+    public async Task AutoSignInPreservesLinkedProfileOwnershipForSelectedLinkedAccount()
+    {
+        var settings = new FakeSettingsRepository();
+        settings.Current.AutoLoginEnabled = true;
+        settings.Current.SelectedAccountId = "account:8";
+        settings.Current.SavedAccounts.Add(LauncherAccountProfile.FromCredentials(
+            "account:8",
+            "admin_2",
+            "admin_2",
+            8,
+            isLinkedAccount: true,
+            linkedOwnerAccountId: 7));
+        var credentials = new FakeCredentialStore(
+            new SavedCredentials("account:8", "admin_2", "secret-2", "admin_2", 8));
+        var useCase = new AutoSignInUseCase(
+            credentials,
+            new FakeAuthGateway(AuthResult.Successful("token", "admin_2", 8)),
+            new FakeTokenValidator(),
+            settings);
+
+        var result = await useCase.ExecuteAsync(cancellationToken: CancellationToken.None);
+
+        Assert.True(result.Success);
+        var account = Assert.Single(settings.Current.SavedAccounts);
+        Assert.Equal("account:8", account.Id);
+        Assert.True(account.IsLinkedAccount);
+        Assert.Equal(7, account.LinkedOwnerAccountId);
     }
 
     private sealed class FakeAuthGateway : IAuthGateway

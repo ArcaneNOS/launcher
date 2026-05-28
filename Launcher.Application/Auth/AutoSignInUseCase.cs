@@ -69,24 +69,14 @@ public sealed class AutoSignInUseCase : IAutoSignInUseCase
         settings.SelectedAccountId = accountSlotId;
         if (string.IsNullOrWhiteSpace(accountId))
             settings.AutoLoginEnabled = true;
-        UpsertAccountProfile(settings.SavedAccounts, accountSlotId, credentials.Username, displayName, authResult.AccountId);
+        LauncherAccountProfileUpsert.Upsert(
+            settings.SavedAccounts,
+            accountSlotId,
+            credentials.Username,
+            displayName,
+            authResult.AccountId);
         await _settingsRepository.SaveAsync(settings, cancellationToken);
 
         return ApplicationResult<AuthResult>.Ok(authResult.WithAccountSlotId(accountSlotId));
-    }
-
-    private static void UpsertAccountProfile(
-        List<LauncherAccountProfile> accounts,
-        string accountId,
-        string username,
-        string displayName,
-        long? numericAccountId)
-    {
-        accounts.RemoveAll(account => account.Id == accountId);
-        accounts.Add(LauncherAccountProfile.FromCredentials(
-            accountId,
-            username,
-            displayName,
-            numericAccountId));
     }
 }

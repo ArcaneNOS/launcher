@@ -94,6 +94,32 @@ public sealed class SignInUseCaseTests
         Assert.Equal("Erwann", account.DisplayName);
     }
 
+    [Fact]
+    public async Task SignInPreservesLinkedProfileOwnershipForExistingLinkedAccount()
+    {
+        var settings = new FakeSettingsRepository();
+        settings.Current.SavedAccounts.Add(LauncherAccountProfile.FromCredentials(
+            "account:8",
+            "admin_2",
+            "admin_2",
+            8,
+            isLinkedAccount: true,
+            linkedOwnerAccountId: 7));
+
+        var useCase = new SignInUseCase(
+            new FakeAuthGateway(AuthResult.Successful("token", "admin_2", 8)),
+            new FakeCredentialStore(),
+            settings);
+
+        var result = await useCase.ExecuteAsync(new SignInRequest("admin_2", "secret", true, false));
+
+        Assert.True(result.Success);
+        var account = Assert.Single(settings.Current.SavedAccounts);
+        Assert.Equal("account:8", account.Id);
+        Assert.True(account.IsLinkedAccount);
+        Assert.Equal(7, account.LinkedOwnerAccountId);
+    }
+
     private sealed class FakeAuthGateway : IAuthGateway
     {
         private readonly AuthResult _result;

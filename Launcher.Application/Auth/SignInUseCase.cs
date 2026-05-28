@@ -65,7 +65,12 @@ public sealed class SignInUseCase : ISignInUseCase
         if (saveAccount)
         {
             settings.SelectedAccountId = accountSlotId;
-            UpsertAccountProfile(settings.SavedAccounts, accountSlotId, username, displayName, authResult.AccountId);
+            LauncherAccountProfileUpsert.Upsert(
+                settings.SavedAccounts,
+                accountSlotId,
+                username,
+                displayName,
+                authResult.AccountId);
         }
         else
         {
@@ -76,20 +81,5 @@ public sealed class SignInUseCase : ISignInUseCase
         await _settingsRepository.SaveAsync(settings, cancellationToken);
 
         return ApplicationResult<AuthResult>.Ok(authResult.WithAccountSlotId(accountSlotId));
-    }
-
-    private static void UpsertAccountProfile(
-        List<LauncherAccountProfile> accounts,
-        string accountId,
-        string username,
-        string displayName,
-        long? numericAccountId)
-    {
-        accounts.RemoveAll(account => account.Id == accountId);
-        accounts.Add(LauncherAccountProfile.FromCredentials(
-            accountId,
-            username,
-            displayName,
-            numericAccountId));
     }
 }
