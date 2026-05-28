@@ -12,6 +12,14 @@ public sealed class LocalizationRepositoryTests
         "Home.CreateSecondAccountPrompt"
     ];
 
+    private static readonly string[] LoginErrorKeys =
+    [
+        "Login.AccountBanned",
+        "Login.AccountInactive",
+        "Login.SessionCreateFailed",
+        "Login.Unauthorized"
+    ];
+
     [Fact]
     public void MissingCurrentLanguageKeyFallsBackToEnglish()
     {
@@ -54,6 +62,25 @@ public sealed class LocalizationRepositoryTests
             foreach (var key in SecondAccountKeys)
             {
                 Assert.NotEqual(englishValues[key], service.GetString(key));
+            }
+        }
+    }
+
+    [Fact]
+    public void LoginErrorStringsArePresentForSupportedLanguages()
+    {
+        var service = new LocalizationService();
+
+        foreach (var culture in service.AvailableLanguages)
+        {
+            service.SetLanguage(culture.TwoLetterISOLanguageName);
+
+            foreach (var key in LoginErrorKeys)
+            {
+                var value = service.GetString(key);
+
+                Assert.False(string.IsNullOrWhiteSpace(value));
+                Assert.NotEqual($"[{key}]", value);
             }
         }
     }

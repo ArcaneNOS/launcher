@@ -77,6 +77,23 @@ public sealed class LoginViewModelTests
         Assert.True(viewModel.IsLoggedIn);
     }
 
+    [Fact]
+    public async Task LoginCommandLocalizesBannedAccountError()
+    {
+        var viewModel = new LoginViewModel(
+            new FakeSignInUseCase(AuthResult.Failed("Auth.AccountBanned", "Account is banned")),
+            new FakeLoadSavedCredentialsUseCase(),
+            new FakeLocalizationService())
+        {
+            Username = "erwann",
+            Password = "secret"
+        };
+
+        await viewModel.LoginCommand.ExecuteAsync(null);
+
+        Assert.Equal("This account is banned.", viewModel.ErrorMessage);
+    }
+
     private sealed class FakeSignInUseCase : ISignInUseCase
     {
         private readonly AuthResult _result;
@@ -158,6 +175,7 @@ public sealed class LoginViewModelTests
             return key switch
             {
                 "Login.InvalidCredentials" => "Invalid credentials.",
+                "Login.AccountBanned" => "This account is banned.",
                 "Login.LoggingIn" => "Logging in...",
                 "Login.Login" => "Login",
                 _ => $"[{key}]"

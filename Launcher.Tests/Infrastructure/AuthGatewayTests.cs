@@ -41,6 +41,25 @@ public sealed class AuthGatewayTests
         Assert.Equal("/api/auth/linked-account/session", handler.RequestedUris.Single().AbsolutePath);
     }
 
+    [Fact]
+    public async Task AuthenticateAsyncUsesServerErrorBodyForUnauthorizedLogin()
+    {
+        var handler = new FixedResponseHandler(
+            HttpStatusCode.Unauthorized,
+            """{"success":false,"error":"Account is banned"}""");
+        var gateway = new AuthGateway(
+            new FakeSettingsRepository(),
+            new HwidService(),
+            new FakeHttpClientFactory(new HttpClient(handler)));
+
+        var result = await gateway.AuthenticateAsync("erwann", "secret", CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Equal("Auth.AccountBanned", result.ErrorCode);
+        Assert.Equal("Account is banned", result.ErrorMessage);
+        Assert.Equal("/api/auth/login", handler.RequestedUris.Single().AbsolutePath);
+    }
+
     private sealed class FakeSettingsRepository : ISettingsRepository
     {
         public Task<LauncherSettings> LoadAsync(CancellationToken cancellationToken)
@@ -89,6 +108,33 @@ public sealed class AuthGatewayTests
                     """{"success":true,"token":"linked-token","username":"admin_2","password":"generated","user":{"accountId":8,"accountName":"admin_2"}}""",
                     Encoding.UTF8,
                     "application/json")
+            };
+
+            return Task.FromResult(response);
+        }
+    }
+
+    private sealed class FixedResponseHandler : HttpMessageHandler
+    {
+        private readonly HttpStatusCode _statusCode;
+        private readonly string _body;
+
+        public FixedResponseHandler(HttpStatusCode statusCode, string body)
+        {
+            _statusCode = statusCode;
+            _body = body;
+        }
+
+        public List<Uri> RequestedUris { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            RequestedUris.Add(request.RequestUri!);
+            var response = new HttpResponseMessage(_statusCode)
+            {
+                Content = new StringContent(_body, Encoding.UTF8, "application/json")
             };
 
             return Task.FromResult(response);
