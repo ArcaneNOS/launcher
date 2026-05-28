@@ -128,6 +128,10 @@ public partial class LoginViewModel : ViewModelBase
         return code switch
         {
             "Auth.InvalidCredentials" => _localization["Login.InvalidCredentials"],
+            "Auth.AccountBanned" => _localization["Login.AccountBanned"],
+            "Auth.AccountInactive" => _localization["Login.AccountInactive"],
+            "Auth.SessionCreateFailed" => _localization["Login.SessionCreateFailed"],
+            "Auth.Unauthorized" => _localization["Login.Unauthorized"],
             "Auth.AutoLoginDisabled" => fallback ?? _localization["Login.InvalidCredentials"],
             _ => fallback ?? _localization["Login.ConnectionError"]
         };

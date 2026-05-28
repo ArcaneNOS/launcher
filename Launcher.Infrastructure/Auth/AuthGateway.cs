@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -33,7 +34,7 @@ public sealed class AuthGateway : IAuthGateway
         {
             var settings = await _settingsRepository.LoadAsync(cancellationToken);
             var authUrl = settings.AuthServerUrl.TrimEnd('/');
-            var response = await _httpClient.PostAsJsonAsync(
+            using var response = await _httpClient.PostAsJsonAsync(
                 $"{authUrl}/api/auth/login",
                 new
                 {
@@ -44,13 +45,16 @@ public sealed class AuthGateway : IAuthGateway
                     VmType = _hwidService.GetVmType()
                 },
                 cancellationToken);
+            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            var result = DeserializeAuthResponse(body);
 
             if (!response.IsSuccessStatusCode)
             {
-                return AuthResult.Failed("Auth.ServerError", $"Server error: {response.StatusCode}");
+                return AuthResult.Failed(
+                    MapAuthenticationErrorCode(response.StatusCode, result?.Error),
+                    result?.Error ?? $"Server error: {response.StatusCode}");
             }
 
-            var result = await response.Content.ReadFromJsonAsync<AuthApiResponse>(cancellationToken);
             if (result == null)
             {
                 return AuthResult.Failed("Auth.InvalidResponse", "Invalid server response.");
@@ -199,6 +203,49 @@ public sealed class AuthGateway : IAuthGateway
         {
             return LinkedAccountResult.Failed("Auth.InvalidResponse", $"Invalid server response: {ex.Message}");
         }
+    }
+
+    private static AuthApiResponse? DeserializeAuthResponse(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonSerializer.Deserialize<AuthApiResponse>(
+                body,
+                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string MapAuthenticationErrorCode(HttpStatusCode statusCode, string? error)
+    {
+        if (statusCode != HttpStatusCode.Unauthorized)
+        {
+            return "Auth.ServerError";
+        }
+
+        return NormalizeAuthError(error) switch
+        {
+            "invalid username or password" => "Auth.InvalidCredentials",
+            "account is banned" => "Auth.AccountBanned",
+            "account is not active" => "Auth.AccountInactive",
+            "unable to create session. please try again." => "Auth.SessionCreateFailed",
+            _ => "Auth.Unauthorized"
+        };
+    }
+
+    private static string NormalizeAuthError(string? error)
+    {
+        return string.IsNullOrWhiteSpace(error)
+            ? string.Empty
+            : error.Trim().ToLowerInvariant();
     }
 
     private class AuthApiResponse
