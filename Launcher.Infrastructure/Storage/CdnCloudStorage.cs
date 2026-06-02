@@ -99,7 +99,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
                     cancellationToken);
 
                 if (existingLength > 0 &&
-                    response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+                    IsRejectedResumeResponse(response.StatusCode))
                 {
                     response.Dispose();
                     existingLength = 0;
@@ -316,6 +316,11 @@ public sealed class CdnCloudStorage : ICloudStorageService
         }
 
         return false;
+    }
+
+    private static bool IsRejectedResumeResponse(HttpStatusCode statusCode)
+    {
+        return statusCode is HttpStatusCode.RequestedRangeNotSatisfiable or HttpStatusCode.BadRequest;
     }
 
     private static async Task CopyWithProgressAsync(

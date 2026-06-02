@@ -159,6 +159,43 @@ public sealed class CdnCloudStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task DownloadFileAsyncRestartsWhenCdnRejectsResumeRangeAsBadRequest()
+    {
+        ClearStorageEnvironment();
+        Directory.CreateDirectory(_tempPath);
+        var destination = Path.Combine(_tempPath, "file.dat");
+        await File.WriteAllTextAsync(destination, "stale-partial");
+        var requestCount = 0;
+        using var handler = new RecordingHandler(request =>
+        {
+            requestCount++;
+            if (requestCount == 1)
+            {
+                var range = Assert.Single(request.Headers.Range?.Ranges ?? []);
+                Assert.Equal("stale-partial".Length, range.From);
+                Assert.Null(range.To);
+                return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                {
+                    ReasonPhrase = "Bad Request"
+                };
+            }
+
+            Assert.Null(request.Headers.Range);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(Encoding.UTF8.GetBytes("fresh"))
+            };
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(httpClient);
+
+        await storage.DownloadFileAsync("client/file.dat", destination, cancellationToken: CancellationToken.None);
+
+        Assert.Equal("fresh", await File.ReadAllTextAsync(destination));
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
     public async Task DownloadFileAsyncReportsStatusAndUrlWhenCdnFileFails()
     {
         ClearStorageEnvironment();
