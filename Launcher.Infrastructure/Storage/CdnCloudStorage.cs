@@ -44,8 +44,9 @@ public sealed class CdnCloudStorage : ICloudStorageService
         try
         {
             const string manifestPath = "manifest.json";
-            using var response = await _httpClient.GetAsync(
-                manifestPath,
+            using var request = CreateNoCacheRequest(HttpMethod.Get, manifestPath);
+            using var response = await _httpClient.SendAsync(
+                request,
                 HttpCompletionOption.ResponseHeadersRead,
                 cancellationToken);
             ThrowIfCdnRequestFailed("CDN manifest request failed", response, ResolveUri(manifestPath));
@@ -82,8 +83,9 @@ public sealed class CdnCloudStorage : ICloudStorageService
         CancellationToken cancellationToken = default)
     {
         var normalizedRemotePath = NormalizeRemotePath(remotePath);
-        using var response = await _httpClient.GetAsync(
-            normalizedRemotePath,
+        using var request = CreateNoCacheRequest(HttpMethod.Get, normalizedRemotePath);
+        using var response = await _httpClient.SendAsync(
+            request,
             HttpCompletionOption.ResponseHeadersRead,
             cancellationToken);
         ThrowIfCdnRequestFailed("CDN file request failed", response, ResolveUri(normalizedRemotePath));
@@ -112,7 +114,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
         CancellationToken cancellationToken = default)
     {
         var normalizedRemotePath = NormalizeRemotePath(remotePath);
-        using var request = new HttpRequestMessage(HttpMethod.Get, normalizedRemotePath);
+        using var request = CreateNoCacheRequest(HttpMethod.Get, normalizedRemotePath);
         request.Headers.Range = new RangeHeaderValue(offset, offset + length - 1);
 
         using var response = await _httpClient.SendAsync(
@@ -134,14 +136,14 @@ public sealed class CdnCloudStorage : ICloudStorageService
 
     public async Task<bool> FileExistsAsync(string remotePath, CancellationToken cancellationToken = default)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Head, NormalizeRemotePath(remotePath));
+        using var request = CreateNoCacheRequest(HttpMethod.Head, NormalizeRemotePath(remotePath));
         using var response = await _httpClient.SendAsync(request, cancellationToken);
         return response.IsSuccessStatusCode;
     }
 
     public async Task<string> GetFileHashAsync(string remotePath, CancellationToken cancellationToken = default)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Head, NormalizeRemotePath(remotePath));
+        using var request = CreateNoCacheRequest(HttpMethod.Head, NormalizeRemotePath(remotePath));
         using var response = await _httpClient.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
         return response.Headers.ETag?.Tag.Trim('"') ?? string.Empty;
@@ -201,6 +203,14 @@ public sealed class CdnCloudStorage : ICloudStorageService
     private static string EnsureTrailingSlash(string url)
     {
         return url.EndsWith("/", StringComparison.Ordinal) ? url : $"{url}/";
+    }
+
+    private static HttpRequestMessage CreateNoCacheRequest(HttpMethod method, string remotePath)
+    {
+        var request = new HttpRequestMessage(method, remotePath);
+        request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+        request.Headers.Pragma.Add(new NameValueHeaderValue("no-cache"));
+        return request;
     }
 
     private static void ThrowIfCdnRequestFailed(
