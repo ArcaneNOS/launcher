@@ -70,6 +70,7 @@ public sealed class DownloadServiceTests : IDisposable
         await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
 
         Assert.True(storage.ProgressWasReportedBeforeDownload);
+        Assert.Equal($"client/client.exe?v={manifest.Files[0].Hash}", storage.LastRemotePath);
         Assert.NotEmpty(progressEvents);
         Assert.Equal("Checking files", progressEvents[0].FileName);
         Assert.Equal(fileContents.Length, progressEvents[0].TotalBytes);
@@ -196,6 +197,7 @@ public sealed class DownloadServiceTests : IDisposable
 
         public bool ProgressWasReportedBeforeDownload { get; private set; }
         public bool DownloadFileCalled { get; private set; }
+        public string? LastRemotePath { get; private set; }
 
         public void MarkProgressReported()
         {
@@ -210,6 +212,7 @@ public sealed class DownloadServiceTests : IDisposable
         {
             DownloadFileCalled = true;
             ProgressWasReportedBeforeDownload = _progressWasReported;
+            LastRemotePath = remotePath;
             var directory = Path.GetDirectoryName(localPath);
             if (!string.IsNullOrWhiteSpace(directory))
                 Directory.CreateDirectory(directory);

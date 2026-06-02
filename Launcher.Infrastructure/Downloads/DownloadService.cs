@@ -85,7 +85,7 @@ public class DownloadService : IDownloadService
                 });
 
                 await _cloudStorage.DownloadFileAsync(
-                    $"client/{file.Path}",
+                    BuildVersionedRemotePath(file),
                     localPath,
                     progress,
                     downloadToken);
@@ -198,6 +198,15 @@ public class DownloadService : IDownloadService
 
         return localFile.Size != remoteFile.Size ||
                !localFile.Hash.Equals(remoteFile.Hash, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string BuildVersionedRemotePath(FileEntry file)
+    {
+        var normalizedPath = file.Path.Replace('\\', '/').TrimStart('/');
+        if (string.IsNullOrWhiteSpace(file.Hash))
+            return $"client/{normalizedPath}";
+
+        return $"client/{normalizedPath}?v={Uri.EscapeDataString(file.Hash)}";
     }
 
     private static async Task<GameManifest?> LoadLocalManifestAsync(
