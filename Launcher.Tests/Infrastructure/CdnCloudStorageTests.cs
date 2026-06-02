@@ -141,6 +141,33 @@ public sealed class CdnCloudStorageTests : IDisposable
         Assert.Contains("https://cdn.arcanegn.com/client/nested/file.dat", ex.Message);
     }
 
+    [Fact]
+    public async Task DownloadChunkAsyncRejectsFullResponseThatIgnoredRangeRequest()
+    {
+        ClearStorageEnvironment();
+        Directory.CreateDirectory(_tempPath);
+        using var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(Encoding.UTF8.GetBytes("whole-file"))
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(httpClient);
+
+        var ex = await Assert.ThrowsAsync<HttpRequestException>(
+            () => storage.DownloadChunkAsync(
+                "client/file.dat",
+                Path.Combine(_tempPath, "file.dat"),
+                2,
+                3,
+                CancellationToken.None));
+
+        Assert.Contains("HTTP 206", ex.Message);
+        var request = Assert.Single(handler.Requests);
+        var range = Assert.Single(request.Headers.Range?.Ranges ?? []);
+        Assert.Equal(2, range.From);
+        Assert.Equal(4, range.To);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempPath))

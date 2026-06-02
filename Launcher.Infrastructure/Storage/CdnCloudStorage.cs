@@ -189,6 +189,11 @@ public sealed class CdnCloudStorage : ICloudStorageService
             HttpCompletionOption.ResponseHeadersRead,
             cancellationToken);
         ThrowIfCdnRequestFailed("CDN chunk request failed", response, ResolveUri(normalizedRemotePath));
+        if (response.StatusCode != HttpStatusCode.PartialContent)
+            throw new HttpRequestException(
+                $"CDN chunk request failed: expected HTTP 206 Partial Content at {GetRequestUri(response, ResolveUri(normalizedRemotePath))}",
+                null,
+                response.StatusCode);
 
         var directory = Path.GetDirectoryName(localPath);
         if (!string.IsNullOrEmpty(directory))

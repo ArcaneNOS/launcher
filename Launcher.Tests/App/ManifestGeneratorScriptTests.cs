@@ -1,0 +1,125 @@
+using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Launcher.Domain.Manifests;
+
+namespace Launcher.Tests.App;
+
+public sealed class ManifestGeneratorScriptTests : IDisposable
+{
+    private readonly string _tempPath = Path.Combine(
+        Path.GetTempPath(),
+        "ArcaneManifestGeneratorTests",
+        Guid.NewGuid().ToString("N"));
+
+    [Fact]
+    public async Task GenerateManifestScriptWritesChunkHashes()
+    {
+        Directory.CreateDirectory(_tempPath);
+        var payload = Encoding.ASCII.GetBytes("abcdefghij");
+        await File.WriteAllBytesAsync(Path.Combine(_tempPath, "payload.bin"), payload);
+
+        var result = RunPowerShellScript(
+            Path.Combine(FindRepositoryRoot(), "tools", "generate-manifest.ps1"),
+            "-GameFolder",
+            _tempPath,
+            "-Version",
+            "test",
+            "-ChunkSizeBytes",
+            "4");
+
+        Assert.Equal(0, result.ExitCode);
+        var manifest = JsonSerializer.Deserialize<GameManifest>(
+            await File.ReadAllTextAsync(Path.Combine(_tempPath, "manifest.json")));
+        var file = Assert.Single(manifest?.Files ?? []);
+
+        Assert.Equal("payload.bin", file.Path);
+        Assert.Equal(payload.Length, file.Size);
+        Assert.Equal(Sha256Hex(payload), file.Hash);
+
+        Assert.Collection(
+            file.Chunks,
+            chunk =>
+            {
+                Assert.Equal(0, chunk.Index);
+                Assert.Equal(0, chunk.Offset);
+                Assert.Equal(4, chunk.Size);
+                Assert.Equal(Sha256Hex(payload[..4]), chunk.Hash);
+            },
+            chunk =>
+            {
+                Assert.Equal(1, chunk.Index);
+                Assert.Equal(4, chunk.Offset);
+                Assert.Equal(4, chunk.Size);
+                Assert.Equal(Sha256Hex(payload[4..8]), chunk.Hash);
+            },
+            chunk =>
+            {
+                Assert.Equal(2, chunk.Index);
+                Assert.Equal(8, chunk.Offset);
+                Assert.Equal(2, chunk.Size);
+                Assert.Equal(Sha256Hex(payload[8..]), chunk.Hash);
+            });
+    }
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_tempPath))
+            Directory.Delete(_tempPath, true);
+    }
+
+    private static ScriptResult RunPowerShellScript(string scriptPath, params string[] arguments)
+    {
+        var powershellPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.System),
+            "WindowsPowerShell",
+            "v1.0",
+            "powershell.exe");
+        if (!File.Exists(powershellPath))
+            powershellPath = "powershell.exe";
+
+        using var process = new Process();
+        process.StartInfo = new ProcessStartInfo
+        {
+            FileName = powershellPath,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        process.StartInfo.ArgumentList.Add("-NoProfile");
+        process.StartInfo.ArgumentList.Add("-ExecutionPolicy");
+        process.StartInfo.ArgumentList.Add("Bypass");
+        process.StartInfo.ArgumentList.Add("-File");
+        process.StartInfo.ArgumentList.Add(scriptPath);
+        foreach (var argument in arguments)
+            process.StartInfo.ArgumentList.Add(argument);
+
+        process.Start();
+        var output = process.StandardOutput.ReadToEnd();
+        var error = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        return new ScriptResult(process.ExitCode, output, error);
+    }
+
+    private static string FindRepositoryRoot()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "Launcher.sln")))
+                return directory.FullName;
+
+            directory = directory.Parent;
+        }
+
+        throw new InvalidOperationException("Could not find repository root.");
+    }
+
+    private static string Sha256Hex(byte[] bytes)
+    {
+        return Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    }
+
+    private sealed record ScriptResult(int ExitCode, string Output, string Error);
+}
