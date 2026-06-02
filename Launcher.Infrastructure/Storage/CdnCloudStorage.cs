@@ -17,6 +17,8 @@ namespace Launcher.Infrastructure.Storage;
 public sealed class CdnCloudStorage : ICloudStorageService
 {
     public static readonly Uri DefaultBaseUri = new("https://cdn.arcanegn.com/");
+    private const int MaxDownloadAttempts = 5;
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(150);
 
     private readonly HttpClient _httpClient;
     private readonly ILogger<CdnCloudStorage> _logger;
@@ -86,39 +88,57 @@ public sealed class CdnCloudStorage : ICloudStorageService
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
 
-        var existingLength = GetExistingFileLength(localPath);
-        using var response = await SendFileRequestAsync(
-            normalizedRemotePath,
-            existingLength,
-            cancellationToken);
-
-        if (existingLength > 0 &&
-            response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+        for (var attempt = 1; attempt <= MaxDownloadAttempts; attempt++)
         {
-            response.Dispose();
-            existingLength = 0;
-            using var fullResponse = await SendFileRequestAsync(
-                normalizedRemotePath,
-                existingLength,
-                cancellationToken);
+            var existingLength = GetExistingFileLength(localPath);
+            try
+            {
+                using var response = await SendFileRequestAsync(
+                    normalizedRemotePath,
+                    existingLength,
+                    cancellationToken);
 
-            await WriteDownloadResponseAsync(
-                fullResponse,
-                remotePath,
-                localPath,
-                existingLength,
-                progress,
-                cancellationToken);
-            return;
+                if (existingLength > 0 &&
+                    response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+                {
+                    response.Dispose();
+                    existingLength = 0;
+                    using var fullResponse = await SendFileRequestAsync(
+                        normalizedRemotePath,
+                        existingLength,
+                        cancellationToken);
+
+                    await WriteDownloadResponseAsync(
+                        fullResponse,
+                        remotePath,
+                        localPath,
+                        existingLength,
+                        progress,
+                        cancellationToken);
+                    return;
+                }
+
+                await WriteDownloadResponseAsync(
+                    response,
+                    remotePath,
+                    localPath,
+                    existingLength,
+                    progress,
+                    cancellationToken);
+                return;
+            }
+            catch (Exception ex) when (ShouldRetryDownload(ex, attempt, cancellationToken))
+            {
+                _logger.LogWarning(
+                    ex,
+                    "CDN file download interrupted for {Path}; retrying from byte {Offset} ({Attempt}/{MaxAttempts})",
+                    remotePath,
+                    GetExistingFileLength(localPath),
+                    attempt + 1,
+                    MaxDownloadAttempts);
+                await DelayBeforeRetryAsync(cancellationToken);
+            }
         }
-
-        await WriteDownloadResponseAsync(
-            response,
-            remotePath,
-            localPath,
-            existingLength,
-            progress,
-            cancellationToken);
     }
 
     private async Task<HttpResponseMessage> SendFileRequestAsync(
@@ -181,6 +201,43 @@ public sealed class CdnCloudStorage : ICloudStorageService
         CancellationToken cancellationToken = default)
     {
         var normalizedRemotePath = NormalizeRemotePath(remotePath);
+
+        for (var attempt = 1; attempt <= MaxDownloadAttempts; attempt++)
+        {
+            try
+            {
+                await DownloadChunkOnceAsync(
+                    normalizedRemotePath,
+                    remotePath,
+                    localPath,
+                    offset,
+                    length,
+                    cancellationToken);
+                return;
+            }
+            catch (Exception ex) when (ShouldRetryDownload(ex, attempt, cancellationToken))
+            {
+                _logger.LogWarning(
+                    ex,
+                    "CDN chunk download interrupted for {Path} at {Offset}+{Length}; retrying ({Attempt}/{MaxAttempts})",
+                    remotePath,
+                    offset,
+                    length,
+                    attempt + 1,
+                    MaxDownloadAttempts);
+                await DelayBeforeRetryAsync(cancellationToken);
+            }
+        }
+    }
+
+    private async Task DownloadChunkOnceAsync(
+        string normalizedRemotePath,
+        string remotePath,
+        string localPath,
+        long offset,
+        long length,
+        CancellationToken cancellationToken)
+    {
         using var request = new HttpRequestMessage(HttpMethod.Get, normalizedRemotePath);
         request.Headers.Range = new RangeHeaderValue(offset, offset + length - 1);
 
@@ -219,6 +276,46 @@ public sealed class CdnCloudStorage : ICloudStorageService
         using var response = await _httpClient.SendAsync(request, cancellationToken);
         response.EnsureSuccessStatusCode();
         return response.Headers.ETag?.Tag.Trim('"') ?? string.Empty;
+    }
+
+    private static async Task DelayBeforeRetryAsync(CancellationToken cancellationToken)
+    {
+        await Task.Delay(RetryDelay, cancellationToken);
+    }
+
+    private static bool ShouldRetryDownload(
+        Exception exception,
+        int attempt,
+        CancellationToken cancellationToken)
+    {
+        return attempt < MaxDownloadAttempts &&
+               !cancellationToken.IsCancellationRequested &&
+               IsPrematureResponseException(exception);
+    }
+
+    private static bool IsPrematureResponseException(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is OperationCanceledException)
+                return false;
+
+            var typeName = current.GetType().FullName;
+            if (typeName == "System.Net.Http.HttpIOException")
+                return true;
+
+            if (current is IOException or HttpRequestException)
+            {
+                var message = current.Message;
+                if (message.Contains("ResponseEnded", StringComparison.OrdinalIgnoreCase) ||
+                    message.Contains("response ended prematurely", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private static async Task CopyWithProgressAsync(
