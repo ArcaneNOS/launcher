@@ -86,13 +86,13 @@ Get-ChildItem -Path $GameFolder -Recurse -File | ForEach-Object {
     $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
     $size = $_.Length
     $totalSize += $size
-    $chunks = Get-FileChunks -Path $_.FullName -ChunkSize $ChunkSizeBytes
+    $chunks = @(Get-FileChunks -Path $_.FullName -ChunkSize $ChunkSizeBytes)
 
     $files += @{
         path = $relativePath
         size = $size
         hash = $hash
-        chunks = $chunks
+        chunks = @($chunks)
     }
 }
 
