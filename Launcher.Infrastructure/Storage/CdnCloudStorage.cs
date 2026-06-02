@@ -82,24 +82,93 @@ public sealed class CdnCloudStorage : ICloudStorageService
         CancellationToken cancellationToken = default)
     {
         var normalizedRemotePath = NormalizeRemotePath(remotePath);
-        using var response = await _httpClient.GetAsync(
-            normalizedRemotePath,
-            HttpCompletionOption.ResponseHeadersRead,
-            cancellationToken);
-        ThrowIfCdnRequestFailed("CDN file request failed", response, ResolveUri(normalizedRemotePath));
-
         var directory = Path.GetDirectoryName(localPath);
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
 
+        var existingLength = GetExistingFileLength(localPath);
+        using var response = await SendFileRequestAsync(
+            normalizedRemotePath,
+            existingLength,
+            cancellationToken);
+
+        if (existingLength > 0 &&
+            response.StatusCode == HttpStatusCode.RequestedRangeNotSatisfiable)
+        {
+            response.Dispose();
+            existingLength = 0;
+            using var fullResponse = await SendFileRequestAsync(
+                normalizedRemotePath,
+                existingLength,
+                cancellationToken);
+
+            await WriteDownloadResponseAsync(
+                fullResponse,
+                remotePath,
+                localPath,
+                existingLength,
+                progress,
+                cancellationToken);
+            return;
+        }
+
+        await WriteDownloadResponseAsync(
+            response,
+            remotePath,
+            localPath,
+            existingLength,
+            progress,
+            cancellationToken);
+    }
+
+    private async Task<HttpResponseMessage> SendFileRequestAsync(
+        string normalizedRemotePath,
+        long existingLength,
+        CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, normalizedRemotePath);
+        if (existingLength > 0)
+            request.Headers.Range = new RangeHeaderValue(existingLength, null);
+
+        return await _httpClient.SendAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken);
+    }
+
+    private async Task WriteDownloadResponseAsync(
+        HttpResponseMessage response,
+        string remotePath,
+        string localPath,
+        long existingLength,
+        IProgress<DownloadProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        var normalizedRemotePath = NormalizeRemotePath(remotePath);
+        ThrowIfCdnRequestFailed("CDN file request failed", response, ResolveUri(normalizedRemotePath));
+
+        var isResume = existingLength > 0 && response.StatusCode == HttpStatusCode.PartialContent;
+        var initialBytes = isResume ? existingLength : 0;
+        var contentLength = response.Content.Headers.ContentLength ?? 0;
+        var totalBytes = isResume
+            ? response.Content.Headers.ContentRange?.Length ?? existingLength + contentLength
+            : contentLength;
+
         await using var input = await response.Content.ReadAsStreamAsync(cancellationToken);
-        await using var output = new FileStream(localPath, FileMode.Create, FileAccess.Write, FileShare.None);
+        await using var output = new FileStream(
+            localPath,
+            isResume ? FileMode.OpenOrCreate : FileMode.Create,
+            FileAccess.Write,
+            FileShare.None);
+        if (isResume)
+            output.Seek(existingLength, SeekOrigin.Begin);
 
         await CopyWithProgressAsync(
             input,
             output,
             remotePath,
-            response.Content.Headers.ContentLength ?? 0,
+            totalBytes,
+            initialBytes,
             progress,
             cancellationToken);
     }
@@ -152,13 +221,14 @@ public sealed class CdnCloudStorage : ICloudStorageService
         Stream output,
         string remotePath,
         long totalBytes,
+        long initialBytes,
         IProgress<DownloadProgress>? progress,
         CancellationToken cancellationToken)
     {
         var buffer = new byte[81920];
         var stopwatch = Stopwatch.StartNew();
-        long downloaded = 0;
-        long lastReported = 0;
+        var downloaded = initialBytes;
+        var lastReported = initialBytes;
 
         while (true)
         {
@@ -187,6 +257,22 @@ public sealed class CdnCloudStorage : ICloudStorageService
                 SpeedBytesPerSecond = speed,
                 EstimatedTimeRemaining = remaining
             });
+        }
+    }
+
+    private static long GetExistingFileLength(string localPath)
+    {
+        try
+        {
+            return File.Exists(localPath) ? new FileInfo(localPath).Length : 0;
+        }
+        catch (IOException)
+        {
+            return 0;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return 0;
         }
     }
 

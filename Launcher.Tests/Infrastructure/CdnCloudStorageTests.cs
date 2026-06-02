@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using Launcher.Infrastructure.Storage;
 
@@ -80,6 +81,41 @@ public sealed class CdnCloudStorageTests : IDisposable
         Assert.Equal(HttpMethod.Get, request.Method);
         Assert.Equal("https://cdn.arcanegn.com/client/nested/file.dat", request.RequestUri?.ToString());
         Assert.Null(request.Headers.Authorization);
+    }
+
+    [Fact]
+    public async Task DownloadFileAsyncResumesPartialLocalFileWithRangeRequest()
+    {
+        ClearStorageEnvironment();
+        Directory.CreateDirectory(_tempPath);
+        var destination = Path.Combine(_tempPath, "file.dat");
+        await File.WriteAllTextAsync(destination, "ab");
+        using var handler = new RecordingHandler(request =>
+        {
+            var range = Assert.Single(request.Headers.Range?.Ranges ?? []);
+            Assert.Equal(2, range.From);
+            Assert.Null(range.To);
+
+            var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = new ByteArrayContent(Encoding.UTF8.GetBytes("cde"))
+            };
+            response.Content.Headers.ContentRange = new ContentRangeHeaderValue(2, 4, 5);
+            return response;
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(httpClient);
+        var progressEvents = new List<Launcher.Domain.Downloads.DownloadProgress>();
+
+        await storage.DownloadFileAsync(
+            "client/file.dat",
+            destination,
+            new Progress<Launcher.Domain.Downloads.DownloadProgress>(progressEvents.Add),
+            CancellationToken.None);
+
+        Assert.Equal("abcde", await File.ReadAllTextAsync(destination));
+        Assert.Equal(5, progressEvents.Last().BytesDownloaded);
+        Assert.Equal(5, progressEvents.Last().TotalBytes);
     }
 
     [Fact]
