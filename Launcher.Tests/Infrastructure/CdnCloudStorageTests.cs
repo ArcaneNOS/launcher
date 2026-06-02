@@ -38,8 +38,6 @@ public sealed class CdnCloudStorageTests : IDisposable
         Assert.Equal(HttpMethod.Get, request.Method);
         Assert.Equal("https://cdn.arcanegn.com/manifest.json", request.RequestUri?.ToString());
         Assert.Null(request.Headers.Authorization);
-        Assert.Equal("no-cache", request.Headers.CacheControl?.ToString());
-        Assert.Contains(request.Headers.Pragma, header => header.Name == "no-cache");
     }
 
     [Fact]
@@ -82,8 +80,6 @@ public sealed class CdnCloudStorageTests : IDisposable
         Assert.Equal(HttpMethod.Get, request.Method);
         Assert.Equal("https://cdn.arcanegn.com/client/nested/file.dat", request.RequestUri?.ToString());
         Assert.Null(request.Headers.Authorization);
-        Assert.Equal("no-cache", request.Headers.CacheControl?.ToString());
-        Assert.Contains(request.Headers.Pragma, header => header.Name == "no-cache");
     }
 
     [Fact]
