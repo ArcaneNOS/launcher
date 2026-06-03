@@ -71,8 +71,8 @@ Reset-Directory -Path $publishDir
 Reset-Directory -Path $packageDir
 Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
 
-# Self-contained folder layout: Arcane.App.exe plus app and .NET runtime DLLs beside it.
-# This avoids single-file/self-extracting bundle shapes while keeping .NET install-free for users.
+# Framework-dependent single-file layout: Arcane.App.exe only.
+# This removes launcher DLL sidecars without creating a huge self-contained bundle overlay.
 $publishArgs = @(
     "publish",
     $projectPath,
@@ -81,20 +81,24 @@ $publishArgs = @(
     "-r",
     $RuntimeIdentifier,
     "--self-contained",
-    "true",
+    "false",
     "-v",
     "minimal",
     "-o",
     $publishDir,
-    "-p:SelfContained=true",
-    "-p:PublishSingleFile=false",
+    "-p:SelfContained=false",
+    "-p:PublishSingleFile=true",
+    "-p:EnableCompressionInSingleFile=false",
     "-p:IncludeNativeLibrariesForSelfExtract=false",
+    "-p:PublishTrimmed=false",
+    "-p:PublishReadyToRun=false",
+    "-p:UseAppHost=true",
     "-p:DebugType=none",
     "-p:DebugSymbols=false"
 )
 
-# Portable builds skip obfuscation by default to keep the shipped DLLs as normal-looking
-# managed assemblies. Pass -ObfuscateLauncher only when you explicitly want that tradeoff.
+# Portable builds skip obfuscation by default. Obfuscation, virtualization, and encrypted
+# string/control-flow transforms are common false-positive triggers on unsigned launchers.
 if (-not $ObfuscateLauncher) {
     $publishArgs += "-p:SkipObfuscation=true"
     $publishArgs += "-p:SkipIntegrityCheck=true"

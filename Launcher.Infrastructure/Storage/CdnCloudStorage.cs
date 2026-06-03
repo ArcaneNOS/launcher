@@ -198,7 +198,8 @@ public sealed class CdnCloudStorage : ICloudStorageService
         string localPath,
         long offset,
         long length,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        IProgress<long>? progress = null)
     {
         var normalizedRemotePath = NormalizeRemotePath(remotePath);
 
@@ -212,6 +213,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
                     localPath,
                     offset,
                     length,
+                    progress,
                     cancellationToken);
                 return;
             }
@@ -236,6 +238,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
         string localPath,
         long offset,
         long length,
+        IProgress<long>? progress,
         CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, normalizedRemotePath);
@@ -256,11 +259,33 @@ public sealed class CdnCloudStorage : ICloudStorageService
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
 
-        await using var fileStream = new FileStream(localPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        await using var fileStream = new FileStream(localPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite);
         fileStream.Seek(offset, SeekOrigin.Begin);
 
         await using var responseStream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        await responseStream.CopyToAsync(fileStream, cancellationToken);
+        await CopyChunkWithProgressAsync(responseStream, fileStream, length, progress, cancellationToken);
+    }
+
+    private static async Task CopyChunkWithProgressAsync(
+        Stream input,
+        Stream output,
+        long length,
+        IProgress<long>? progress,
+        CancellationToken cancellationToken)
+    {
+        var buffer = new byte[81920];
+        long downloaded = 0;
+
+        while (downloaded < length)
+        {
+            var read = await input.ReadAsync(buffer, cancellationToken);
+            if (read == 0)
+                break;
+
+            await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            downloaded += read;
+            progress?.Report(Math.Min(downloaded, length));
+        }
     }
 
     public async Task<bool> FileExistsAsync(string remotePath, CancellationToken cancellationToken = default)

@@ -62,6 +62,7 @@ nunit-*.xml
 
 # Local git worktrees
 .worktrees/
+.claude/
 
 # Rust
 target/

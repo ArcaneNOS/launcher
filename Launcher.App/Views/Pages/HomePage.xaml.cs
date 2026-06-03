@@ -28,16 +28,6 @@ public partial class HomePage : Page
         await ViewModel.InitializeAsync();
     }
 
-    private void FacebookButton_Click(object sender, RoutedEventArgs e)
-    {
-        ExternalLinkHelper.Open(_socialLinksService.FacebookUrl);
-    }
-
-    private void TwitchButton_Click(object sender, RoutedEventArgs e)
-    {
-        ExternalLinkHelper.Open(_socialLinksService.TwitchUrl);
-    }
-
     private void DiscordButton_Click(object sender, RoutedEventArgs e)
     {
         ExternalLinkHelper.Open(_socialLinksService.DiscordUrl);

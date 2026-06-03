@@ -80,6 +80,7 @@ public sealed class SettingsRepository : ISettingsRepository
         var defaults = new LauncherSettings();
         settings.AuthServerUrl = defaults.AuthServerUrl;
         settings.NewsApiUrl = defaults.NewsApiUrl;
+        settings.NewsManifestUrl = defaults.NewsManifestUrl;
         settings.SavedAccounts ??= new List<LauncherAccountProfile>();
         settings.SavedAccounts = settings.SavedAccounts
             .Where(account => !string.IsNullOrWhiteSpace(account.Id))

@@ -164,6 +164,132 @@ public sealed class DownloadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StartDownloadAsyncPatchesChangedChunksInPlaceWithoutRebuildingArchive()
+    {
+        Directory.CreateDirectory(_installPath);
+        var oldContents = Encoding.ASCII.GetBytes("aaabbbccc");
+        var newContents = Encoding.ASCII.GetBytes("aaaXXXccc");
+        var localPath = Path.Combine(_installPath, "data.bin");
+        await File.WriteAllBytesAsync(localPath, oldContents);
+        var oldManifest = new GameManifest
+        {
+            Version = "old",
+            Files =
+            [
+                CreateChunkedFileEntry("data.bin", oldContents, 3)
+            ],
+            TotalSize = oldContents.Length
+        };
+        await File.WriteAllTextAsync(
+            Path.Combine(_installPath, "manifest.json"),
+            JsonSerializer.Serialize(oldManifest));
+        var newManifest = new GameManifest
+        {
+            Version = "new",
+            Files =
+            [
+                CreateChunkedFileEntry("data.bin", newContents, 3)
+            ],
+            TotalSize = newContents.Length
+        };
+        var storage = new ChunkRecordingCloudStorageService(newContents);
+        var service = new DownloadService(storage);
+
+        await service.StartDownloadAsync(newManifest, _installPath, CancellationToken.None);
+
+        var chunk = Assert.Single(storage.DownloadedChunks);
+        Assert.Equal(localPath, chunk.LocalPath);
+        Assert.Equal(newContents, await File.ReadAllBytesAsync(localPath));
+    }
+
+    [Fact]
+    public async Task StartDownloadAsyncDownloadsMissingChunkedFilesWithAutomaticParallelism()
+    {
+        Directory.CreateDirectory(_installPath);
+        var contents = Encoding.ASCII.GetBytes("aaaabbbbccccddddeeeeffffgggghhhh");
+        var manifest = new GameManifest
+        {
+            Version = "new",
+            Files =
+            [
+                CreateChunkedFileEntry("large.bin", contents, 4)
+            ],
+            TotalSize = contents.Length
+        };
+        var storage = new ParallelChunkRecordingCloudStorageService(contents);
+        var service = new DownloadService(storage);
+        var completed = false;
+        Exception? failed = null;
+        service.DownloadCompleted += (_, _) => completed = true;
+        service.DownloadFailed += (_, ex) => failed = ex;
+
+        await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
+
+        Assert.True(completed);
+        Assert.Null(failed);
+        Assert.False(storage.DownloadFileCalled);
+        Assert.True(storage.MaxConcurrentChunks >= 8);
+        Assert.Equal(contents, await File.ReadAllBytesAsync(Path.Combine(_installPath, "large.bin")));
+    }
+
+    [Fact]
+    public async Task StartDownloadAsyncDoesNotRejectDownloadedFilesWithMismatchedHash()
+    {
+        var fileContents = Encoding.UTF8.GetBytes("payload");
+        var storage = new RecordingCloudStorageService(fileContents);
+        var service = new DownloadService(storage);
+        var manifest = new GameManifest
+        {
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "client.exe",
+                    Hash = "intentionally-wrong",
+                    Size = fileContents.Length
+                }
+            ],
+            TotalSize = fileContents.Length
+        };
+        var completed = false;
+        Exception? failed = null;
+        service.DownloadCompleted += (_, _) => completed = true;
+        service.DownloadFailed += (_, ex) => failed = ex;
+
+        await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
+
+        Assert.True(completed);
+        Assert.Null(failed);
+        Assert.Equal(fileContents, await File.ReadAllBytesAsync(Path.Combine(_installPath, "client.exe")));
+    }
+
+    [Fact]
+    public async Task StartDownloadAsyncDownloadsSmallFilesConcurrently()
+    {
+        Directory.CreateDirectory(_installPath);
+        var files = Enumerable.Range(0, 8)
+            .Select(index => new FileEntry
+            {
+                Path = $"small-{index}.bin",
+                Hash = "unused",
+                Size = 1
+            })
+            .ToList();
+        var manifest = new GameManifest
+        {
+            Version = "new",
+            Files = files,
+            TotalSize = files.Sum(file => file.Size)
+        };
+        var storage = new ConcurrentFileCloudStorageService();
+        var service = new DownloadService(storage);
+
+        await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
+
+        Assert.True(storage.MaxConcurrentDownloads >= 8);
+    }
+
+    [Fact]
     public async Task CheckForUpdatesAsyncRethrowsCancellation()
     {
         var service = new GameService(
@@ -208,7 +334,8 @@ public sealed class DownloadServiceTests : IDisposable
             string localPath,
             long offset,
             long length,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            IProgress<long>? progress = null)
         {
             return Task.CompletedTask;
         }
@@ -266,6 +393,42 @@ public sealed class DownloadServiceTests : IDisposable
         }
     }
 
+    private sealed class ConcurrentFileCloudStorageService : FakeCloudStorageService
+    {
+        private int _activeDownloads;
+
+        public int MaxConcurrentDownloads { get; private set; }
+
+        public override async Task DownloadFileAsync(
+            string remotePath,
+            string localPath,
+            IProgress<DownloadProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            var active = Interlocked.Increment(ref _activeDownloads);
+            MaxConcurrentDownloads = Math.Max(MaxConcurrentDownloads, active);
+            try
+            {
+                await Task.Delay(25, cancellationToken);
+                var directory = Path.GetDirectoryName(localPath);
+                if (!string.IsNullOrWhiteSpace(directory))
+                    Directory.CreateDirectory(directory);
+
+                await File.WriteAllBytesAsync(localPath, [0], cancellationToken);
+                progress?.Report(new DownloadProgress
+                {
+                    FileName = Path.GetFileName(remotePath),
+                    BytesDownloaded = 1,
+                    TotalBytes = 1
+                });
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _activeDownloads);
+            }
+        }
+    }
+
     private sealed class ChunkRecordingCloudStorageService : FakeCloudStorageService
     {
         private readonly byte[] _remoteContents;
@@ -293,9 +456,10 @@ public sealed class DownloadServiceTests : IDisposable
             string localPath,
             long offset,
             long length,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            IProgress<long>? progress = null)
         {
-            DownloadedChunks.Add(new DownloadedChunk(remotePath, offset, length));
+            DownloadedChunks.Add(new DownloadedChunk(remotePath, localPath, offset, length));
             var directory = Path.GetDirectoryName(localPath);
             if (!string.IsNullOrWhiteSpace(directory))
                 Directory.CreateDirectory(directory);
@@ -305,6 +469,62 @@ public sealed class DownloadServiceTests : IDisposable
             await stream.WriteAsync(
                 _remoteContents.AsMemory((int)offset, (int)length),
                 cancellationToken);
+            progress?.Report(length);
+        }
+    }
+
+    private sealed class ParallelChunkRecordingCloudStorageService : FakeCloudStorageService
+    {
+        private readonly byte[] _remoteContents;
+        private int _activeChunks;
+
+        public ParallelChunkRecordingCloudStorageService(byte[] remoteContents)
+        {
+            _remoteContents = remoteContents;
+        }
+
+        public bool DownloadFileCalled { get; private set; }
+        public int MaxConcurrentChunks { get; private set; }
+
+        public override Task DownloadFileAsync(
+            string remotePath,
+            string localPath,
+            IProgress<DownloadProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            DownloadFileCalled = true;
+            throw new InvalidOperationException("Full file download should not be used for chunked full downloads.");
+        }
+
+        public override async Task DownloadChunkAsync(
+            string remotePath,
+            string localPath,
+            long offset,
+            long length,
+            CancellationToken cancellationToken = default,
+            IProgress<long>? progress = null)
+        {
+            var active = Interlocked.Increment(ref _activeChunks);
+            MaxConcurrentChunks = Math.Max(MaxConcurrentChunks, active);
+            try
+            {
+                await Task.Delay(25, cancellationToken);
+
+                var directory = Path.GetDirectoryName(localPath);
+                if (!string.IsNullOrWhiteSpace(directory))
+                    Directory.CreateDirectory(directory);
+
+                await using var stream = new FileStream(localPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite);
+                stream.Seek(offset, SeekOrigin.Begin);
+                await stream.WriteAsync(
+                    _remoteContents.AsMemory((int)offset, (int)length),
+                    cancellationToken);
+                progress?.Report(length);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _activeChunks);
+            }
         }
     }
 
@@ -393,7 +613,7 @@ public sealed class DownloadServiceTests : IDisposable
         }
     }
 
-    private sealed record DownloadedChunk(string RemotePath, long Offset, long Length);
+    private sealed record DownloadedChunk(string RemotePath, string LocalPath, long Offset, long Length);
 
     private static FileEntry CreateChunkedFileEntry(string path, byte[] contents, int chunkSize)
     {
@@ -423,4 +643,5 @@ public sealed class DownloadServiceTests : IDisposable
     {
         return Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
     }
+
 }

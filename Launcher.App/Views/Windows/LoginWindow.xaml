@@ -703,26 +703,8 @@
                             Margin="22,542,0,0"
                             Panel.ZIndex="4">
                     <Button Style="{StaticResource SocialIconButtonStyle}"
-                            Width="9"
-                            Height="15"
-                            Click="FacebookButton_Click">
-                        <Image Source="/images/login/facebook.png"
-                               Width="9"
-                               Height="15" />
-                    </Button>
-                    <Button Style="{StaticResource SocialIconButtonStyle}"
-                            Width="14"
-                            Height="15"
-                            Margin="12,0,0,0"
-                            Click="TwitchButton_Click">
-                        <Image Source="/images/login/twitch.png"
-                               Width="14"
-                               Height="15" />
-                    </Button>
-                    <Button Style="{StaticResource SocialIconButtonStyle}"
                             Width="15"
                             Height="15"
-                            Margin="12,0,0,0"
                             Click="DiscordButton_Click">
                         <Image Source="/images/login/discord.png"
                                Width="15"

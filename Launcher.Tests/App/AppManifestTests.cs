@@ -3,7 +3,7 @@ namespace Launcher.Tests.App;
 public sealed class AppManifestTests
 {
     [Fact]
-    public void LauncherRequestsAdministratorElevation()
+    public void LauncherRequiresAdministrator()
     {
         var manifest = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "app.manifest"));
 

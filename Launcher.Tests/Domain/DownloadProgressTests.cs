@@ -23,4 +23,16 @@ public sealed class DownloadProgressTests
 
         Assert.Equal("1.5 KB", progress.FormattedTotal);
     }
+
+    [Fact]
+    public void FormattedRemainingUsesBytesLeftOverTotalBytes()
+    {
+        var progress = new DownloadProgress
+        {
+            BytesDownloaded = 2L * 1024 * 1024 * 1024,
+            TotalBytes = 8L * 1024 * 1024 * 1024
+        };
+
+        Assert.Equal("6 GB", progress.FormattedRemaining);
+    }
 }
