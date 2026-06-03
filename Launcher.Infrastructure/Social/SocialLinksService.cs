@@ -17,8 +17,6 @@ public class SocialLinksService : ISocialLinksService
         _links = LoadLinks();
     }
 
-    public string FacebookUrl => _links.Facebook;
-    public string TwitchUrl => _links.Twitch;
     public string DiscordUrl => _links.Discord;
     public string WebsiteUrl => _links.Website;
 
@@ -41,8 +39,6 @@ public class SocialLinksService : ISocialLinksService
 
             return new SocialLinksSettings
             {
-                Facebook = Normalize(parsed.Facebook, defaults.Facebook),
-                Twitch = Normalize(parsed.Twitch, defaults.Twitch),
                 Discord = Normalize(parsed.Discord, defaults.Discord),
                 Website = Normalize(parsed.Website, defaults.Website)
             };

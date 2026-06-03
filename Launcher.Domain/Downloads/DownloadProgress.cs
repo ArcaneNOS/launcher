@@ -17,6 +17,8 @@ public sealed class DownloadProgress
     public string FormattedSpeed => FormatBytes(SpeedBytesPerSecond) + "/s";
     public string FormattedDownloaded => FormatBytes(BytesDownloaded);
     public string FormattedTotal => FormatBytes(TotalBytes);
+    public long RemainingBytes => Math.Max(0, TotalBytes - BytesDownloaded);
+    public string FormattedRemaining => FormatBytes(RemainingBytes);
 
     private static string FormatBytes(double bytes)
     {

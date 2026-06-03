@@ -55,6 +55,56 @@ public sealed class HomePageXamlTests
     }
 
     [Fact]
+    public void HomePageOnlyShowsDiscordSocialButton()
+    {
+        var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml"));
+        var codeBehind = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml.cs"));
+
+        Assert.Contains("DiscordButton_Click", xaml);
+        Assert.Contains("/images/launcher/discord_.png", xaml);
+        Assert.DoesNotContain("FacebookButton_Click", xaml);
+        Assert.DoesNotContain("TwitchButton_Click", xaml);
+        Assert.DoesNotContain("/images/launcher/facebook.png", xaml);
+        Assert.DoesNotContain("/images/launcher/twitch.png", xaml);
+        Assert.DoesNotContain("FacebookButton_Click", codeBehind);
+        Assert.DoesNotContain("TwitchButton_Click", codeBehind);
+    }
+
+    [Fact]
+    public void HomePageKeepsNewsSeparatorFixedBelowNewsImage()
+    {
+        var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml"));
+        var newsTextPanelStart = xaml.IndexOf("x:Name=\"NewsTextPanel\"", StringComparison.Ordinal);
+        var separatorStart = xaml.IndexOf("x:Name=\"NewsSeparatorLine\"", StringComparison.Ordinal);
+
+        Assert.True(newsTextPanelStart >= 0);
+        var newsTextPanelEnd = xaml.IndexOf("</StackPanel>", newsTextPanelStart, StringComparison.Ordinal);
+        Assert.True(newsTextPanelEnd > newsTextPanelStart);
+        Assert.True(separatorStart >= 0);
+        Assert.True(separatorStart > newsTextPanelEnd);
+
+        var separatorXaml = xaml[separatorStart..xaml.IndexOf("/>", separatorStart, StringComparison.Ordinal)];
+        Assert.Contains("Grid.RowSpan=\"2\"", separatorXaml);
+        Assert.Contains("VerticalAlignment=\"Top\"", separatorXaml);
+        Assert.Contains("Width=\"983\"", separatorXaml);
+        Assert.Contains("Margin=\"59,463,0,0\"", separatorXaml);
+    }
+
+    [Fact]
+    public void HomePageDisplaysNewsImageAtSixteenByNineWithoutStretching()
+    {
+        var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml"));
+        var imageStart = xaml.IndexOf("Source=\"{Binding LatestNewsImageUrl}\"", StringComparison.Ordinal);
+
+        Assert.True(imageStart >= 0);
+
+        var imageXaml = xaml[imageStart..xaml.IndexOf("/>", imageStart, StringComparison.Ordinal)];
+        Assert.Contains("Stretch=\"UniformToFill\"", imageXaml);
+        Assert.Contains("ClipToBounds=\"True\"", xaml);
+        Assert.Contains("<RowDefinition Height=\"184\" />", xaml);
+    }
+
+    [Fact]
     public void HomePagePlayButtonUsesAnimatedStartHoverWithoutBlueDownloadHover()
     {
         var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml"));

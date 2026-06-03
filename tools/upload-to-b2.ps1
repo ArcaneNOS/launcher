@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory=$true)]
     [string]$GameFolder,
 
-    [switch]$DryRun
+    [switch]$DryRun,
+    [switch]$IncludeConfigDat
 )
 
 # Backblaze B2 Configuration
@@ -29,7 +30,9 @@ $env:AWS_SECRET_ACCESS_KEY = $SecretAccessKey
 function New-CleanUploadStage {
     param(
         [Parameter(Mandatory=$true)]
-        [string]$SourceFolder
+        [string]$SourceFolder,
+
+        [switch]$IncludeConfigDat
     )
 
     $stageRoot = Join-Path $env:TEMP ("arcane-client-upload-stage-" + [Guid]::NewGuid().ToString("N"))
@@ -40,6 +43,11 @@ function New-CleanUploadStage {
     $excluded = 0
     Get-ChildItem -LiteralPath $SourceFolder -Recurse -File -Force | ForEach-Object {
         $relativePath = $_.FullName.Substring($SourceFolder.Length + 1)
+        if (-not $IncludeConfigDat -and $relativePath.Replace('\', '/') -ieq 'Config.dat') {
+            $excluded++
+            return
+        }
+
         if (Test-ExcludedClientFile -File $_ -RelativePath $relativePath -Context $exclusionContext -ExcludeManifest:$false) {
             $excluded++
             return
@@ -94,10 +102,15 @@ if (-not (Test-Path $manifestPath)) {
     }
 }
 
-$stage = New-CleanUploadStage -SourceFolder $GameFolder
+$stage = New-CleanUploadStage -SourceFolder $GameFolder -IncludeConfigDat:$IncludeConfigDat
 Write-Host "Staged clean client payload: $($stage.Path)"
 Write-Host "Staged files: $($stage.Linked)"
 Write-Host "Excluded local-only/launcher files: $($stage.Excluded)"
+if ($IncludeConfigDat) {
+    Write-Host "Config.dat upload: included"
+} else {
+    Write-Host "Config.dat upload: left untouched on CDN"
+}
 Write-Host ""
 
 # Build the sync command
@@ -108,6 +121,10 @@ $syncArgs = @(
     "--endpoint-url", $Endpoint,
     "--delete"
 )
+
+if (-not $IncludeConfigDat) {
+    $syncArgs += @("--exclude", "Config.dat")
+}
 
 if ($DryRun) {
     $syncArgs += "--dryrun"

@@ -197,6 +197,43 @@ public sealed class GameServiceUpdateModeTests : IDisposable
     }
 
     [Fact]
+    public async Task VerifyIntegrityAcceptsFilesWhenSizeMatchesEvenIfManifestHashDiffers()
+    {
+        Directory.CreateDirectory(_installPath);
+        var localPath = Path.Combine(_installPath, "data/current.bin");
+        Directory.CreateDirectory(Path.GetDirectoryName(localPath)!);
+        await File.WriteAllTextAsync(localPath, "game");
+        var manifest = new GameManifest
+        {
+            Version = "1.0.0",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "data/current.bin",
+                    Hash = "intentionally-wrong",
+                    Size = 4
+                }
+            ]
+        };
+        var service = new GameService(
+            new ReturningCloudStorageService(manifest),
+            new FakeDownloadService(),
+            new FakeSettingsRepository(new LauncherSettings
+            {
+                InstallPath = _installPath,
+                GameUpdatesEnabled = true
+            }),
+            new FakeGameforgeLauncherEmulatorFactory(),
+            new FakeGameClientLifetimeMonitor());
+
+        var valid = await service.VerifyIntegrityAsync(cancellationToken: CancellationToken.None);
+
+        Assert.True(valid);
+        Assert.Empty(service.GameInfo.LastErrorMessage);
+    }
+
+    [Fact]
     public async Task LaunchUnlocksWhenProcessExitsBeforeLifetimePipeConnects()
     {
         Directory.CreateDirectory(_installPath);
@@ -275,7 +312,8 @@ public sealed class GameServiceUpdateModeTests : IDisposable
             string localPath,
             long offset,
             long length,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            IProgress<long>? progress = null)
         {
             throw new UnreachableException();
         }
@@ -319,7 +357,8 @@ public sealed class GameServiceUpdateModeTests : IDisposable
             string localPath,
             long offset,
             long length,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            IProgress<long>? progress = null)
         {
             throw new UnreachableException();
         }
@@ -363,7 +402,8 @@ public sealed class GameServiceUpdateModeTests : IDisposable
             string localPath,
             long offset,
             long length,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            IProgress<long>? progress = null)
         {
             throw new UnreachableException();
         }
