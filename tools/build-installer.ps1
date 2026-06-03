@@ -4,7 +4,6 @@ param(
     [string]$Configuration = "Release",
     [string]$InnoSetupCompilerPath,
     [switch]$SkipLauncherBuild,
-    [switch]$SkipRuntimeDownload,
     [switch]$SkipCompile,
     [switch]$ObfuscateLauncher,
     [string]$SignToolPath,
@@ -14,18 +13,12 @@ param(
 
 $ErrorActionPreference = "Stop"
 
-$runtimeVersion = "8.0.27"
-$runtimeInstallerName = "windowsdesktop-runtime-8.0.27-win-x64.exe"
-$runtimeDownloadUrl = "https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/8.0.27/windowsdesktop-runtime-8.0.27-win-x64.exe"
-
 $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
-$releaseDir = Join-Path $repoRoot "Launcher.App\bin\$Configuration\net8.0-windows"
 $artifactRoot = Join-Path $repoRoot "artifacts\installer"
+$launcherPublishDir = Join-Path $artifactRoot "launcher-publish"
 $payloadDir = Join-Path $artifactRoot "payload"
-$redistDir = Join-Path $artifactRoot "redist"
 $outputDir = Join-Path $artifactRoot "output"
 $installerScript = Join-Path $repoRoot "installer\ArcaneInstaller.iss"
-$runtimeInstallerPath = Join-Path $redistDir $runtimeInstallerName
 
 function Resolve-InnoSetupCompiler {
     param([string]$RequestedPath)
@@ -98,45 +91,70 @@ function Reset-Directory {
     New-Item -ItemType Directory -Path $resolvedPath -Force | Out-Null
 }
 
-New-Item -ItemType Directory -Path $artifactRoot, $redistDir, $outputDir -Force | Out-Null
+New-Item -ItemType Directory -Path $artifactRoot, $outputDir -Force | Out-Null
 
 if (-not $SkipLauncherBuild) {
-    $buildArgs = @(
-        "build",
+    Reset-Directory -Path $launcherPublishDir
+    $publishArgs = @(
+        "publish",
         (Join-Path $repoRoot "Launcher.App\Launcher.App.csproj"),
         "-c",
         $Configuration,
+        "-r",
+        "win-x64",
+        "--self-contained",
+        "true",
+        "-o",
+        $launcherPublishDir,
         "-v",
-        "minimal"
+        "minimal",
+        "-p:SelfContained=true",
+        "-p:PublishSingleFile=false",
+        "-p:EnableCompressionInSingleFile=false",
+        "-p:UseAppHost=true",
+        "-p:IncludeNativeLibrariesForSelfExtract=false",
+        "-p:PublishTrimmed=false",
+        "-p:PublishReadyToRun=false",
+        "-p:DebugType=none",
+        "-p:DebugSymbols=false"
     )
 
     if (-not $ObfuscateLauncher) {
-        $buildArgs += "-p:SkipObfuscation=true"
-        $buildArgs += "-p:SkipIntegrityCheck=true"
+        $publishArgs += "-p:SkipObfuscation=true"
+        $publishArgs += "-p:SkipIntegrityCheck=true"
     }
 
-    & dotnet @buildArgs
+    & dotnet @publishArgs
     if ($LASTEXITCODE -ne 0) {
-        throw "Launcher build failed."
-    }
-
-    $resolvedArcaneRoot = (Resolve-Path -LiteralPath $ArcaneRoot).Path
-    Get-ChildItem -LiteralPath $releaseDir -Force | ForEach-Object {
-        Copy-Item -LiteralPath $_.FullName -Destination $resolvedArcaneRoot -Recurse -Force
+        throw "Launcher publish failed."
     }
 }
 
-& (Join-Path $PSScriptRoot "prepare-installer-payload.ps1") `
-    -SourceRoot $ArcaneRoot `
-    -OutputDir $payloadDir
-
-if (-not $SkipRuntimeDownload -and -not (Test-Path -LiteralPath $runtimeInstallerPath -PathType Leaf)) {
-    Write-Host "Downloading Microsoft .NET Desktop Runtime $runtimeVersion x64..."
-    Invoke-WebRequest -Uri $runtimeDownloadUrl -OutFile $runtimeInstallerPath
+if (-not (Test-Path -LiteralPath (Join-Path $launcherPublishDir "Arcane.App.exe") -PathType Leaf)) {
+    throw "Published launcher was not found: $(Join-Path $launcherPublishDir "Arcane.App.exe")"
 }
 
-if (-not (Test-Path -LiteralPath $runtimeInstallerPath -PathType Leaf)) {
-    throw "Missing runtime prerequisite: $runtimeInstallerPath"
+$requiredSelfContainedFiles = @(
+    "Arcane.App.dll",
+    "Arcane.App.runtimeconfig.json",
+    "coreclr.dll",
+    "hostfxr.dll",
+    "hostpolicy.dll",
+    "System.Private.CoreLib.dll",
+    "WindowsBase.dll",
+    "PresentationFramework.dll"
+)
+
+foreach ($requiredFile in $requiredSelfContainedFiles) {
+    $requiredPath = Join-Path $launcherPublishDir $requiredFile
+    if (-not (Test-Path -LiteralPath $requiredPath -PathType Leaf)) {
+        throw "Self-contained launcher publish is missing required runtime file: $requiredPath"
+    }
+}
+
+Reset-Directory -Path $payloadDir
+Get-ChildItem -LiteralPath $launcherPublishDir -Force | ForEach-Object {
+    Copy-Item -LiteralPath $_.FullName -Destination $payloadDir -Recurse -Force
 }
 
 Invoke-CodeSign -Path (Join-Path $payloadDir "Arcane.App.exe")
@@ -155,7 +173,6 @@ if (-not $iscc) {
 
 & $iscc `
     "/DPayloadDir=$payloadDir" `
-    "/DRedistDir=$redistDir" `
     "/DOutputDir=$outputDir" `
     $installerScript
 if ($LASTEXITCODE -ne 0) {

@@ -294,6 +294,36 @@ public sealed class CdnCloudStorageTests : IDisposable
         Assert.Equal(2, handler.Requests.Count);
     }
 
+    [Fact]
+    public async Task DownloadChunkAsyncAllowsParallelWritesToDifferentRangesOfSameFile()
+    {
+        ClearStorageEnvironment();
+        Directory.CreateDirectory(_tempPath);
+        var destination = Path.Combine(_tempPath, "file.dat");
+        using var handler = new RecordingHandler(request =>
+        {
+            var range = Assert.Single(request.Headers.Range?.Ranges ?? []);
+            var from = range.From ?? 0;
+            var payload = from == 0
+                ? Encoding.UTF8.GetBytes("abc")
+                : Encoding.UTF8.GetBytes("def");
+            var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = new SlowByteArrayContent(payload)
+            };
+            response.Content.Headers.ContentRange = new ContentRangeHeaderValue(from, from + payload.Length - 1, 6);
+            return response;
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(httpClient);
+
+        await Task.WhenAll(
+            storage.DownloadChunkAsync("client/file.dat", destination, 0, 3, CancellationToken.None),
+            storage.DownloadChunkAsync("client/file.dat", destination, 3, 3, CancellationToken.None));
+
+        Assert.Equal("abcdef", await File.ReadAllTextAsync(destination));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempPath))
@@ -364,6 +394,94 @@ public sealed class CdnCloudStorageTests : IDisposable
         protected override Task<Stream> CreateContentReadStreamAsync()
         {
             return Task.FromResult<Stream>(new InterruptingStream(_bytesBeforeFailure));
+        }
+    }
+
+    private sealed class SlowByteArrayContent : HttpContent
+    {
+        private readonly byte[] _bytes;
+
+        public SlowByteArrayContent(byte[] bytes)
+        {
+            _bytes = bytes;
+            Headers.ContentLength = bytes.Length;
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            throw new NotSupportedException();
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = _bytes.Length;
+            return true;
+        }
+
+        protected override Task<Stream> CreateContentReadStreamAsync()
+        {
+            return Task.FromResult<Stream>(new SlowReadStream(_bytes));
+        }
+    }
+
+    private sealed class SlowReadStream : Stream
+    {
+        private readonly byte[] _bytes;
+        private int _position;
+
+        public SlowReadStream(byte[] bytes)
+        {
+            _bytes = bytes;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => _bytes.Length;
+
+        public override long Position
+        {
+            get => _position;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_position >= _bytes.Length)
+                return 0;
+
+            Thread.Sleep(25);
+            buffer[offset] = _bytes[_position++];
+            return 1;
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_position >= _bytes.Length)
+                return 0;
+
+            await Task.Delay(25, cancellationToken);
+            buffer.Span[0] = _bytes[_position++];
+            return 1;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void SetLength(long value)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
         }
     }
 

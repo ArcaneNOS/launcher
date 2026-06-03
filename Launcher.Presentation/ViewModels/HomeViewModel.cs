@@ -153,7 +153,7 @@ public partial class HomeViewModel : ViewModelBase
     }
 
     public string DisplayDownloadTotalSize => DownloadProgress is { TotalBytes: > 0 }
-        ? DownloadProgress.FormattedTotal
+        ? DownloadProgress.FormattedRemaining
         : ShowDownloadProgress ? _localization["Download.Calculating"] : _localization["Common.None"];
 
     public string DisplayDownloadSpeed => DownloadProgress is { SpeedBytesPerSecond: > 0 }
@@ -648,6 +648,7 @@ public partial class HomeViewModel : ViewModelBase
         await SyncLinkedSecondAccountAsync();
         UpdatePlayButton();
         UpdateSecondAccountButton();
+        IsHomeReady = true;
         RefreshLatestNewsInBackground();
 
         using var delayCts = new CancellationTokenSource();

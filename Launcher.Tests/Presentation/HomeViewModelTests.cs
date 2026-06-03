@@ -131,7 +131,7 @@ public sealed class HomeViewModelTests
     }
 
     [Fact]
-    public async Task InitializeKeepsHomeHiddenUntilBackgroundNewsCompletes()
+    public async Task InitializeShowsHomeBeforeBackgroundNewsCompletes()
     {
         var settings = new FakeSettingsRepository(new LauncherSettings
         {
@@ -158,7 +158,7 @@ public sealed class HomeViewModelTests
         await viewModel.InitializeAsync();
 
         Assert.True(viewModel.IsNewsLoading);
-        Assert.False(viewModel.IsHomeReady);
+        Assert.True(viewModel.IsHomeReady);
 
         newsService.Complete(
         [
@@ -210,6 +210,22 @@ public sealed class HomeViewModelTests
         Assert.Equal("0.0%", viewModel.DisplayDownloadPercent);
         Assert.Equal("Calculating...", viewModel.DisplayDownloadSpeed);
         Assert.True(viewModel.DisplayDownloadProgressPercentage > 0);
+    }
+
+    [Fact]
+    public void DownloadProgressSizeDisplaysRemainingBytes()
+    {
+        var viewModel = CreateViewModel(new FakeGameService(GameState.Downloading));
+
+        viewModel.GameInfo = new GameInfo { State = GameState.Downloading };
+        viewModel.DownloadProgress = new DownloadProgress
+        {
+            FileName = "NSmpData09.NOS",
+            BytesDownloaded = 2L * 1024 * 1024 * 1024,
+            TotalBytes = 8L * 1024 * 1024 * 1024
+        };
+
+        Assert.Equal("6 GB", viewModel.DisplayDownloadTotalSize);
     }
 
     [Fact]
@@ -955,6 +971,7 @@ public sealed class HomeViewModelTests
                     .ToList(),
                 AuthServerUrl = settings.AuthServerUrl,
                 NewsApiUrl = settings.NewsApiUrl,
+                NewsManifestUrl = settings.NewsManifestUrl,
                 GameLanguage = settings.GameLanguage,
                 FullScreen = settings.FullScreen,
                 GraphicsMode = settings.GraphicsMode,

@@ -2,14 +2,9 @@
 #define MyAppPublisher "ArcaneGN"
 #define MyAppURL "https://arcanegn.com"
 #define MyAppExeName "Arcane.App.exe"
-#define DotNetRuntimeInstaller "windowsdesktop-runtime-8.0.27-win-x64.exe"
 
 #ifndef PayloadDir
 #define PayloadDir "..\artifacts\installer\payload"
-#endif
-
-#ifndef RedistDir
-#define RedistDir "..\artifacts\installer\redist"
 #endif
 
 #ifndef OutputDir
@@ -26,6 +21,7 @@ AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 DefaultDirName={sd}\Arcane
 DirExistsWarning=no
+DisableDirPage=no
 DisableProgramGroupPage=yes
 OutputDir={#OutputDir}
 OutputBaseFilename=ArcaneSetup
@@ -33,8 +29,8 @@ SetupIconFile=..\Launcher.App\app.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2
 SolidCompression=yes
-; Base-only installer (launcher + .NET runtime ~70 MB); the launcher downloads the game from
-; the CDN on first run, so disk spanning is unnecessary -> single ArcaneSetup.exe.
+; Base-only installer with a self-contained launcher payload; the launcher downloads
+; the game from the CDN on first run, so disk spanning is unnecessary -> single ArcaneSetup.exe.
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -51,54 +47,64 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Dirs]
 Name: "{app}"; Permissions: users-modify
 
+[InstallDelete]
+; Remove stale launcher/runtime sidecars from older builds before copying the clean
+; self-contained launcher payload.
+Type: files; Name: "{app}\Arcane.*.dll*"
+Type: files; Name: "{app}\Arcane.App.deps.json"
+Type: files; Name: "{app}\Arcane.App.runtimeconfig.json"
+Type: files; Name: "{app}\CommunityToolkit.Mvvm.dll"
+Type: files; Name: "{app}\NuGet.Versioning.dll"
+Type: files; Name: "{app}\Velopack.dll"
+Type: files; Name: "{app}\Wpf.Ui*.dll"
+Type: files; Name: "{app}\System.dll"
+Type: files; Name: "{app}\System.*.dll"
+Type: files; Name: "{app}\Microsoft.*.dll"
+Type: files; Name: "{app}\Presentation*.dll"
+Type: files; Name: "{app}\WindowsBase.dll"
+Type: files; Name: "{app}\Accessibility.dll"
+Type: files; Name: "{app}\api-ms-win-*.dll"
+Type: files; Name: "{app}\clretwrc.dll"
+Type: files; Name: "{app}\clrgc.dll"
+Type: files; Name: "{app}\clrjit.dll"
+Type: files; Name: "{app}\coreclr.dll"
+Type: files; Name: "{app}\createdump.exe"
+Type: files; Name: "{app}\D3DCompiler_47_cor3.dll"
+Type: files; Name: "{app}\DirectWriteForwarder.dll"
+Type: files; Name: "{app}\hostfxr.dll"
+Type: files; Name: "{app}\hostpolicy.dll"
+Type: files; Name: "{app}\mscordaccore*.dll"
+Type: files; Name: "{app}\mscordbi.dll"
+Type: files; Name: "{app}\mscorlib.dll"
+Type: files; Name: "{app}\mscorrc.dll"
+Type: files; Name: "{app}\msquic.dll"
+Type: files; Name: "{app}\netstandard.dll"
+Type: files; Name: "{app}\PenImc_cor3.dll"
+Type: files; Name: "{app}\PresentationNative_cor3.dll"
+Type: files; Name: "{app}\vcruntime140_cor3.dll"
+Type: files; Name: "{app}\wpfgfx_cor3.dll"
+Type: filesandordirs; Name: "{app}\runtimes"
+Type: filesandordirs; Name: "{app}\cs"
+Type: filesandordirs; Name: "{app}\de"
+Type: filesandordirs; Name: "{app}\es"
+Type: filesandordirs; Name: "{app}\fr"
+Type: filesandordirs; Name: "{app}\it"
+Type: filesandordirs; Name: "{app}\ja"
+Type: filesandordirs; Name: "{app}\ko"
+Type: filesandordirs; Name: "{app}\pl"
+Type: filesandordirs; Name: "{app}\pt-BR"
+Type: filesandordirs; Name: "{app}\ru"
+Type: filesandordirs; Name: "{app}\tr"
+Type: filesandordirs; Name: "{app}\zh-Hans"
+Type: filesandordirs; Name: "{app}\zh-Hant"
+
 [Files]
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#RedistDir}\{#DotNetRuntimeInstaller}"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: NeedsWindowsDesktopRuntime8
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{tmp}\{#DotNetRuntimeInstaller}"; Parameters: "/install /quiet /norestart"; StatusMsg: "Installing Microsoft .NET 8 Desktop Runtime..."; Flags: waituntilterminated; Check: NeedsWindowsDesktopRuntime8
 Filename: "{app}\{#MyAppExeName}"; Parameters: "--configure-install-path ""{app}"""; StatusMsg: "Configuring Arcane Launcher..."; Flags: runhidden waituntilterminated
-Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent unchecked
-
-[Code]
-function StartsWith(Value: string; Prefix: string): Boolean;
-begin
-  Result := Copy(Value, 1, Length(Prefix)) = Prefix;
-end;
-
-function RegistryHasWindowsDesktopRuntime8(RootKey: Integer): Boolean;
-var
-  ValueNames: TArrayOfString;
-  Index: Integer;
-begin
-  Result := False;
-  if RegGetValueNames(
-       RootKey,
-       'SOFTWARE\dotnet\Setup\InstalledVersions\x64\sharedfx\Microsoft.WindowsDesktop.App',
-       ValueNames) then
-  begin
-    for Index := 0 to GetArrayLength(ValueNames) - 1 do
-    begin
-      if StartsWith(ValueNames[Index], '8.0.') then
-      begin
-        Result := True;
-        Exit;
-      end;
-    end;
-  end;
-end;
-
-function HasWindowsDesktopRuntime8(): Boolean;
-begin
-  Result := RegistryHasWindowsDesktopRuntime8(HKLM64) or
-            RegistryHasWindowsDesktopRuntime8(HKLM32);
-end;
-
-function NeedsWindowsDesktopRuntime8(): Boolean;
-begin
-  Result := not HasWindowsDesktopRuntime8();
-end;
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch {#MyAppName}"; Flags: nowait postinstall skipifsilent unchecked shellexec

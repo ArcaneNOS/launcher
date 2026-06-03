@@ -41,6 +41,22 @@ public sealed class SettingsOverlayXamlTests
     }
 
     [Fact]
+    public void MainWindowAccountDropdownShowsWebsiteAboveLogout()
+    {
+        var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "MainWindow.xaml"));
+
+        var websiteIndex = xaml.IndexOf("x:Name=\"WebsiteDropdownButton\"", StringComparison.Ordinal);
+        var logoutIndex = xaml.IndexOf("x:Name=\"LogoutDropdownButton\"", StringComparison.Ordinal);
+
+        Assert.True(websiteIndex >= 0, "Website dropdown button is missing.");
+        Assert.True(logoutIndex >= 0, "Logout dropdown button is missing.");
+        Assert.True(websiteIndex < logoutIndex, "Website dropdown button should be declared before Logout.");
+        Assert.True(
+            ExtractTopMargin(xaml, "WebsiteDropdownButton") < ExtractTopMargin(xaml, "LogoutDropdownButton"),
+            "Website dropdown button should be positioned above Logout.");
+    }
+
+    [Fact]
     public void SettingsOverlayExposesOnlyLinkedAccountManagement()
     {
         var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "MainWindow.xaml"));
@@ -114,5 +130,28 @@ public sealed class SettingsOverlayXamlTests
         }
 
         throw new InvalidOperationException("Could not find repository root.");
+    }
+
+    private static double ExtractTopMargin(string xaml, string elementName)
+    {
+        var marker = $"x:Name=\"{elementName}\"";
+        var start = xaml.IndexOf(marker, StringComparison.Ordinal);
+        Assert.True(start >= 0, $"{elementName} is missing.");
+
+        var end = xaml.IndexOf("</Button>", start, StringComparison.Ordinal);
+        Assert.True(end > start, $"{elementName} button closing tag is missing.");
+
+        var button = xaml[start..end];
+        const string marginMarker = "Margin=\"";
+        var marginStart = button.IndexOf(marginMarker, StringComparison.Ordinal);
+        Assert.True(marginStart >= 0, $"{elementName} margin is missing.");
+
+        var valueStart = marginStart + marginMarker.Length;
+        var valueEnd = button.IndexOf('"', valueStart);
+        Assert.True(valueEnd > valueStart, $"{elementName} margin value is malformed.");
+
+        var parts = button[valueStart..valueEnd].Split(',');
+        Assert.True(parts.Length == 4, $"{elementName} margin should have four values.");
+        return double.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
     }
 }

@@ -18,7 +18,8 @@ public interface ICloudStorageService
         string localPath,
         long offset,
         long length,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        IProgress<long>? progress = null);
 
     Task<bool> FileExistsAsync(string remotePath, CancellationToken cancellationToken = default);
 

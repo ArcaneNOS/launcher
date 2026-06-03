@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Security.Cryptography;
 using System.Text.Json;
 using Launcher.Application.Abstractions;
 using Launcher.Domain;
@@ -201,8 +200,7 @@ public class GameService : IGameService
                 continue;
             }
 
-            var localHash = await ComputeFileHashAsync(localPath, cancellationToken);
-            if (!localHash.Equals(file.Hash, StringComparison.OrdinalIgnoreCase))
+            if (!TryGetLocalLength(localPath, out var localLength) || localLength != file.Size)
                 allValid = false;
 
             verifiedFiles++;
@@ -415,16 +413,6 @@ public class GameService : IGameService
         File.WriteAllText(manifestPath, json);
     }
 
-    private static async Task<string> ComputeFileHashAsync(
-        string filePath,
-        CancellationToken cancellationToken = default)
-    {
-        using var sha256 = SHA256.Create();
-        await using var stream = File.OpenRead(filePath);
-        var hash = await sha256.ComputeHashAsync(stream, cancellationToken);
-        return Convert.ToHexString(hash).ToLowerInvariant();
-    }
-
     private static bool HasMissingOrSizeChangedFiles(
         string installPath,
         GameManifest manifest)
@@ -432,28 +420,35 @@ public class GameService : IGameService
         foreach (var file in manifest.Files)
         {
             var localPath = Path.Combine(installPath, file.Path);
-            if (!File.Exists(localPath))
+            if (!TryGetLocalLength(localPath, out var localLength))
                 return true;
-
-            long localLength;
-            try
-            {
-                localLength = new FileInfo(localPath).Length;
-            }
-            catch (IOException)
-            {
-                return true;
-            }
-            catch (UnauthorizedAccessException)
-            {
-                return true;
-            }
 
             if (localLength != file.Size)
                 return true;
         }
 
         return false;
+    }
+
+    private static bool TryGetLocalLength(string localPath, out long localLength)
+    {
+        localLength = 0;
+        if (!File.Exists(localPath))
+            return false;
+
+        try
+        {
+            localLength = new FileInfo(localPath).Length;
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static void NormalizeInstallPath(LauncherSettings settings)
