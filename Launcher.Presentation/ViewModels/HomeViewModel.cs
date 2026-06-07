@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Launcher.Application.Abstractions;
 using Launcher.Application.Auth;
+using Launcher.Application.Common;
 using Launcher.Application.Game;
 using Launcher.Domain;
 using Launcher.Domain.Accounts;
@@ -491,10 +492,7 @@ public partial class HomeViewModel : ViewModelBase
                 if (string.IsNullOrWhiteSpace(username))
                     return;
 
-                var createResult = await _createLinkedAccountUseCase.ExecuteAsync(
-                    _currentToken ?? string.Empty,
-                    _currentAccountNumericId.Value,
-                    username);
+                var createResult = await CreateLinkedAccountWithSessionRefreshAsync(username);
                 if (!createResult.Success)
                 {
                     var message = createResult.Error?.Message ?? _localization["Login.ConnectionError"];
@@ -544,6 +542,56 @@ public partial class HomeViewModel : ViewModelBase
         finally
         {
             IsSecondAccountBusy = false;
+        }
+    }
+
+    private async Task<ApplicationResult<AuthResult>> CreateLinkedAccountWithSessionRefreshAsync(string username)
+    {
+        var createResult = await _createLinkedAccountUseCase.ExecuteAsync(
+            _currentToken ?? string.Empty,
+            _currentAccountNumericId!.Value,
+            username);
+
+        if (createResult.Success || !ShouldRefreshOwnerSessionForLinkedAccount(createResult.Error?.Code))
+            return createResult;
+
+        var refreshed = await RefreshCurrentAccountSessionAsync();
+        if (!refreshed)
+            return createResult;
+
+        return await _createLinkedAccountUseCase.ExecuteAsync(
+            _currentToken ?? string.Empty,
+            _currentAccountNumericId.Value,
+            username);
+    }
+
+    private static bool ShouldRefreshOwnerSessionForLinkedAccount(string? errorCode)
+    {
+        return string.Equals(errorCode, "Auth.SessionExpired", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(errorCode, "Auth.InvalidResponse", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private async Task<bool> RefreshCurrentAccountSessionAsync()
+    {
+        var accountId = _currentAccountId;
+        if (string.IsNullOrWhiteSpace(accountId))
+            return false;
+
+        try
+        {
+            var result = await _autoSignInUseCase.ExecuteAsync(accountId, CancellationToken.None);
+            if (!result.Success || !result.Value.Success)
+                return false;
+
+            if (!string.Equals(_currentAccountId, accountId, StringComparison.Ordinal))
+                return false;
+
+            ApplySuccessfulLogin(result.Value, LoggedInUsername);
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 

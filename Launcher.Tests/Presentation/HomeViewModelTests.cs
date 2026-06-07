@@ -628,6 +628,62 @@ public sealed class HomeViewModelTests
     }
 
     [Fact]
+    public async Task SecondAccountCommandRefreshesOwnerSessionAndRetriesCreateWhenUnauthorized()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Running
+        });
+        var gameService = new FakeGameService(GameState.Running)
+        {
+            RunningInstanceCount = 1,
+            MaxRunningInstances = 2
+        };
+        var playGameUseCase = new FakePlayGameUseCase(gameService.GameInfo, gameService);
+        var createLinkedAccount = new FakeCreateLinkedAccountUseCase(
+            ApplicationResult<AuthResult>.Fail(
+                "Auth.SessionExpired",
+                "Your session has expired. Please sign in again."),
+            ApplicationResult<AuthResult>.Ok(
+                AuthResult.Successful("linked-token", "admin_2", 8).WithAccountSlotId("account:8")));
+        var autoSignIn = new FakeAutoSignInUseCase(
+            ApplicationResult<AuthResult>.Ok(
+                AuthResult.Successful("fresh-owner-token", "admin", 7).WithAccountSlotId("account:7")));
+        var heartbeatClient = new FakeHeartbeatClient();
+        var dialogService = new FakeUserDialogService("admin_second");
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            autoSignIn,
+            new FakeSignOutUseCase(),
+            heartbeatClient,
+            new ImmediateUiDispatcher(),
+            playGameUseCase,
+            createLinkedAccount,
+            new FakeInitializeHomeUseCase(gameService.GameInfo),
+            dialogService);
+
+        viewModel.ApplyAuthenticatedSession("stale-owner-token", "admin", "account:7", 7);
+        await viewModel.InitializeAsync();
+
+        await viewModel.SecondAccountCommand.ExecuteAsync(null);
+
+        Assert.Equal(2, createLinkedAccount.ExecuteCallCount);
+        Assert.Equal(["stale-owner-token", "fresh-owner-token"], createLinkedAccount.OwnerTokens);
+        Assert.True(autoSignIn.ExecuteCalled);
+        Assert.Equal("account:7", autoSignIn.AccountId);
+        Assert.Equal("fresh-owner-token", heartbeatClient.LastStartedToken);
+        Assert.Null(dialogService.WarningMessage);
+        Assert.False(playGameUseCase.ExecuteCalled);
+        Assert.Equal("Play second account", viewModel.SecondAccountButtonText);
+    }
+
+    [Fact]
     public async Task SecondAccountCommandDoesNotCreateWhenUsernamePromptIsCanceled()
     {
         var settings = new FakeSettingsRepository(new LauncherSettings
@@ -1221,6 +1277,7 @@ public sealed class HomeViewModelTests
     private sealed class FakeCreateLinkedAccountUseCase : ICreateLinkedAccountUseCase
     {
         private readonly AuthResult _result;
+        private readonly Queue<ApplicationResult<AuthResult>> _executeResults = new();
         private readonly Exception? _exception;
         private readonly FakeSettingsRepository? _settings;
 
@@ -1240,6 +1297,13 @@ public sealed class HomeViewModelTests
             _settings = settings;
         }
 
+        public FakeCreateLinkedAccountUseCase(params ApplicationResult<AuthResult>[] executeResults)
+            : this(AuthResult.Successful("linked-token", "Second", 2).WithAccountSlotId("account:2"))
+        {
+            foreach (var result in executeResults)
+                _executeResults.Enqueue(result);
+        }
+
         public FakeCreateLinkedAccountUseCase(Exception exception)
             : this(AuthResult.Successful("linked-token", "Second", 2).WithAccountSlotId("account:2"))
         {
@@ -1247,7 +1311,9 @@ public sealed class HomeViewModelTests
         }
 
         public bool ExecuteCalled { get; private set; }
+        public int ExecuteCallCount { get; private set; }
         public string? OwnerToken { get; private set; }
+        public List<string> OwnerTokens { get; } = new();
         public long? OwnerAccountId { get; private set; }
         public string? Username { get; private set; }
         public bool SyncExistingCalled { get; private set; }
@@ -1261,11 +1327,16 @@ public sealed class HomeViewModelTests
             CancellationToken cancellationToken = default)
         {
             ExecuteCalled = true;
+            ExecuteCallCount++;
             OwnerToken = ownerToken;
+            OwnerTokens.Add(ownerToken);
             OwnerAccountId = ownerAccountId;
             Username = username;
             if (_exception is not null)
                 throw _exception;
+
+            if (_executeResults.Count != 0)
+                return Task.FromResult(_executeResults.Dequeue());
 
             return Task.FromResult(ApplicationResult<AuthResult>.Ok(_result));
         }

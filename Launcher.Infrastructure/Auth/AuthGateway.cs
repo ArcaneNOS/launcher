@@ -107,12 +107,21 @@ public sealed class AuthGateway : IAuthGateway
                     new JsonSerializerOptions(JsonSerializerDefaults.Web));
             if (result == null)
             {
+                if (response.StatusCode == HttpStatusCode.Unauthorized)
+                {
+                    return LinkedAccountResult.Failed(
+                        "Auth.SessionExpired",
+                        "Your session has expired. Please sign in again.");
+                }
+
                 return LinkedAccountResult.Failed("Auth.InvalidResponse", $"Invalid server response: {response.StatusCode}");
             }
 
             if (!response.IsSuccessStatusCode || !result.Success)
             {
-                return LinkedAccountResult.Failed("Auth.LinkedAccountFailed", result.Error ?? $"Server error: {response.StatusCode}");
+                return LinkedAccountResult.Failed(
+                    MapLinkedAccountErrorCode(response.StatusCode, "Auth.LinkedAccountFailed"),
+                    result.Error ?? GetLinkedAccountFallbackError(response.StatusCode));
             }
 
             if (string.IsNullOrWhiteSpace(result.Token) ||
@@ -165,16 +174,21 @@ public sealed class AuthGateway : IAuthGateway
                     new JsonSerializerOptions(JsonSerializerDefaults.Web));
             if (result == null)
             {
+                if (response.StatusCode == HttpStatusCode.Unauthorized)
+                {
+                    return LinkedAccountResult.Failed(
+                        "Auth.SessionExpired",
+                        "Your session has expired. Please sign in again.");
+                }
+
                 return LinkedAccountResult.Failed("Auth.InvalidResponse", $"Invalid server response: {response.StatusCode}");
             }
 
             if (!response.IsSuccessStatusCode || !result.Success)
             {
                 return LinkedAccountResult.Failed(
-                    response.StatusCode == System.Net.HttpStatusCode.NotFound
-                        ? "Auth.LinkedAccountNotFound"
-                        : "Auth.LinkedAccountFailed",
-                    result.Error ?? $"Server error: {response.StatusCode}");
+                    MapLinkedAccountErrorCode(response.StatusCode, "Auth.LinkedAccountFailed"),
+                    result.Error ?? GetLinkedAccountFallbackError(response.StatusCode));
             }
 
             if (string.IsNullOrWhiteSpace(result.Token) ||
@@ -246,6 +260,23 @@ public sealed class AuthGateway : IAuthGateway
         return string.IsNullOrWhiteSpace(error)
             ? string.Empty
             : error.Trim().ToLowerInvariant();
+    }
+
+    private static string MapLinkedAccountErrorCode(HttpStatusCode statusCode, string fallbackCode)
+    {
+        return statusCode switch
+        {
+            HttpStatusCode.Unauthorized => "Auth.SessionExpired",
+            HttpStatusCode.NotFound => "Auth.LinkedAccountNotFound",
+            _ => fallbackCode
+        };
+    }
+
+    private static string GetLinkedAccountFallbackError(HttpStatusCode statusCode)
+    {
+        return statusCode == HttpStatusCode.Unauthorized
+            ? "Your session has expired. Please sign in again."
+            : $"Server error: {statusCode}";
     }
 
     private class AuthApiResponse

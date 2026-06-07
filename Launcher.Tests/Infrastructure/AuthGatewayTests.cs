@@ -60,6 +60,40 @@ public sealed class AuthGatewayTests
         Assert.Equal("/api/auth/login", handler.RequestedUris.Single().AbsolutePath);
     }
 
+    [Fact]
+    public async Task CreateLinkedAccountMapsEmptyUnauthorizedToSessionExpired()
+    {
+        var handler = new FixedResponseHandler(HttpStatusCode.Unauthorized, string.Empty);
+        var gateway = new AuthGateway(
+            new FakeSettingsRepository(),
+            new HwidService(),
+            new FakeHttpClientFactory(new HttpClient(handler)));
+
+        var result = await gateway.CreateLinkedAccountAsync("stale-token", "admin_2", CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Equal("Auth.SessionExpired", result.ErrorCode);
+        Assert.Equal("Your session has expired. Please sign in again.", result.ErrorMessage);
+        Assert.Equal("/api/auth/linked-account", handler.RequestedUris.Single().AbsolutePath);
+    }
+
+    [Fact]
+    public async Task GetLinkedAccountMapsEmptyUnauthorizedToSessionExpired()
+    {
+        var handler = new FixedResponseHandler(HttpStatusCode.Unauthorized, string.Empty);
+        var gateway = new AuthGateway(
+            new FakeSettingsRepository(),
+            new HwidService(),
+            new FakeHttpClientFactory(new HttpClient(handler)));
+
+        var result = await gateway.GetLinkedAccountAsync("stale-token", CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Equal("Auth.SessionExpired", result.ErrorCode);
+        Assert.Equal("Your session has expired. Please sign in again.", result.ErrorMessage);
+        Assert.Equal("/api/auth/linked-account/session", handler.RequestedUris.Single().AbsolutePath);
+    }
+
     private sealed class FakeSettingsRepository : ISettingsRepository
     {
         public Task<LauncherSettings> LoadAsync(CancellationToken cancellationToken)
