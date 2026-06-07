@@ -57,6 +57,7 @@
   "Error.Initialization": "Chyba inicializace: {0}",
   "Error.Download": "Chyba stahování: {0}",
   "Error.LauncherUpdateFailed": "Aktualizace launcheru se nezdařila: {0}",
+  "Error.TryAgainLater": "Zkuste to prosím znovu později",
   "Error.CorruptedFiles": "Některé soubory jsou poškozené. Použijte 'Opravit' k obnovení.",
   "Error.ManifestFetch": "Nelze získat manifest",
   "Error.GameNotFound": "Spustitelný soubor hry nenalezen",

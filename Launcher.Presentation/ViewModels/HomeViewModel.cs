@@ -176,7 +176,7 @@ public partial class HomeViewModel : ViewModelBase
         {
             _uiDispatcher.Invoke(() =>
             {
-                SetError(message);
+                SetError(RetryLaterErrorMessage);
                 UpdatePlayButton();
                 UpdateSecondAccountButton();
             });
@@ -228,14 +228,41 @@ public partial class HomeViewModel : ViewModelBase
             IsLoggedIn = false;
             LoggedInUsername = string.Empty;
             _linkedSecondAccount = null;
-            SetError(message);
+            SetError(GetDisplayErrorMessage(null, message));
         });
     }
 
     private static bool IsTransientHeartbeatFailure(string message)
     {
-        return string.Equals(message, "Lost connection to server", StringComparison.OrdinalIgnoreCase) ||
-               string.Equals(message, "Connection error", StringComparison.OrdinalIgnoreCase);
+        return ShouldShowRetryLaterMessage(null, message);
+    }
+
+    private string RetryLaterErrorMessage => _localization["Error.TryAgainLater"];
+
+    private string GetDisplayErrorMessage(string? code, string? message)
+    {
+        if (ShouldShowRetryLaterMessage(code, message))
+            return RetryLaterErrorMessage;
+
+        return message ?? _localization["Login.ConnectionError"];
+    }
+
+    private static bool ShouldShowRetryLaterMessage(string? code, string? message)
+    {
+        if (string.Equals(code, "Auth.HeartbeatFailed", StringComparison.OrdinalIgnoreCase))
+            return true;
+
+        if (string.IsNullOrWhiteSpace(message))
+            return false;
+
+        var normalized = message.Trim().TrimEnd('.', '!', '?').ToLowerInvariant();
+        return normalized is "lost connection to server" or
+            "lost connection to the server" or
+            "connection error" or
+            "please logout and sign again" or
+            "please logout and sign in again" or
+            "please log out and sign again" or
+            "please log out and sign in again";
     }
 
     private void OnGameStateChanged(object? sender, GameState state)
@@ -424,7 +451,7 @@ public partial class HomeViewModel : ViewModelBase
                     return;
                 }
 
-                SetError(result.Error?.Message ?? _localization["Login.ConnectionError"]);
+                SetError(GetDisplayErrorMessage(result.Error?.Code, result.Error?.Message));
                 return;
             }
 
@@ -434,6 +461,8 @@ public partial class HomeViewModel : ViewModelBase
             GameInfo = result.Value.GameInfo;
             UpdatePlayButton();
             UpdateSecondAccountButton();
+            if (GameInfo.State != GameState.Error)
+                ClearError();
         }
         catch (Exception ex)
         {
@@ -499,7 +528,7 @@ public partial class HomeViewModel : ViewModelBase
 
             if (!result.Success)
             {
-                SetError(result.Error?.Message ?? _localization["Login.ConnectionError"]);
+                SetError(GetDisplayErrorMessage(result.Error?.Code, result.Error?.Message));
                 return;
             }
 

@@ -57,6 +57,7 @@
   "Error.Initialization": "Błąd inicjalizacji: {0}",
   "Error.Download": "Błąd pobierania: {0}",
   "Error.LauncherUpdateFailed": "Nie udało się zaktualizować launchera: {0}",
+  "Error.TryAgainLater": "Spróbuj ponownie później",
   "Error.CorruptedFiles": "Niektóre pliki są uszkodzone. Użyj 'Napraw', aby je przywrócić.",
   "Error.ManifestFetch": "Nie można pobrać manifestu",
   "Error.GameNotFound": "Nie znaleziono pliku wykonywalnego gry",

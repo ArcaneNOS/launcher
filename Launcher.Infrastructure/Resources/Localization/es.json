@@ -57,6 +57,7 @@
   "Error.Initialization": "Error de inicialización: {0}",
   "Error.Download": "Error de descarga: {0}",
   "Error.LauncherUpdateFailed": "No se pudo actualizar el launcher: {0}",
+  "Error.TryAgainLater": "Por favor, inténtalo de nuevo más tarde",
   "Error.CorruptedFiles": "Algunos archivos están dañados. Use 'Reparar' para restaurarlos.",
   "Error.ManifestFetch": "No se pudo obtener el manifiesto",
   "Error.GameNotFound": "Ejecutable del juego no encontrado",

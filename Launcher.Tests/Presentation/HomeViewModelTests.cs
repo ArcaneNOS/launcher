@@ -353,7 +353,7 @@ public sealed class HomeViewModelTests
     }
 
     [Fact]
-    public void HeartbeatConnectionLossKeepsPlayEnabledForRetry()
+    public void HeartbeatConnectionLossShowsRetryLaterMessageAndKeepsPlayEnabled()
     {
         var settings = new FakeSettingsRepository(new LauncherSettings
         {
@@ -387,7 +387,69 @@ public sealed class HomeViewModelTests
         Assert.True(viewModel.IsLoggedIn);
         Assert.True(viewModel.CanPlay);
         Assert.Equal("Play", viewModel.PlayButtonText);
-        Assert.Equal("Lost connection to server", viewModel.ErrorMessage);
+        Assert.Equal("Please try again later", viewModel.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task SuccessfulPlayClearsTransientHeartbeatError()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Ready
+        });
+        var gameService = new FakeGameService(GameState.Ready);
+        var heartbeatClient = new FakeHeartbeatClient();
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            heartbeatClient,
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo, gameService),
+            new FakeCreateLinkedAccountUseCase(),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        viewModel.ApplyAuthenticatedSession("token", "admin", "account:7", 7);
+        viewModel.GameInfo = gameService.GameInfo;
+        heartbeatClient.RaiseSessionInvalidated("Lost connection to server");
+
+        await viewModel.PlayCommand.ExecuteAsync(null);
+
+        Assert.Null(viewModel.ErrorMessage);
+        Assert.Equal("Running...", viewModel.PlayButtonText);
+    }
+
+    [Fact]
+    public async Task HeartbeatValidationFailureShowsRetryLaterMessage()
+    {
+        var gameService = new FakeGameService(GameState.Ready);
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            new FakeSettingsRepository(new LauncherSettings()),
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            new FailingPlayGameUseCase("Auth.HeartbeatFailed", "Unable to validate the launcher session. Please sign in again."),
+            new FakeCreateLinkedAccountUseCase(),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        viewModel.ApplyAuthenticatedSession("token", "admin", "account:7", 7);
+        viewModel.GameInfo = gameService.GameInfo;
+
+        await viewModel.PlayCommand.ExecuteAsync(null);
+
+        Assert.Equal("Please try again later", viewModel.ErrorMessage);
     }
 
     [Fact]
@@ -1110,6 +1172,28 @@ public sealed class HomeViewModelTests
         }
     }
 
+    private sealed class FailingPlayGameUseCase : IPlayGameUseCase
+    {
+        private readonly string _code;
+        private readonly string _message;
+
+        public FailingPlayGameUseCase(string code, string message)
+        {
+            _code = code;
+            _message = message;
+        }
+
+        public Task<ApplicationResult<PlayGameResult>> ExecuteAsync(
+            string? token = null,
+            string? accountName = null,
+            string? accountId = null,
+            long? accountNumericId = null,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(ApplicationResult<PlayGameResult>.Fail(_code, _message));
+        }
+    }
+
     private sealed class AutoUpdatePlayGameUseCase : IPlayGameUseCase
     {
         private readonly GameInfo _gameInfo;
@@ -1296,6 +1380,7 @@ public sealed class HomeViewModelTests
                 "Login.InvalidCredentials" => "Invalid credentials.",
                 "Login.ConnectionError" => "Connection error.",
                 "Login.SessionExpired" => "Session expired.",
+                "Error.TryAgainLater" => "Please try again later",
                 "Download.Calculating" => "Calculating...",
                 "Common.None" => "None",
                 _ => $"[{key}]"

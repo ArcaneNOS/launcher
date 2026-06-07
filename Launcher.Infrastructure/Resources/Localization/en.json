@@ -57,6 +57,7 @@
   "Error.Initialization": "Initialization error: {0}",
   "Error.Download": "Download error: {0}",
   "Error.LauncherUpdateFailed": "Failed to update launcher: {0}",
+  "Error.TryAgainLater": "Please try again later",
   "Error.CorruptedFiles": "Some files are corrupted. Use 'Repair' to restore them.",
   "Error.ManifestFetch": "Unable to fetch manifest",
   "Error.GameNotFound": "Game executable not found",

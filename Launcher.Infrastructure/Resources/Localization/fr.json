@@ -57,6 +57,7 @@
   "Error.Initialization": "Erreur d'initialisation : {0}",
   "Error.Download": "Erreur de téléchargement : {0}",
   "Error.LauncherUpdateFailed": "Échec de la mise à jour du launcher : {0}",
+  "Error.TryAgainLater": "Veuillez réessayer plus tard",
   "Error.CorruptedFiles": "Des fichiers sont corrompus. Utilisez 'Réparer' pour les restaurer.",
   "Error.ManifestFetch": "Impossible de récupérer le manifest",
   "Error.GameNotFound": "Exécutable du jeu introuvable",
