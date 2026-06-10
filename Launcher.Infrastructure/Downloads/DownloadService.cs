@@ -513,6 +513,10 @@ public class DownloadService : IDownloadService
                 .ToArray();
             await Task.WhenAll(tasks);
 
+            // The size check and temp->final move (plus any antivirus scan the rename
+            // triggers) can take a while on big archives; keep the UI in finalizing state.
+            progress.ReportVerifying(operationIndex, file.Path);
+
             var downloadedLength = new FileInfo(tempPath).Length;
             if (downloadedLength != file.Size)
                 throw new InvalidDataException(
@@ -887,6 +891,11 @@ public class DownloadService : IDownloadService
             DownloadProgress progress;
             lock (_sync)
             {
+                // Mid-download the other operations' byte reports keep the UI alive; this
+                // keep-alive only matters once all bytes are in and would otherwise go silent.
+                if (_totalBytes <= 0 || _aggregateDownloaded < _totalBytes)
+                    return;
+
                 if (_hasEmitted && _emitStopwatch.Elapsed < MinEmitInterval)
                     return;
 
@@ -974,7 +983,11 @@ public class DownloadService : IDownloadService
                     BytesDownloaded = aggregateDownloaded,
                     TotalBytes = _totalBytes,
                     SpeedBytesPerSecond = speed,
-                    EstimatedTimeRemaining = remaining
+                    EstimatedTimeRemaining = remaining,
+                    // Once every byte is in, the remaining work (chunk verifies, temp-file
+                    // moves, AV scans) is finalization — show it as such instead of a stale
+                    // "Downloading" with a frozen speed.
+                    IsFinalizing = isComplete
                 };
             }
 

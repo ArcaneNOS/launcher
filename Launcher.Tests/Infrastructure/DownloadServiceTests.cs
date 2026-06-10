@@ -283,10 +283,15 @@ public sealed class DownloadServiceTests : IDisposable
 
         await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
 
-        var finalizing = Assert.Single(progressEvents, progress => progress.IsFinalizing);
+        // Every event from the moment all bytes are in is part of finalization; the stream
+        // must end on a finalizing event covering the full payload.
+        var finalizing = progressEvents.Last();
+        Assert.True(finalizing.IsFinalizing);
         Assert.Equal(contents.Length, finalizing.BytesDownloaded);
         Assert.Equal(contents.Length, finalizing.TotalBytes);
         Assert.Equal(0, finalizing.SpeedBytesPerSecond);
+        Assert.DoesNotContain(progressEvents, progress =>
+            progress.IsFinalizing && progress.BytesDownloaded < progress.TotalBytes);
     }
 
     [Fact]
@@ -446,7 +451,7 @@ public sealed class DownloadServiceTests : IDisposable
         Assert.Equal(contents, await File.ReadAllBytesAsync(Path.Combine(_installPath, "data.bin")));
         // The fallback re-download must end at exactly the total: the failed chunk attempt's
         // bytes are discarded (operation reset) instead of being double counted.
-        Assert.Equal(contents.Length, progressEvents.Last(p => !p.IsFinalizing).BytesDownloaded);
+        Assert.Equal(contents.Length, progressEvents.Last().BytesDownloaded);
     }
 
     [Fact]

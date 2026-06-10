@@ -394,10 +394,29 @@ public class GameService : IGameService
 
     private void OnDownloadCompleted(object? sender, string path)
     {
+        _ = FinishDownloadAsync(path);
+    }
+
+    /// <summary>
+    ///     Persists the local manifest off the calling thread before flipping to Ready.
+    ///     DownloadCompleted is raised on the UI thread, and serializing a manifest with
+    ///     per-chunk hashes is megabytes of JSON — writing it inline froze the UI at 100%.
+    /// </summary>
+    private async Task FinishDownloadAsync(string path)
+    {
+        try
+        {
+            await Task.Run(() => SaveLocalManifest(path));
+        }
+        catch (Exception ex)
+        {
+            SetGameError($"Saving the local manifest failed: {DescribeException(ex)}", ex);
+            return;
+        }
+
         ClearGameError();
         GameInfo.State = GameState.Ready;
         GameInfo.InstalledVersion = _remoteManifest?.Version ?? string.Empty;
-        SaveLocalManifest(path);
         GameStateChanged?.Invoke(this, GameInfo.State);
     }
 
@@ -441,8 +460,8 @@ public class GameService : IGameService
             return;
 
         var manifestPath = Path.Combine(installPath, "manifest.json");
-        var json = JsonSerializer.Serialize(_remoteManifest);
-        File.WriteAllText(manifestPath, json);
+        using var stream = File.Create(manifestPath);
+        JsonSerializer.Serialize(stream, _remoteManifest);
     }
 
     private static bool HasMissingOrSizeChangedFiles(
