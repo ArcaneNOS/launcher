@@ -98,6 +98,8 @@ public partial class App : System.Windows.Application
         {
             builder.SetMinimumLevel(LogLevel.Debug);
             builder.AddDebug();
+            builder.AddProvider(new FileLoggerProvider(
+                System.IO.Path.Combine(new AppDataPathProvider().ArcaneLauncherFolder, "logs")));
         });
 
         services.AddHttpClient();

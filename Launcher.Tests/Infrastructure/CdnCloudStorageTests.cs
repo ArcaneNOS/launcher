@@ -270,6 +270,120 @@ public sealed class CdnCloudStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task DownloadFileAsyncReconnectsAndResumesWhenTransferCrawlsBelowMinimumRate()
+    {
+        ClearStorageEnvironment();
+        Directory.CreateDirectory(_tempPath);
+        var destination = Path.Combine(_tempPath, "file.dat");
+        var payload = Encoding.UTF8.GetBytes("abcdefghij");
+        var requestCount = 0;
+        using var handler = new RecordingHandler(request =>
+        {
+            requestCount++;
+            if (requestCount == 1)
+            {
+                Assert.Null(request.Headers.Range);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new TricklingContent(payload, fastBytes: 2)
+                };
+            }
+
+            // The retry resumes from wherever the crawling attempt got to.
+            var range = Assert.Single(request.Headers.Range?.Ranges ?? []);
+            var from = (int)(range.From ?? 0);
+            Assert.True(from >= 2, $"Expected resume past the fast prefix, got {from}.");
+            var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = new ByteArrayContent(payload[from..])
+            };
+            response.Content.Headers.ContentRange = new ContentRangeHeaderValue(from, payload.Length - 1, payload.Length);
+            return response;
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(
+            httpClient,
+            minTransferRateBytesPerSecond: 1_000_000,
+            minTransferRateGracePeriod: TimeSpan.FromMilliseconds(100));
+
+        var contentHash = await storage.DownloadFileAsync("client/file.dat", destination, cancellationToken: CancellationToken.None);
+
+        Assert.Equal("abcdefghij", await File.ReadAllTextAsync(destination));
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(Sha256Hex("abcdefghij"), contentHash);
+    }
+
+    [Fact]
+    public async Task DownloadFileAsyncStopsEnforcingMinimumRateAfterRepeatedCrawls()
+    {
+        ClearStorageEnvironment();
+        Directory.CreateDirectory(_tempPath);
+        var destination = Path.Combine(_tempPath, "file.dat");
+        var payload = Encoding.UTF8.GetBytes("abcdefghij");
+        using var handler = new RecordingHandler(request =>
+        {
+            var from = (int)(request.Headers.Range?.Ranges.SingleOrDefault()?.From ?? 0);
+            // Every response crawls; a launcher that hard-fails here would lock out users on
+            // genuinely slow connections.
+            var response = new HttpResponseMessage(from == 0 ? HttpStatusCode.OK : HttpStatusCode.PartialContent)
+            {
+                Content = new TricklingContent(payload[from..], fastBytes: 0)
+            };
+            if (from > 0)
+                response.Content.Headers.ContentRange = new ContentRangeHeaderValue(from, payload.Length - 1, payload.Length);
+            return response;
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(
+            httpClient,
+            minTransferRateBytesPerSecond: 1_000_000,
+            minTransferRateGracePeriod: TimeSpan.FromMilliseconds(75));
+
+        var contentHash = await storage.DownloadFileAsync("client/file.dat", destination, cancellationToken: CancellationToken.None);
+
+        Assert.Equal("abcdefghij", await File.ReadAllTextAsync(destination));
+        Assert.Equal(Sha256Hex("abcdefghij"), contentHash);
+        // 1 initial attempt + at most 4 throughput reconnects; the final attempt crawls to
+        // completion with the watchdog disabled instead of failing the download.
+        Assert.InRange(handler.Requests.Count, 2, 5);
+    }
+
+    [Fact]
+    public async Task DownloadChunkAsyncRetriesWhenChunkTransferCrawlsBelowMinimumRate()
+    {
+        ClearStorageEnvironment();
+        Directory.CreateDirectory(_tempPath);
+        var destination = Path.Combine(_tempPath, "file.dat");
+        var requestCount = 0;
+        using var handler = new RecordingHandler(request =>
+        {
+            requestCount++;
+            var range = Assert.Single(request.Headers.Range?.Ranges ?? []);
+            Assert.Equal(0, range.From);
+            Assert.Equal(9, range.To);
+
+            var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = requestCount == 1
+                    ? new TricklingContent(Encoding.UTF8.GetBytes("abcdefghij"), fastBytes: 1)
+                    : new ByteArrayContent(Encoding.UTF8.GetBytes("abcdefghij"))
+            };
+            response.Content.Headers.ContentRange = new ContentRangeHeaderValue(0, 9, 10);
+            return response;
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(
+            httpClient,
+            minTransferRateBytesPerSecond: 1_000_000,
+            minTransferRateGracePeriod: TimeSpan.FromMilliseconds(100));
+
+        await storage.DownloadChunkAsync("client/file.dat", destination, 0, 10, CancellationToken.None);
+
+        Assert.Equal("abcdefghij", await File.ReadAllTextAsync(destination));
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
     public async Task DownloadFileAsyncReportsStatusAndUrlWhenCdnFileFails()
     {
         ClearStorageEnvironment();
@@ -464,6 +578,106 @@ public sealed class CdnCloudStorageTests : IDisposable
         {
             Requests.Add(request);
             return _respond(request, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    ///     Simulates a degraded connection: up to <c>fastBytes</c> arrive immediately, then
+    ///     one byte every 25 ms — alive enough to dodge the stall timeout, but far below any
+    ///     reasonable transfer rate.
+    /// </summary>
+    private sealed class TricklingContent : HttpContent
+    {
+        private readonly byte[] _payload;
+        private readonly int _fastBytes;
+
+        public TricklingContent(byte[] payload, int fastBytes)
+        {
+            _payload = payload;
+            _fastBytes = fastBytes;
+            Headers.ContentLength = payload.Length;
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            throw new NotSupportedException();
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = _payload.Length;
+            return true;
+        }
+
+        protected override Task<Stream> CreateContentReadStreamAsync()
+        {
+            return Task.FromResult<Stream>(new TricklingStream(_payload, _fastBytes));
+        }
+    }
+
+    private sealed class TricklingStream : Stream
+    {
+        private readonly byte[] _payload;
+        private readonly int _fastBytes;
+        private int _position;
+
+        public TricklingStream(byte[] payload, int fastBytes)
+        {
+            _payload = payload;
+            _fastBytes = fastBytes;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => _payload.Length;
+
+        public override long Position
+        {
+            get => _position;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_position >= _payload.Length)
+                return 0;
+
+            if (_position < _fastBytes)
+            {
+                var read = Math.Min(buffer.Length, _fastBytes - _position);
+                _payload.AsMemory(_position, read).CopyTo(buffer);
+                _position += read;
+                return read;
+            }
+
+            await Task.Delay(25, cancellationToken);
+            buffer.Span[0] = _payload[_position++];
+            return 1;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void SetLength(long value)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
         }
     }
 

@@ -19,25 +19,40 @@ public sealed class CdnCloudStorage : ICloudStorageService
 {
     public static readonly Uri DefaultBaseUri = new("https://cdn.arcanegn.com/");
     private const int MaxDownloadAttempts = 5;
+
+    /// <summary>
+    ///     How many times a transfer crawling below the minimum rate is abandoned for a fresh
+    ///     connection before the watchdog gives up and lets the transfer crawl to completion.
+    ///     Giving up (instead of failing) protects genuinely slow connections.
+    /// </summary>
+    private const int MaxThroughputRetries = 4;
+    private const long DefaultMinTransferRateBytesPerSecond = 16 * 1024;
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(150);
     private static readonly TimeSpan DefaultResponseHeadersTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan DefaultReadStallTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan DefaultMinTransferRateGracePeriod = TimeSpan.FromSeconds(20);
 
     private readonly HttpClient _httpClient;
     private readonly ILogger<CdnCloudStorage> _logger;
     private readonly TimeSpan _responseHeadersTimeout;
     private readonly TimeSpan _readStallTimeout;
+    private readonly long _minTransferRateBytesPerSecond;
+    private readonly TimeSpan _minTransferRateGracePeriod;
 
     public CdnCloudStorage(
         HttpClient httpClient,
         ILogger<CdnCloudStorage>? logger = null,
         TimeSpan? responseHeadersTimeout = null,
-        TimeSpan? readStallTimeout = null)
+        TimeSpan? readStallTimeout = null,
+        long? minTransferRateBytesPerSecond = null,
+        TimeSpan? minTransferRateGracePeriod = null)
     {
         _httpClient = httpClient;
         _logger = logger ?? NullLogger<CdnCloudStorage>.Instance;
         _responseHeadersTimeout = responseHeadersTimeout ?? DefaultResponseHeadersTimeout;
         _readStallTimeout = readStallTimeout ?? DefaultReadStallTimeout;
+        _minTransferRateBytesPerSecond = minTransferRateBytesPerSecond ?? DefaultMinTransferRateBytesPerSecond;
+        _minTransferRateGracePeriod = minTransferRateGracePeriod ?? DefaultMinTransferRateGracePeriod;
         _httpClient.BaseAddress ??= ResolveBaseUri();
     }
 
@@ -101,9 +116,12 @@ public sealed class CdnCloudStorage : ICloudStorageService
         // caller verify the finished file without re-reading it from disk.
         using var contentHasher = new ContentHasher();
 
-        for (var attempt = 1; attempt <= MaxDownloadAttempts; attempt++)
+        var throughputTrips = 0;
+        var attempt = 1;
+        while (attempt <= MaxDownloadAttempts)
         {
             var existingLength = GetExistingFileLength(localPath);
+            var minTransferRate = throughputTrips < MaxThroughputRetries ? _minTransferRateBytesPerSecond : 0;
             try
             {
                 using var response = await SendFileRequestAsync(
@@ -127,6 +145,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
                         localPath,
                         existingLength,
                         contentHasher,
+                        minTransferRate,
                         progress,
                         cancellationToken);
                     return contentHasher.FinalizeHex();
@@ -138,9 +157,25 @@ public sealed class CdnCloudStorage : ICloudStorageService
                     localPath,
                     existingLength,
                     contentHasher,
+                    minTransferRate,
                     progress,
                     cancellationToken);
                 return contentHasher.FinalizeHex();
+            }
+            catch (TransferTooSlowException ex) when (
+                throughputTrips < MaxThroughputRetries &&
+                !cancellationToken.IsCancellationRequested)
+            {
+                // A degraded connection that trickles bytes never trips the stall timeout but
+                // can drag a download out for ages; drop it and resume on a fresh connection.
+                throughputTrips++;
+                _logger.LogWarning(
+                    ex,
+                    "CDN transfer for {Path} fell below the minimum rate; reconnecting and resuming from byte {Offset} ({Trip}/{MaxTrips})",
+                    remotePath,
+                    GetExistingFileLength(localPath),
+                    throughputTrips,
+                    MaxThroughputRetries);
             }
             catch (Exception ex) when (ShouldRetryDownload(ex, attempt, cancellationToken))
             {
@@ -151,6 +186,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
                     GetExistingFileLength(localPath),
                     attempt + 1,
                     MaxDownloadAttempts);
+                attempt++;
                 await DelayBeforeRetryAsync(cancellationToken);
             }
         }
@@ -198,6 +234,40 @@ public sealed class CdnCloudStorage : ICloudStorageService
         }
     }
 
+    /// <summary>
+    ///     Detects transfers that are alive but crawling: a connection trickling a few bytes
+    ///     per minute never trips the per-read stall timeout yet can stretch the tail of a
+    ///     download out for half an hour. Below the minimum average rate (after a grace
+    ///     period) the transfer is abandoned so the caller can retry on a fresh connection.
+    /// </summary>
+    private static void ThrowIfTransferTooSlow(
+        Stopwatch transferStopwatch,
+        long transferredBytes,
+        long minTransferRateBytesPerSecond,
+        TimeSpan gracePeriod)
+    {
+        if (minTransferRateBytesPerSecond <= 0)
+            return;
+
+        var elapsed = transferStopwatch.Elapsed;
+        if (elapsed <= gracePeriod)
+            return;
+
+        var bytesPerSecond = transferredBytes / elapsed.TotalSeconds;
+        if (bytesPerSecond < minTransferRateBytesPerSecond)
+            throw new TransferTooSlowException(
+                $"CDN transfer is crawling: {bytesPerSecond:0} B/s over {elapsed.TotalSeconds:0} seconds " +
+                $"(minimum {minTransferRateBytesPerSecond} B/s); abandoning the connection.");
+    }
+
+    private sealed class TransferTooSlowException : TimeoutException
+    {
+        public TransferTooSlowException(string message)
+            : base(message)
+        {
+        }
+    }
+
     private static async Task<int> ReadWithStallTimeoutAsync(
         Stream input,
         byte[] buffer,
@@ -224,6 +294,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
         string localPath,
         long existingLength,
         ContentHasher contentHasher,
+        long minTransferRateBytesPerSecond,
         IProgress<DownloadProgress>? progress,
         CancellationToken cancellationToken)
     {
@@ -257,6 +328,8 @@ public sealed class CdnCloudStorage : ICloudStorageService
             initialBytes,
             contentHasher,
             _readStallTimeout,
+            minTransferRateBytesPerSecond,
+            _minTransferRateGracePeriod,
             progress,
             cancellationToken);
     }
@@ -271,8 +344,11 @@ public sealed class CdnCloudStorage : ICloudStorageService
     {
         var normalizedRemotePath = NormalizeRemotePath(remotePath);
 
-        for (var attempt = 1; attempt <= MaxDownloadAttempts; attempt++)
+        var throughputTrips = 0;
+        var attempt = 1;
+        while (attempt <= MaxDownloadAttempts)
         {
+            var minTransferRate = throughputTrips < MaxThroughputRetries ? _minTransferRateBytesPerSecond : 0;
             try
             {
                 await DownloadChunkOnceAsync(
@@ -281,9 +357,24 @@ public sealed class CdnCloudStorage : ICloudStorageService
                     localPath,
                     offset,
                     length,
+                    minTransferRate,
                     progress,
                     cancellationToken);
                 return;
+            }
+            catch (TransferTooSlowException ex) when (
+                throughputTrips < MaxThroughputRetries &&
+                !cancellationToken.IsCancellationRequested)
+            {
+                throughputTrips++;
+                _logger.LogWarning(
+                    ex,
+                    "CDN chunk transfer for {Path} at {Offset}+{Length} fell below the minimum rate; reconnecting ({Trip}/{MaxTrips})",
+                    remotePath,
+                    offset,
+                    length,
+                    throughputTrips,
+                    MaxThroughputRetries);
             }
             catch (Exception ex) when (ShouldRetryDownload(ex, attempt, cancellationToken))
             {
@@ -295,6 +386,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
                     length,
                     attempt + 1,
                     MaxDownloadAttempts);
+                attempt++;
                 await DelayBeforeRetryAsync(cancellationToken);
             }
         }
@@ -306,6 +398,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
         string localPath,
         long offset,
         long length,
+        long minTransferRateBytesPerSecond,
         IProgress<long>? progress,
         CancellationToken cancellationToken)
     {
@@ -331,7 +424,15 @@ public sealed class CdnCloudStorage : ICloudStorageService
         fileStream.Seek(offset, SeekOrigin.Begin);
 
         await using var responseStream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        await CopyChunkWithProgressAsync(responseStream, fileStream, length, _readStallTimeout, progress, cancellationToken);
+        await CopyChunkWithProgressAsync(
+            responseStream,
+            fileStream,
+            length,
+            _readStallTimeout,
+            minTransferRateBytesPerSecond,
+            _minTransferRateGracePeriod,
+            progress,
+            cancellationToken);
     }
 
     private static async Task CopyChunkWithProgressAsync(
@@ -339,10 +440,13 @@ public sealed class CdnCloudStorage : ICloudStorageService
         Stream output,
         long length,
         TimeSpan readStallTimeout,
+        long minTransferRateBytesPerSecond,
+        TimeSpan minTransferRateGracePeriod,
         IProgress<long>? progress,
         CancellationToken cancellationToken)
     {
         var buffer = new byte[81920];
+        var transferStopwatch = Stopwatch.StartNew();
         long downloaded = 0;
 
         while (downloaded < length)
@@ -354,6 +458,15 @@ public sealed class CdnCloudStorage : ICloudStorageService
             await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
             downloaded += read;
             progress?.Report(Math.Min(downloaded, length));
+
+            if (downloaded < length)
+            {
+                ThrowIfTransferTooSlow(
+                    transferStopwatch,
+                    downloaded,
+                    minTransferRateBytesPerSecond,
+                    minTransferRateGracePeriod);
+            }
         }
 
         if (downloaded != length)
@@ -446,11 +559,14 @@ public sealed class CdnCloudStorage : ICloudStorageService
         long initialBytes,
         ContentHasher contentHasher,
         TimeSpan readStallTimeout,
+        long minTransferRateBytesPerSecond,
+        TimeSpan minTransferRateGracePeriod,
         IProgress<DownloadProgress>? progress,
         CancellationToken cancellationToken)
     {
         var buffer = new byte[81920];
         var stopwatch = Stopwatch.StartNew();
+        var transferStopwatch = Stopwatch.StartNew();
         var downloaded = initialBytes;
         var lastReported = initialBytes;
 
@@ -463,6 +579,15 @@ public sealed class CdnCloudStorage : ICloudStorageService
             await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
             contentHasher.Append(buffer.AsSpan(0, read));
             downloaded += read;
+
+            if (totalBytes <= 0 || downloaded < totalBytes)
+            {
+                ThrowIfTransferTooSlow(
+                    transferStopwatch,
+                    downloaded - initialBytes,
+                    minTransferRateBytesPerSecond,
+                    minTransferRateGracePeriod);
+            }
 
             var elapsed = stopwatch.Elapsed.TotalSeconds;
             var delta = downloaded - lastReported;

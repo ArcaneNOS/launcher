@@ -94,6 +94,11 @@ public class DownloadService : IDownloadService
         var parallelDownloads = ResolveParallelDownloads();
         using var downloadLimiter = new SemaphoreSlim(parallelDownloads);
         var progress = new DownloadProgressAggregator(operations, ReportProgress);
+        _logger.LogInformation(
+            "Starting download: {OperationCount} operations, {TotalBytes} bytes, {Parallelism} parallel transfers",
+            operations.Count,
+            operations.Sum(operation => operation.BytesToDownload),
+            parallelDownloads);
 
         var downloadTasks = operations
             .Select((operation, index) => ProcessOperationAsync(
@@ -106,6 +111,7 @@ public class DownloadService : IDownloadService
             .ToArray();
         await Task.WhenAll(downloadTasks);
         downloadToken.ThrowIfCancellationRequested();
+        _logger.LogInformation("All download operations finished");
         progress.ReportFinalizing();
     }
 
@@ -517,12 +523,20 @@ public class DownloadService : IDownloadService
             // triggers) can take a while on big archives; keep the UI in finalizing state.
             progress.ReportVerifying(operationIndex, file.Path);
 
+            var finalizeStopwatch = Stopwatch.StartNew();
             var downloadedLength = new FileInfo(tempPath).Length;
             if (downloadedLength != file.Size)
                 throw new InvalidDataException(
                     $"Downloaded file size mismatch for {file.Path}: expected {file.Size}, got {downloadedLength}");
 
             File.Move(tempPath, localPath, true);
+            if (finalizeStopwatch.ElapsedMilliseconds > 1000)
+            {
+                _logger.LogInformation(
+                    "Finalizing {Path} took {Seconds:0.0}s (size check + rename; antivirus scanning is the usual cause)",
+                    file.Path,
+                    finalizeStopwatch.Elapsed.TotalSeconds);
+            }
         }
         catch
         {

@@ -128,8 +128,19 @@ public partial class HomeViewModel : ViewModelBase
         : ShowDownloadProgress ? 2 : 0;
 
     public string DisplayDownloadPercent => DownloadProgress is { TotalBytes: > 0 }
-        ? $"{DownloadProgress.ProgressPercentage:0.0}%"
+        ? $"{ClampDisplayPercentage(DownloadProgress):0.0}%"
         : ShowDownloadProgress ? "0.0%" : _localization["Common.None"];
+
+    /// <summary>
+    ///     Never round an unfinished download up to 100.0% — with multi-GB totals the last
+    ///     couple of megabytes already format as 100.0%, which reads as a hang.
+    /// </summary>
+    private static double ClampDisplayPercentage(DownloadProgress progress)
+    {
+        return progress.BytesDownloaded < progress.TotalBytes
+            ? Math.Min(progress.ProgressPercentage, 99.9)
+            : progress.ProgressPercentage;
+    }
 
     public string DisplayDownloadFileName
     {
