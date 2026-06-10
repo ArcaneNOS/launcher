@@ -172,7 +172,12 @@ public class DownloadService : IDownloadService
         }
 
         if (operation.Mode == DownloadMode.Patch)
+        {
             progress.SetOperationTotal(operationIndex, file.Size);
+            // The patch attempt already reported bytes; the full re-download restarts from
+            // zero, so the operation's progress must regress with it or the bar freezes.
+            progress.ResetOperation(operationIndex);
+        }
 
         await DownloadFullFileAsync(
             file,
@@ -207,6 +212,7 @@ public class DownloadService : IDownloadService
         });
 
         var verifiedByChunkHashes = false;
+        string? streamedContentHash = null;
         if (HasUsableChunks(file))
         {
             try
@@ -229,20 +235,28 @@ public class DownloadService : IDownloadService
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Parallel chunk download failed for {Path}; falling back to full file download", file.Path);
-                await DownloadFullFileStreamAsync(file, localPath, progress, downloadLimiter, cancellationToken);
+                progressAggregator.ResetOperation(operationIndex);
+                streamedContentHash = await DownloadFullFileStreamAsync(file, localPath, progress, downloadLimiter, cancellationToken);
             }
         }
         else
         {
-            await DownloadFullFileStreamAsync(file, localPath, progress, downloadLimiter, cancellationToken);
+            streamedContentHash = await DownloadFullFileStreamAsync(file, localPath, progress, downloadLimiter, cancellationToken);
         }
 
         VerifyDownloadedFileSize(file, localPath);
         if (!verifiedByChunkHashes)
-            await VerifyDownloadedFileHashAsync(file, localPath, cancellationToken);
+        {
+            await VerifyDownloadedFileHashAsync(
+                file,
+                localPath,
+                streamedContentHash,
+                cancellationToken,
+                _ => progressAggregator.ReportVerifying(operationIndex, file.Path));
+        }
     }
 
-    private async Task DownloadFullFileStreamAsync(
+    private async Task<string?> DownloadFullFileStreamAsync(
         FileEntry file,
         string localPath,
         IProgress<DownloadProgress>? progress,
@@ -253,7 +267,7 @@ public class DownloadService : IDownloadService
         await downloadLimiter.WaitAsync(cancellationToken);
         try
         {
-            await _cloudStorage.DownloadFileAsync(
+            return await _cloudStorage.DownloadFileAsync(
                 $"client/{file.Path}",
                 localPath,
                 progress,
@@ -282,12 +296,18 @@ public class DownloadService : IDownloadService
     private async Task VerifyDownloadedFileHashAsync(
         FileEntry file,
         string localPath,
-        CancellationToken cancellationToken)
+        string? streamedContentHash,
+        CancellationToken cancellationToken,
+        Action<long>? onBytesHashed = null)
     {
         if (!IsTrustworthyHash(file.Hash))
             return;
 
-        var actualHash = await ComputeFileSha256Async(localPath, cancellationToken);
+        // The storage layer hashed the bytes while they streamed in; comparing that digest
+        // replaces the whole-file disk re-read. The re-read remains only as a fallback for
+        // sources that cannot vouch for what landed on disk.
+        var actualHash = streamedContentHash ??
+                         await ComputeFileSha256Async(localPath, cancellationToken, onBytesHashed);
         if (actualHash.Equals(file.Hash, StringComparison.OrdinalIgnoreCase))
             return;
 
@@ -373,7 +393,10 @@ public class DownloadService : IDownloadService
                hash.All(Uri.IsHexDigit);
     }
 
-    private static async Task<string> ComputeFileSha256Async(string path, CancellationToken cancellationToken)
+    private static async Task<string> ComputeFileSha256Async(
+        string path,
+        CancellationToken cancellationToken,
+        Action<long>? onBytesHashed = null)
     {
         await using var stream = new FileStream(
             path,
@@ -382,17 +405,19 @@ public class DownloadService : IDownloadService
             FileShare.Read,
             bufferSize: 1024 * 1024,
             useAsync: true);
-        return await ComputeSha256Async(stream, stream.Length, cancellationToken);
+        return await ComputeSha256Async(stream, stream.Length, cancellationToken, onBytesHashed);
     }
 
     private static async Task<string> ComputeSha256Async(
         Stream stream,
         long length,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Action<long>? onBytesHashed = null)
     {
         using var sha = SHA256.Create();
         var buffer = new byte[(int)Math.Min(1024 * 1024, Math.Max(1L, length))];
         var remaining = length;
+        long hashed = 0;
         while (remaining > 0)
         {
             var toRead = (int)Math.Min(buffer.Length, remaining);
@@ -402,6 +427,8 @@ public class DownloadService : IDownloadService
 
             sha.TransformBlock(buffer, 0, read, null, 0);
             remaining -= read;
+            hashed += read;
+            onBytesHashed?.Invoke(hashed);
         }
 
         sha.TransformFinalBlock([], 0, 0);
@@ -789,6 +816,7 @@ public class DownloadService : IDownloadService
     private sealed class DownloadProgressAggregator
     {
         private const double SpeedSampleWindowSeconds = 0.5;
+        private const double SpeedStagnationResetSeconds = 3;
 
         /// <summary>
         ///     Minimum interval between emitted progress events. Per-buffer reporting would
@@ -810,6 +838,7 @@ public class DownloadService : IDownloadService
         private long _lastReportedBytes;
         private long _speedWindowBytes;
         private double _speedWindowSeconds;
+        private double _stagnantSeconds;
         private long _totalBytes;
 
         public DownloadProgressAggregator(
@@ -831,6 +860,50 @@ public class DownloadService : IDownloadService
                 _totalBytes += totalBytes - _operationTotalBytes[operationIndex];
                 _operationTotalBytes[operationIndex] = totalBytes;
             }
+        }
+
+        /// <summary>
+        ///     Drops an operation's recorded bytes back to zero before a fallback re-download.
+        ///     Progress is otherwise monotonic per operation, so without the reset the bar
+        ///     freezes while the re-downloaded bytes silently catch up to the old count.
+        /// </summary>
+        public void ResetOperation(int operationIndex)
+        {
+            lock (_sync)
+            {
+                _aggregateDownloaded -= _operationDownloadedBytes[operationIndex];
+                _operationDownloadedBytes[operationIndex] = 0;
+                _lastReportedBytes = _aggregateDownloaded;
+            }
+        }
+
+        /// <summary>
+        ///     Keep-alive while a downloaded file is being hash-verified: all of its bytes are
+        ///     on disk but the disk re-read takes time. Reported as finalizing so the UI shows
+        ///     activity instead of a stale file name and speed.
+        /// </summary>
+        public void ReportVerifying(int operationIndex, string fileName)
+        {
+            DownloadProgress progress;
+            lock (_sync)
+            {
+                if (_hasEmitted && _emitStopwatch.Elapsed < MinEmitInterval)
+                    return;
+
+                _hasEmitted = true;
+                _emitStopwatch.Restart();
+                progress = new DownloadProgress
+                {
+                    FileName = fileName,
+                    BytesDownloaded = _aggregateDownloaded,
+                    TotalBytes = _totalBytes,
+                    SpeedBytesPerSecond = 0,
+                    EstimatedTimeRemaining = TimeSpan.Zero,
+                    IsFinalizing = true
+                };
+            }
+
+            _report(progress);
         }
 
         public void Complete(int operationIndex, string fileName)
@@ -911,8 +984,21 @@ public class DownloadService : IDownloadService
         private double UpdateDisplaySpeed(long deltaBytes, double elapsedSeconds, bool isTransferComplete)
         {
             if (deltaBytes <= 0)
-                return _displaySpeedBytesPerSecond;
+            {
+                // No new bytes: after a few seconds stop displaying the last known speed —
+                // a frozen "16 MB/s" while nothing moves reads as a hang to the user.
+                _stagnantSeconds += elapsedSeconds;
+                if (_stagnantSeconds >= SpeedStagnationResetSeconds)
+                {
+                    _displaySpeedBytesPerSecond = 0;
+                    _speedWindowBytes = 0;
+                    _speedWindowSeconds = 0;
+                }
 
+                return _displaySpeedBytesPerSecond;
+            }
+
+            _stagnantSeconds = 0;
             _speedWindowBytes += deltaBytes;
             _speedWindowSeconds += elapsedSeconds;
 

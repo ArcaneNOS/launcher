@@ -409,6 +409,47 @@ public sealed class DownloadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StartDownloadAsyncFallsBackToFullFileWhenChunkDownloadKeepsFailing()
+    {
+        Directory.CreateDirectory(_installPath);
+        var contents = Encoding.ASCII.GetBytes("aaaabbbbccccdddd");
+        var manifest = new GameManifest
+        {
+            Version = "new",
+            Files =
+            [
+                CreateChunkedFileEntry("data.bin", contents, 4)
+            ],
+            TotalSize = contents.Length
+        };
+        var storage = new ChunkFailingCloudStorageService(contents, failingChunkOffset: 8);
+        var service = new DownloadService(storage);
+        var progressEvents = new List<DownloadProgress>();
+        var progressSync = new object();
+        service.ProgressChanged += (_, progress) =>
+        {
+            lock (progressSync)
+            {
+                progressEvents.Add(progress);
+            }
+        };
+        var completed = false;
+        Exception? failed = null;
+        service.DownloadCompleted += (_, _) => completed = true;
+        service.DownloadFailed += (_, ex) => failed = ex;
+
+        await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
+
+        Assert.True(completed);
+        Assert.Null(failed);
+        Assert.True(storage.DownloadFileCalled);
+        Assert.Equal(contents, await File.ReadAllBytesAsync(Path.Combine(_installPath, "data.bin")));
+        // The fallback re-download must end at exactly the total: the failed chunk attempt's
+        // bytes are discarded (operation reset) instead of being double counted.
+        Assert.Equal(contents.Length, progressEvents.Last(p => !p.IsFinalizing).BytesDownloaded);
+    }
+
+    [Fact]
     public async Task CheckForUpdatesAsyncRethrowsCancellation()
     {
         var service = new GameService(
@@ -439,13 +480,13 @@ public sealed class DownloadServiceTests : IDisposable
             return Task.FromResult<GameManifest?>(null);
         }
 
-        public virtual Task DownloadFileAsync(
+        public virtual Task<string?> DownloadFileAsync(
             string remotePath,
             string localPath,
             IProgress<DownloadProgress>? progress = null,
             CancellationToken cancellationToken = default)
         {
-            return Task.CompletedTask;
+            return Task.FromResult<string?>(null);
         }
 
         public virtual Task DownloadChunkAsync(
@@ -496,7 +537,7 @@ public sealed class DownloadServiceTests : IDisposable
             _progressWasReported = true;
         }
 
-        public override async Task DownloadFileAsync(
+        public override async Task<string?> DownloadFileAsync(
             string remotePath,
             string localPath,
             IProgress<DownloadProgress>? progress = null,
@@ -509,6 +550,7 @@ public sealed class DownloadServiceTests : IDisposable
                 Directory.CreateDirectory(directory);
 
             await File.WriteAllBytesAsync(localPath, _fileContents, cancellationToken);
+            return null;
         }
     }
 
@@ -518,7 +560,7 @@ public sealed class DownloadServiceTests : IDisposable
 
         public int MaxConcurrentDownloads { get; private set; }
 
-        public override async Task DownloadFileAsync(
+        public override async Task<string?> DownloadFileAsync(
             string remotePath,
             string localPath,
             IProgress<DownloadProgress>? progress = null,
@@ -540,6 +582,7 @@ public sealed class DownloadServiceTests : IDisposable
                     BytesDownloaded = 1,
                     TotalBytes = 1
                 });
+                return null;
             }
             finally
             {
@@ -560,7 +603,7 @@ public sealed class DownloadServiceTests : IDisposable
         public bool DownloadFileCalled { get; private set; }
         public List<DownloadedChunk> DownloadedChunks { get; } = [];
 
-        public override Task DownloadFileAsync(
+        public override Task<string?> DownloadFileAsync(
             string remotePath,
             string localPath,
             IProgress<DownloadProgress>? progress = null,
@@ -605,7 +648,7 @@ public sealed class DownloadServiceTests : IDisposable
         public bool DownloadFileCalled { get; private set; }
         public int MaxConcurrentChunks { get; private set; }
 
-        public override Task DownloadFileAsync(
+        public override Task<string?> DownloadFileAsync(
             string remotePath,
             string localPath,
             IProgress<DownloadProgress>? progress = null,
@@ -687,7 +730,7 @@ public sealed class DownloadServiceTests : IDisposable
             progress?.Report(length);
         }
 
-        public override async Task DownloadFileAsync(
+        public override async Task<string?> DownloadFileAsync(
             string remotePath,
             string localPath,
             IProgress<DownloadProgress>? progress = null,
@@ -702,6 +745,9 @@ public sealed class DownloadServiceTests : IDisposable
             var corrupt = (byte[])_remoteContents.Clone();
             Array.Clear(corrupt, (int)_corruptChunkOffset, 4);
             await File.WriteAllBytesAsync(localPath, corrupt, cancellationToken);
+            // Honest source: reports the hash of the corrupt bytes it actually delivered, so
+            // the streamed-hash verification still detects the mismatch without a re-read.
+            return Convert.ToHexString(SHA256.HashData(corrupt)).ToLowerInvariant();
         }
     }
 
@@ -746,6 +792,62 @@ public sealed class DownloadServiceTests : IDisposable
             }
 
             progress?.Report(length);
+        }
+    }
+
+    private sealed class ChunkFailingCloudStorageService : FakeCloudStorageService
+    {
+        private readonly byte[] _remoteContents;
+        private readonly long _failingChunkOffset;
+
+        public ChunkFailingCloudStorageService(byte[] remoteContents, long failingChunkOffset)
+        {
+            _remoteContents = remoteContents;
+            _failingChunkOffset = failingChunkOffset;
+        }
+
+        public bool DownloadFileCalled { get; private set; }
+
+        public override async Task DownloadChunkAsync(
+            string remotePath,
+            string localPath,
+            long offset,
+            long length,
+            CancellationToken cancellationToken = default,
+            IProgress<long>? progress = null)
+        {
+            if (offset == _failingChunkOffset)
+                throw new InvalidOperationException("Chunk source is permanently broken.");
+
+            var directory = Path.GetDirectoryName(localPath);
+            if (!string.IsNullOrWhiteSpace(directory))
+                Directory.CreateDirectory(directory);
+
+            await using var stream = new FileStream(localPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite);
+            stream.Seek(offset, SeekOrigin.Begin);
+            await stream.WriteAsync(_remoteContents.AsMemory((int)offset, (int)length), cancellationToken);
+            progress?.Report(length);
+        }
+
+        public override async Task<string?> DownloadFileAsync(
+            string remotePath,
+            string localPath,
+            IProgress<DownloadProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            DownloadFileCalled = true;
+            var directory = Path.GetDirectoryName(localPath);
+            if (!string.IsNullOrWhiteSpace(directory))
+                Directory.CreateDirectory(directory);
+
+            await File.WriteAllBytesAsync(localPath, _remoteContents, cancellationToken);
+            progress?.Report(new DownloadProgress
+            {
+                FileName = Path.GetFileName(remotePath),
+                BytesDownloaded = _remoteContents.Length,
+                TotalBytes = _remoteContents.Length
+            });
+            return Convert.ToHexString(SHA256.HashData(_remoteContents)).ToLowerInvariant();
         }
     }
 

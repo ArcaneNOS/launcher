@@ -298,7 +298,7 @@ public sealed class GameServiceUpdateModeTests : IDisposable
             throw new UnreachableException("Update-disabled mode must not fetch the remote manifest.");
         }
 
-        public Task DownloadFileAsync(
+        public Task<string?> DownloadFileAsync(
             string remotePath,
             string localPath,
             IProgress<DownloadProgress>? progress = null,
@@ -343,7 +343,7 @@ public sealed class GameServiceUpdateModeTests : IDisposable
             return Task.FromResult<GameManifest?>(_manifest);
         }
 
-        public Task DownloadFileAsync(
+        public Task<string?> DownloadFileAsync(
             string remotePath,
             string localPath,
             IProgress<DownloadProgress>? progress = null,
@@ -388,7 +388,7 @@ public sealed class GameServiceUpdateModeTests : IDisposable
             throw _exception;
         }
 
-        public Task DownloadFileAsync(
+        public Task<string?> DownloadFileAsync(
             string remotePath,
             string localPath,
             IProgress<DownloadProgress>? progress = null,

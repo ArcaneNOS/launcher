@@ -7,7 +7,13 @@ public interface ICloudStorageService
 {
     Task<GameManifest?> GetManifestAsync(CancellationToken cancellationToken = default);
 
-    Task DownloadFileAsync(
+    /// <summary>
+    ///     Downloads a remote file to <paramref name="localPath" /> and returns the SHA-256
+    ///     (lowercase hex) of the resulting file content when the implementation computed it
+    ///     while streaming, or null when it cannot vouch for the bytes on disk. A returned
+    ///     hash lets callers verify integrity without re-reading the file.
+    /// </summary>
+    Task<string?> DownloadFileAsync(
         string remotePath,
         string localPath,
         IProgress<DownloadProgress>? progress = null,

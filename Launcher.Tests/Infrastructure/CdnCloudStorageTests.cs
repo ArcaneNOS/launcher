@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Security.Cryptography;
 using System.Text;
 using Launcher.Infrastructure.Storage;
 
@@ -74,9 +75,10 @@ public sealed class CdnCloudStorageTests : IDisposable
         using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
         var storage = new CdnCloudStorage(httpClient);
 
-        await storage.DownloadFileAsync("client/nested/file.dat", destination, cancellationToken: CancellationToken.None);
+        var contentHash = await storage.DownloadFileAsync("client/nested/file.dat", destination, cancellationToken: CancellationToken.None);
 
         Assert.Equal(payload, await File.ReadAllBytesAsync(destination));
+        Assert.Equal(Sha256Hex("abc"), contentHash);
         var request = Assert.Single(handler.Requests);
         Assert.Equal(HttpMethod.Get, request.Method);
         Assert.Equal("https://cdn.arcanegn.com/client/nested/file.dat", request.RequestUri?.ToString());
@@ -107,7 +109,7 @@ public sealed class CdnCloudStorageTests : IDisposable
         var storage = new CdnCloudStorage(httpClient);
         var progressEvents = new List<Launcher.Domain.Downloads.DownloadProgress>();
 
-        await storage.DownloadFileAsync(
+        var contentHash = await storage.DownloadFileAsync(
             "client/file.dat",
             destination,
             new Progress<Launcher.Domain.Downloads.DownloadProgress>(progressEvents.Add),
@@ -116,6 +118,8 @@ public sealed class CdnCloudStorageTests : IDisposable
         Assert.Equal("abcde", await File.ReadAllTextAsync(destination));
         Assert.Equal(5, progressEvents.Last().BytesDownloaded);
         Assert.Equal(5, progressEvents.Last().TotalBytes);
+        // The returned hash must cover the resumed prefix read from disk plus the streamed tail.
+        Assert.Equal(Sha256Hex("abcde"), contentHash);
     }
 
     [Fact]
@@ -152,10 +156,11 @@ public sealed class CdnCloudStorageTests : IDisposable
         using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
         var storage = new CdnCloudStorage(httpClient);
 
-        await storage.DownloadFileAsync("client/file.dat", destination, cancellationToken: CancellationToken.None);
+        var contentHash = await storage.DownloadFileAsync("client/file.dat", destination, cancellationToken: CancellationToken.None);
 
         Assert.Equal("abcde", await File.ReadAllTextAsync(destination));
         Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(Sha256Hex("abcde"), contentHash);
     }
 
     [Fact]
@@ -256,10 +261,12 @@ public sealed class CdnCloudStorageTests : IDisposable
         using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
         var storage = new CdnCloudStorage(httpClient);
 
-        await storage.DownloadFileAsync("client/file.dat", destination, cancellationToken: CancellationToken.None);
+        var contentHash = await storage.DownloadFileAsync("client/file.dat", destination, cancellationToken: CancellationToken.None);
 
         Assert.Equal("fresh", await File.ReadAllTextAsync(destination));
         Assert.Equal(2, handler.Requests.Count);
+        // The stale-partial bytes hashed before the rejected resume must not leak into the digest.
+        Assert.Equal(Sha256Hex("fresh"), contentHash);
     }
 
     [Fact]
@@ -395,6 +402,11 @@ public sealed class CdnCloudStorageTests : IDisposable
     {
         if (Directory.Exists(_tempPath))
             Directory.Delete(_tempPath, true);
+    }
+
+    private static string Sha256Hex(string text)
+    {
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text))).ToLowerInvariant();
     }
 
     private static HttpResponseMessage JsonResponse(string json)
