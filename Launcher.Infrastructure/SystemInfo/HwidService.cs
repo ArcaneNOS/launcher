@@ -1,20 +1,61 @@
+using System.IO;
 using System.Management;
 using System.Security.Cryptography;
 using System.Text;
+using Launcher.Infrastructure.Settings;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Launcher.Infrastructure.SystemInfo;
 
 public class HwidService
 {
+    private readonly ILogger<HwidService> _logger;
+    private readonly string _persistencePath;
     private string? _cachedHwid;
     private bool? _isVm;
     private string? _vmType;
 
+    public HwidService(ILogger<HwidService>? logger = null, string? persistencePath = null)
+    {
+        _logger = logger ?? NullLogger<HwidService>.Instance;
+        _persistencePath = persistencePath ??
+                           Path.Combine(new AppDataPathProvider().ArcaneLauncherFolder, "hwid.dat");
+    }
+
+    /// <summary>
+    ///     Returns a stable machine id. The id is computed from hardware serials once and then
+    ///     persisted: WMI is not deterministic across runs (disk enumeration order varies,
+    ///     queries can transiently fail), and a hardware id that drifts between launcher runs
+    ///     breaks server-side session validation (token hwid claim vs recorded session hwid).
+    /// </summary>
     public string GetHwid()
     {
         if (_cachedHwid != null)
             return _cachedHwid;
 
+        var persisted = TryLoadPersistedHwid();
+        var computed = ComputeHwid();
+
+        if (persisted is not null)
+        {
+            if (!string.Equals(persisted, computed, StringComparison.OrdinalIgnoreCase))
+            {
+                _logger.LogWarning(
+                    "Computed hardware id differs from the persisted one (WMI drift); keeping the persisted id so sessions stay stable");
+            }
+
+            _cachedHwid = persisted;
+            return _cachedHwid;
+        }
+
+        TryPersistHwid(computed);
+        _cachedHwid = computed;
+        return _cachedHwid;
+    }
+
+    private string ComputeHwid()
+    {
         var components = new StringBuilder();
 
         // CPU ID
@@ -29,13 +70,59 @@ public class HwidService
         var biosSerial = GetWmiValue("Win32_BIOS", "SerialNumber");
         components.Append(biosSerial);
 
-        // First disk serial (physical, not volume)
-        var diskSerial = GetFirstDiskSerial();
-        components.Append(diskSerial);
+        // All physical disk serials, sorted: WMI enumeration order is not stable, so taking
+        // "the first" disk made the id flip between runs on multi-disk machines. A machine
+        // with a single disk hashes to exactly the same value as before.
+        foreach (var diskSerial in GetDiskSerials())
+            components.Append(diskSerial);
 
         // Hash everything together
-        _cachedHwid = ComputeSha256Hash(components.ToString());
-        return _cachedHwid;
+        return ComputeSha256Hash(components.ToString());
+    }
+
+    private string? TryLoadPersistedHwid()
+    {
+        try
+        {
+            if (!File.Exists(_persistencePath))
+                return null;
+
+            var value = File.ReadAllText(_persistencePath).Trim();
+            return IsValidHwid(value) ? value : null;
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private void TryPersistHwid(string hwid)
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(_persistencePath);
+            if (!string.IsNullOrEmpty(directory))
+                Directory.CreateDirectory(directory);
+
+            File.WriteAllText(_persistencePath, hwid);
+        }
+        catch (IOException ex)
+        {
+            _logger.LogWarning(ex, "Persisting the hardware id failed; it will be recomputed next run");
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            _logger.LogWarning(ex, "Persisting the hardware id failed; it will be recomputed next run");
+        }
+    }
+
+    private static bool IsValidHwid(string value)
+    {
+        return value.Length == 64 && value.All(Uri.IsHexDigit);
     }
 
     public bool IsVirtualMachine()
@@ -173,27 +260,30 @@ public class HwidService
         return null;
     }
 
-    private string? GetFirstDiskSerial()
+    private IReadOnlyList<string> GetDiskSerials()
     {
+        var serials = QueryDiskSerials(
+            "SELECT SerialNumber FROM Win32_DiskDrive WHERE MediaType LIKE '%hard%' OR MediaType LIKE '%fixed%' OR MediaType LIKE '%SSD%'");
+
+        if (serials.Count == 0)
+            serials = QueryDiskSerials("SELECT SerialNumber FROM Win32_DiskDrive");
+
+        return serials
+            .OrderBy(serial => serial, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    private static List<string> QueryDiskSerials(string query)
+    {
+        var serials = new List<string>();
         try
         {
-            using var searcher = new ManagementObjectSearcher(
-                "SELECT SerialNumber FROM Win32_DiskDrive WHERE MediaType LIKE '%hard%' OR MediaType LIKE '%fixed%' OR MediaType LIKE '%SSD%'");
-
+            using var searcher = new ManagementObjectSearcher(query);
             foreach (var obj in searcher.Get())
             {
                 var serial = obj["SerialNumber"]?.ToString()?.Trim();
                 if (!string.IsNullOrEmpty(serial))
-                    return serial;
-            }
-
-            // Fallback: get any disk
-            using var fallbackSearcher = new ManagementObjectSearcher("SELECT SerialNumber FROM Win32_DiskDrive");
-            foreach (var obj in fallbackSearcher.Get())
-            {
-                var serial = obj["SerialNumber"]?.ToString()?.Trim();
-                if (!string.IsNullOrEmpty(serial))
-                    return serial;
+                    serials.Add(serial);
             }
         }
         catch (ManagementException)
@@ -205,7 +295,7 @@ public class HwidService
             // Access denied to WMI
         }
 
-        return null;
+        return serials;
     }
 
     private static string ComputeSha256Hash(string input)
