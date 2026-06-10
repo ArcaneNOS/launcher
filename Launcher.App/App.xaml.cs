@@ -126,7 +126,12 @@ public partial class App : System.Windows.Application
         services.AddSingleton<IConfigDatSettingsService, ConfigDatSettingsService>();
         services.AddSingleton<ISocialLinksService, SocialLinksService>();
         services.AddHttpClient<ICloudStorageService, CdnCloudStorage>(client =>
-            client.BaseAddress = CdnCloudStorage.ResolveBaseUri());
+        {
+            client.BaseAddress = CdnCloudStorage.ResolveBaseUri();
+            // Game payloads routinely take longer than HttpClient's default 100-second
+            // overall timeout; CdnCloudStorage applies its own headers/stall timeouts.
+            client.Timeout = Timeout.InfiniteTimeSpan;
+        });
         services.AddSingleton<IDownloadService, DownloadService>();
         services.AddSingleton<GameforgeLauncherSettings>();
         services.AddSingleton<GameforgeSessionRegistry>();

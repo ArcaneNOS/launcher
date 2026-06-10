@@ -25,6 +25,7 @@
   "Download.Progress": "{0} / {1}",
   "Download.TimeRemaining": "Kalan süre: {0}",
   "Download.Calculating": "Hesaplanıyor...",
+  "Download.Finalizing": "Tamamlanıyor...",
   "Download.Paused": "İndirme duraklatıldı",
   "Download.Completed": "İndirme tamamlandı",
   "Download.Cancelled": "İndirme iptal edildi",

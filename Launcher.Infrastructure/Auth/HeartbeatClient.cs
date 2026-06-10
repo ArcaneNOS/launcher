@@ -87,18 +87,20 @@ public class HeartbeatClient : IHeartbeatClient, IDisposable
         {
             cts.Cancel();
 
-            if (heartbeatTask != null && heartbeatTask.Id != Task.CurrentId)
+            // Never block the calling (UI) thread waiting for the loop to finish; the token
+            // source is disposed once the loop has actually observed the cancellation.
+            if (heartbeatTask != null)
             {
-                try
-                {
-                    heartbeatTask.Wait(TimeSpan.FromSeconds(2));
-                }
-                catch (AggregateException)
-                {
-                }
+                heartbeatTask.ContinueWith(
+                    _ => cts.Dispose(),
+                    CancellationToken.None,
+                    TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default);
             }
-
-            cts.Dispose();
+            else
+            {
+                cts.Dispose();
+            }
         }
 
         _logger.LogInformation("[Heartbeat] Stopped");

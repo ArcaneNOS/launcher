@@ -28,7 +28,20 @@ public partial class LoginViewModel : ViewModelBase
         _loadSavedCredentialsUseCase = loadSavedCredentialsUseCase;
         _localization = localization;
 
-        _localization.LanguageChanged += (_, _) => OnPropertyChanged(nameof(LoginButtonText));
+        _localization.LanguageChanged += OnLanguageChanged;
+    }
+
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        OnPropertyChanged(nameof(LoginButtonText));
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            _localization.LanguageChanged -= OnLanguageChanged;
+
+        base.Dispose(disposing);
     }
 
     public string LoginButtonText => IsLoggingIn

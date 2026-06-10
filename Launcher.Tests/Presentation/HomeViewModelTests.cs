@@ -58,6 +58,118 @@ public sealed class HomeViewModelTests
     }
 
     [Fact]
+    public async Task InitializeRunsOneTimeIntegrityCheckAndBlocksPlayWhileItRuns()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Ready
+        });
+        var gameService = new FakeGameService(GameState.Ready)
+        {
+            VerifyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+            VerifyGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)
+        };
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeCreateLinkedAccountUseCase(),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+        viewModel.ApplyAuthenticatedSession("token", "Erwann");
+
+        var initialize = viewModel.InitializeAsync();
+        await gameService.VerifyStarted.Task;
+
+        Assert.True(viewModel.IsIntegrityChecking);
+        Assert.False(viewModel.CanPlay);
+        Assert.False(viewModel.CanUseSecondAccount);
+
+        gameService.VerifyGate.SetResult(true);
+        await initialize;
+
+        Assert.False(viewModel.IsIntegrityChecking);
+        Assert.True(viewModel.CanPlay);
+        Assert.True(gameService.VerifyIntegrityCalled);
+        Assert.False(gameService.RepairCalled);
+        Assert.Equal(1, settings.Current.VerifiedIntegrityGeneration);
+    }
+
+    [Fact]
+    public async Task InitializeSkipsIntegrityCheckWhenGenerationAlreadyVerified()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Ready,
+            VerifiedIntegrityGeneration = 1
+        });
+        var gameService = new FakeGameService(GameState.Ready);
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeCreateLinkedAccountUseCase(),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        await viewModel.InitializeAsync();
+
+        Assert.False(gameService.VerifyIntegrityCalled);
+        Assert.False(viewModel.IsIntegrityChecking);
+    }
+
+    [Fact]
+    public async Task InitializeRepairsWhenOneTimeIntegrityCheckFindsCorruption()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Ready
+        });
+        var gameService = new FakeGameService(GameState.Ready)
+        {
+            VerifyIntegrityResult = false
+        };
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeCreateLinkedAccountUseCase(),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        await viewModel.InitializeAsync();
+
+        Assert.True(gameService.VerifyIntegrityCalled);
+        Assert.True(gameService.RepairCalled);
+        Assert.Equal(1, settings.Current.VerifiedIntegrityGeneration);
+        Assert.False(viewModel.IsIntegrityChecking);
+    }
+
+    [Fact]
     public async Task InitializeDoesNotAutoSignInWhenAuthenticatedSessionAlreadyExists()
     {
         var settings = new FakeSettingsRepository(new LauncherSettings
@@ -157,7 +269,7 @@ public sealed class HomeViewModelTests
 
         await viewModel.InitializeAsync();
 
-        Assert.True(viewModel.IsNewsLoading);
+        Assert.True(viewModel.News.IsNewsLoading);
         Assert.True(viewModel.IsHomeReady);
 
         newsService.Complete(
@@ -171,9 +283,9 @@ public sealed class HomeViewModelTests
             }
         ]);
 
-        await WaitUntilAsync(() => !viewModel.IsNewsLoading);
+        await WaitUntilAsync(() => !viewModel.News.IsNewsLoading);
         Assert.True(viewModel.IsHomeReady);
-        Assert.Equal("Loaded news", viewModel.LatestNewsTitle);
+        Assert.Equal("Loaded news", viewModel.News.LatestNewsTitle);
     }
 
     [Fact]
@@ -226,6 +338,26 @@ public sealed class HomeViewModelTests
         };
 
         Assert.Equal("6 GB", viewModel.DisplayDownloadTotalSize);
+    }
+
+    [Fact]
+    public void DownloadProgressFinalizingDisplaysFinalizingInsteadOfSpeed()
+    {
+        var viewModel = CreateViewModel(new FakeGameService(GameState.Downloading));
+
+        viewModel.GameInfo = new GameInfo { State = GameState.Downloading };
+        viewModel.DownloadProgress = new DownloadProgress
+        {
+            FileName = "client.exe",
+            BytesDownloaded = 100,
+            TotalBytes = 100,
+            SpeedBytesPerSecond = 123,
+            IsFinalizing = true
+        };
+
+        Assert.Equal("Finalizing...", viewModel.DisplayDownloadFileName);
+        Assert.Equal("Finalizing...", viewModel.DisplayDownloadSpeed);
+        Assert.Equal(string.Create(CultureInfo.CurrentCulture, $"{100d:0.0}%"), viewModel.DisplayDownloadPercent);
     }
 
     [Fact]
@@ -963,11 +1095,28 @@ public sealed class HomeViewModelTests
             GameInfo.State = state;
             GameStateChangedHandlers?.Invoke(this, state);
         }
+        public bool VerifyIntegrityCalled { get; private set; }
+        public bool RepairCalled { get; private set; }
+        public bool VerifyIntegrityResult { get; set; } = true;
+        public TaskCompletionSource? VerifyStarted { get; set; }
+        public TaskCompletionSource<bool>? VerifyGate { get; set; }
         public Task<bool> CheckForUpdatesAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task InstallGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task UpdateGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public Task<bool> VerifyIntegrityAsync(IProgress<double>? progress = null, CancellationToken cancellationToken = default) => Task.FromResult(true);
-        public Task RepairGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public async Task<bool> VerifyIntegrityAsync(IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+        {
+            VerifyIntegrityCalled = true;
+            VerifyStarted?.TrySetResult();
+            if (VerifyGate is not null)
+                return await VerifyGate.Task;
+
+            return VerifyIntegrityResult;
+        }
+        public Task RepairGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default)
+        {
+            RepairCalled = true;
+            return Task.CompletedTask;
+        }
         public Task LaunchGameAsync(string? token = null, string? accountName = null, string? accountId = null, long? accountNumericId = null) => Task.CompletedTask;
         public Task UninstallGameAsync() => Task.CompletedTask;
     }
@@ -1072,6 +1221,7 @@ public sealed class HomeViewModelTests
                 ParallelDownloads = settings.ParallelDownloads,
                 CachedGameState = settings.CachedGameState,
                 CachedInstalledVersion = settings.CachedInstalledVersion,
+                VerifiedIntegrityGeneration = settings.VerifiedIntegrityGeneration,
                 AutoLoginEnabled = settings.AutoLoginEnabled,
                 LastUsername = settings.LastUsername,
                 SelectedAccountId = settings.SelectedAccountId,
@@ -1453,6 +1603,7 @@ public sealed class HomeViewModelTests
                 "Login.SessionExpired" => "Session expired.",
                 "Error.TryAgainLater" => "Please try again later",
                 "Download.Calculating" => "Calculating...",
+                "Download.Finalizing" => "Finalizing...",
                 "Common.None" => "None",
                 _ => $"[{key}]"
             };

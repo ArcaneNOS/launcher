@@ -81,11 +81,6 @@ public partial class SettingsViewModel : ViewModelBase
         RefreshLocalizedStrings();
     }
 
-    public void Initialize()
-    {
-        InitializeAsync().GetAwaiter().GetResult();
-    }
-
     private void RefreshLocalizedStrings()
     {
         var gameInfo = _gameService.GameInfo;

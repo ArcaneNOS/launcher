@@ -38,6 +38,17 @@ public partial class MainViewModel : ViewModelBase
         Title = _localization["AppTitle"];
     }
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _gameService.GameStateChanged -= OnGameStateChanged;
+            _launcherUpdateService.UpdateAvailable -= OnLauncherUpdateAvailable;
+        }
+
+        base.Dispose(disposing);
+    }
+
     private void OnGameStateChanged(object? sender, GameState state)
     {
         GameInfo = _gameService.GameInfo;

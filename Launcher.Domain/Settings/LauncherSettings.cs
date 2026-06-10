@@ -17,6 +17,13 @@ public sealed class LauncherSettings
     [JsonPropertyName("parallelDownloads")] public int ParallelDownloads { get; set; } = 4;
     [JsonPropertyName("cachedGameState")] public GameState CachedGameState { get; set; } = GameState.NotInstalled;
     [JsonPropertyName("cachedInstalledVersion")] public string CachedInstalledVersion { get; set; } = string.Empty;
+
+    /// <summary>
+    ///     Generation of the last completed one-time full integrity sweep. Compared against
+    ///     a constant in the home view model; bump that constant to force a new sweep for
+    ///     every install (e.g. after a corruption-causing launcher bug is fixed).
+    /// </summary>
+    [JsonPropertyName("verifiedIntegrityGeneration")] public int VerifiedIntegrityGeneration { get; set; }
     [JsonPropertyName("autoLoginEnabled")] public bool AutoLoginEnabled { get; set; }
     [JsonPropertyName("lastUsername")] public string? LastUsername { get; set; }
     [JsonPropertyName("selectedAccountId")] public string? SelectedAccountId { get; set; }

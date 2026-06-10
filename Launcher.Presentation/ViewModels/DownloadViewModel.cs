@@ -31,13 +31,29 @@ public partial class DownloadViewModel : ViewModelBase
         StatusText = _localization["Download.NoDownload"];
     }
 
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _downloadService.ProgressChanged -= OnProgressChanged;
+            _downloadService.DownloadCompleted -= OnDownloadCompleted;
+            _downloadService.DownloadFailed -= OnDownloadFailed;
+        }
+
+        base.Dispose(disposing);
+    }
+
     private void OnProgressChanged(object? sender, DownloadProgress progress)
     {
         CurrentProgress = progress;
         IsDownloading = true;
         ProgressPercentage = progress.ProgressPercentage;
-        StatusText = _localization.GetString("Download.Downloading", progress.FileName);
-        SpeedText = progress.FormattedSpeed;
+        StatusText = progress.IsFinalizing
+            ? _localization["Download.Finalizing"]
+            : _localization.GetString("Download.Downloading", progress.FileName);
+        SpeedText = progress.IsFinalizing
+            ? _localization["Download.Finalizing"]
+            : progress.FormattedSpeed;
         DownloadedText = _localization.GetString(
             "Download.Progress",
             progress.FormattedDownloaded,

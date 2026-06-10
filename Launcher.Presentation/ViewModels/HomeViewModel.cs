@@ -10,9 +10,10 @@ using Launcher.Domain;
 using Launcher.Domain.Accounts;
 using Launcher.Domain.Downloads;
 using Launcher.Domain.Game;
-using Launcher.Domain.News;
 using Launcher.Domain.Settings;
 using Launcher.Presentation.Abstractions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Launcher.Presentation.ViewModels;
 
@@ -24,7 +25,6 @@ public partial class HomeViewModel : ViewModelBase
     private readonly IHeartbeatClient _heartbeatClient;
     private readonly IInitializeHomeUseCase _initializeHomeUseCase;
     private readonly ILocalizationService _localization;
-    private readonly INewsService _newsService;
     private readonly IPlayGameUseCase _playGameUseCase;
     private readonly ICreateLinkedAccountUseCase _createLinkedAccountUseCase;
     private readonly ISettingsRepository _settingsRepository;
@@ -32,15 +32,13 @@ public partial class HomeViewModel : ViewModelBase
     private readonly ISignOutUseCase _signOutUseCase;
     private readonly IUiDispatcher _uiDispatcher;
     private readonly IUserDialogService _userDialogService;
-    private readonly List<LatestNewsInfo> _latestNewsArticles = new();
-    private readonly List<int> _thumbnailNewsIndices = new();
+    private readonly ILogger<HomeViewModel> _logger;
     private LauncherSettings _settings = new();
     private string? _currentAccountId;
     private long? _currentAccountNumericId;
     private string? _currentToken;
     private LauncherAccountProfile? _linkedSecondAccount;
     private string? _activeGameErrorMessage;
-    private int _selectedNewsIndex = -1;
 
     [ObservableProperty] private bool _canPlay;
     [ObservableProperty] private bool _canUseSecondAccount;
@@ -49,21 +47,11 @@ public partial class HomeViewModel : ViewModelBase
     [ObservableProperty] private bool _isDownloading;
     [ObservableProperty] private bool _isLoggedIn;
     [ObservableProperty] private bool _isLoggingIn;
-    [ObservableProperty] private bool _isNewsLoading;
     [ObservableProperty] private bool _isHomeReady;
+    [ObservableProperty] private bool _isIntegrityChecking;
     [ObservableProperty] private bool _isSecondAccountBusy;
     [ObservableProperty] private bool _isVerifying;
     [ObservableProperty] private bool _showSecondAccountButton;
-    [ObservableProperty] private string _latestNewsSummary = string.Empty;
-    [ObservableProperty] private string _latestNewsText = string.Empty;
-    [ObservableProperty] private string _latestNewsTitle = string.Empty;
-    [ObservableProperty] private string _latestNewsImageUrl = string.Empty;
-    [ObservableProperty] private string _latestNewsThumbnail1Url = string.Empty;
-    [ObservableProperty] private int _latestNewsThumbnail1Index = -1;
-    [ObservableProperty] private string _latestNewsThumbnail2Url = string.Empty;
-    [ObservableProperty] private int _latestNewsThumbnail2Index = -1;
-    [ObservableProperty] private string _latestNewsThumbnail3Url = string.Empty;
-    [ObservableProperty] private int _latestNewsThumbnail3Index = -1;
     [ObservableProperty] private string _loggedInUsername = string.Empty;
     [ObservableProperty] private string _password = string.Empty;
     [ObservableProperty] private string _playButtonText = string.Empty;
@@ -87,12 +75,12 @@ public partial class HomeViewModel : ViewModelBase
         IPlayGameUseCase playGameUseCase,
         ICreateLinkedAccountUseCase createLinkedAccountUseCase,
         IInitializeHomeUseCase initializeHomeUseCase,
-        IUserDialogService? userDialogService = null)
+        IUserDialogService? userDialogService = null,
+        ILogger<HomeViewModel>? logger = null)
     {
         _gameService = gameService;
         _downloadService = downloadService;
         _localization = localization;
-        _newsService = newsService;
         _settingsRepository = settingsRepository;
         _signInUseCase = signInUseCase;
         _autoSignInUseCase = autoSignInUseCase;
@@ -103,6 +91,8 @@ public partial class HomeViewModel : ViewModelBase
         _createLinkedAccountUseCase = createLinkedAccountUseCase;
         _initializeHomeUseCase = initializeHomeUseCase;
         _userDialogService = userDialogService ?? NoopUserDialogService.Instance;
+        _logger = logger ?? NullLogger<HomeViewModel>.Instance;
+        News = new NewsViewModel(newsService, uiDispatcher, _logger);
 
         _gameService.GameStateChanged += OnGameStateChanged;
         _downloadService.ProgressChanged += OnProgressChanged;
@@ -111,6 +101,22 @@ public partial class HomeViewModel : ViewModelBase
 
         PlayButtonText = _localization["Home.Install"];
         SecondAccountButtonText = _localization["Home.CreateSecondAccount"];
+    }
+
+    public NewsViewModel News { get; }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _gameService.GameStateChanged -= OnGameStateChanged;
+            _downloadService.ProgressChanged -= OnProgressChanged;
+            _localization.LanguageChanged -= OnLanguageChanged;
+            _heartbeatClient.SessionInvalidated -= OnSessionInvalidated;
+            News.Dispose();
+        }
+
+        base.Dispose(disposing);
     }
 
     public string LoginButtonText => IsLoggingIn
@@ -129,6 +135,9 @@ public partial class HomeViewModel : ViewModelBase
     {
         get
         {
+            if (DownloadProgress?.IsFinalizing == true)
+                return _localization["Download.Finalizing"];
+
             var raw = DownloadProgress?.FileName;
             if (string.IsNullOrWhiteSpace(raw))
                 return ShowDownloadProgress
@@ -157,9 +166,11 @@ public partial class HomeViewModel : ViewModelBase
         ? DownloadProgress.FormattedRemaining
         : ShowDownloadProgress ? _localization["Download.Calculating"] : _localization["Common.None"];
 
-    public string DisplayDownloadSpeed => DownloadProgress is { SpeedBytesPerSecond: > 0 }
-        ? DownloadProgress.FormattedSpeed
-        : ShowDownloadProgress ? _localization["Download.Calculating"] : _localization["Common.None"];
+    public string DisplayDownloadSpeed => DownloadProgress?.IsFinalizing == true
+        ? _localization["Download.Finalizing"]
+        : DownloadProgress is { SpeedBytesPerSecond: > 0 }
+            ? DownloadProgress.FormattedSpeed
+            : ShowDownloadProgress ? _localization["Download.Calculating"] : _localization["Common.None"];
 
     public bool ShowDownloadProgress => GameInfo.State is GameState.Downloading or GameState.Installing;
 
@@ -211,8 +222,9 @@ public partial class HomeViewModel : ViewModelBase
                     return;
                 }
             }
-            catch
+            catch (Exception ex)
             {
+                _logger.LogWarning(ex, "Session recovery sign-in failed; signing the user out");
             }
         }
 
@@ -289,7 +301,8 @@ public partial class HomeViewModel : ViewModelBase
 
     private void OnProgressChanged(object? sender, DownloadProgress progress)
     {
-        DownloadProgress = progress;
+        // Progress events arrive on download worker threads.
+        _uiDispatcher.Invoke(() => DownloadProgress = progress);
     }
 
     partial void OnDownloadProgressChanged(DownloadProgress? value)
@@ -335,7 +348,10 @@ public partial class HomeViewModel : ViewModelBase
             _ => _localization["Home.Play"]
         };
 
-        CanPlay = GameInfo.State switch
+        if (IsIntegrityChecking && GameInfo.State is GameState.Ready or GameState.Running)
+            PlayButtonText = _localization["Settings.Verifying"];
+
+        CanPlay = !IsIntegrityChecking && GameInfo.State switch
         {
             GameState.NotInstalled => true,
             GameState.UpdateAvailable => true,
@@ -364,7 +380,8 @@ public partial class HomeViewModel : ViewModelBase
         ShowSecondAccountButton = IsLoggedIn &&
                                   _currentAccountNumericId.HasValue &&
                                   canUseGameState;
-        CanUseSecondAccount = IsLoggedIn &&
+        CanUseSecondAccount = !IsIntegrityChecking &&
+                              IsLoggedIn &&
                               _currentAccountNumericId.HasValue &&
                               canUseGameState &&
                               capacityAvailable &&
@@ -589,8 +606,9 @@ public partial class HomeViewModel : ViewModelBase
             ApplySuccessfulLogin(result.Value, LoggedInUsername);
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            _logger.LogWarning(ex, "Refreshing the current account session failed");
             return false;
         }
     }
@@ -701,7 +719,7 @@ public partial class HomeViewModel : ViewModelBase
     {
         if (_isInitialized)
         {
-            RefreshLatestNewsInBackground();
+            News.Refresh();
             return;
         }
 
@@ -726,7 +744,7 @@ public partial class HomeViewModel : ViewModelBase
         UpdatePlayButton();
         UpdateSecondAccountButton();
         IsHomeReady = true;
-        RefreshLatestNewsInBackground();
+        News.Refresh();
 
         using var delayCts = new CancellationTokenSource();
         _ = ShowDelayedVerifyingIndicator(delayCts.Token);
@@ -752,6 +770,62 @@ public partial class HomeViewModel : ViewModelBase
         UpdateSecondAccountButton();
         SaveCachedState();
         await AutoUpdateGameIfNeededAsync();
+        await RunOneTimeIntegrityCheckAsync();
+    }
+
+    private const int CurrentIntegrityGeneration = 1;
+
+    /// <summary>
+    ///     One-time content sweep of the installed files, tracked per integrity generation.
+    ///     Launchers before the chunk-verification fix could complete a download yet leave a
+    ///     right-size/wrong-content file on disk, which crashes the game client at login
+    ///     (EOutOfMemory). The play buttons stay disabled until the sweep finishes so a corrupt
+    ///     install cannot be launched mid-check. Bump <see cref="CurrentIntegrityGeneration"/>
+    ///     to force a new sweep for every install.
+    /// </summary>
+    private async Task RunOneTimeIntegrityCheckAsync()
+    {
+        if (_settings.VerifiedIntegrityGeneration >= CurrentIntegrityGeneration ||
+            !_settings.GameUpdatesEnabled ||
+            GameInfo.State != GameState.Ready)
+        {
+            return;
+        }
+
+        IsIntegrityChecking = true;
+        IsVerifying = true;
+        UpdatePlayButton();
+        UpdateSecondAccountButton();
+        try
+        {
+            var verifyingLabel = _localization["Settings.Verifying"];
+            var isValid = await _gameService.VerifyIntegrityAsync(new Progress<double>(p =>
+                PlayButtonText = $"{verifyingLabel} {p:F0}%"));
+
+            if (!isValid)
+                await _gameService.RepairGameAsync();
+
+            if (GameInfo.State == GameState.Error)
+                return; // repair failed; leave the generation unmarked so the sweep reruns next start
+
+            var settings = await _settingsRepository.LoadAsync(CancellationToken.None);
+            settings.VerifiedIntegrityGeneration = CurrentIntegrityGeneration;
+            await _settingsRepository.SaveAsync(settings, CancellationToken.None);
+            _settings = settings;
+        }
+        catch (Exception ex)
+        {
+            // The sweep itself failing (e.g. CDN hiccup) must never lock the player out;
+            // the generation stays unmarked so the check reruns on the next launcher start.
+            SetError(ex.Message);
+        }
+        finally
+        {
+            IsIntegrityChecking = false;
+            IsVerifying = false;
+            UpdatePlayButton();
+            UpdateSecondAccountButton();
+        }
     }
 
     private async Task ShowDelayedVerifyingIndicator(CancellationToken cancellationToken)
@@ -778,125 +852,6 @@ public partial class HomeViewModel : ViewModelBase
         settings.CachedInstalledVersion = GameInfo.InstalledVersion;
         await _settingsRepository.SaveAsync(settings, CancellationToken.None);
         _settings = settings;
-    }
-
-    private void RefreshLatestNewsInBackground()
-    {
-        IsNewsLoading = true;
-        _ = LoadLatestNewsAsync();
-    }
-
-    private async Task LoadLatestNewsAsync()
-    {
-        IReadOnlyList<LatestNewsInfo> latestNews;
-        try
-        {
-            latestNews = await _newsService.GetLatestNewsAsync(4);
-        }
-        catch
-        {
-            latestNews = Array.Empty<LatestNewsInfo>();
-        }
-
-        _uiDispatcher.Invoke(() =>
-        {
-            ApplyLatestNews(latestNews);
-            IsHomeReady = true;
-            IsNewsLoading = false;
-        });
-    }
-
-    private void ApplyLatestNews(IReadOnlyList<LatestNewsInfo> latestNews)
-    {
-        _latestNewsArticles.Clear();
-        _latestNewsArticles.AddRange(latestNews);
-        _thumbnailNewsIndices.Clear();
-
-        if (_latestNewsArticles.Count == 0)
-        {
-            LatestNewsTitle = string.Empty;
-            LatestNewsSummary = string.Empty;
-            LatestNewsText = string.Empty;
-            LatestNewsImageUrl = string.Empty;
-            LatestNewsThumbnail1Url = string.Empty;
-            LatestNewsThumbnail1Index = -1;
-            LatestNewsThumbnail2Url = string.Empty;
-            LatestNewsThumbnail2Index = -1;
-            LatestNewsThumbnail3Url = string.Empty;
-            LatestNewsThumbnail3Index = -1;
-            _selectedNewsIndex = -1;
-            return;
-        }
-
-        _selectedNewsIndex = 0;
-        _thumbnailNewsIndices.AddRange(
-            _latestNewsArticles
-                .Select((news, index) => new { news, index })
-                .Where(x => x.index != _selectedNewsIndex && !string.IsNullOrWhiteSpace(x.news.Image))
-                .Select(x => x.index)
-                .Take(3));
-
-        RefreshNewsDisplay();
-    }
-
-    [RelayCommand]
-    private void SelectNews(object? thumbnailSlotParameter)
-    {
-        var thumbnailSlot = thumbnailSlotParameter switch
-        {
-            int i => i,
-            string s when int.TryParse(s, out var parsed) => parsed,
-            _ => -1
-        };
-
-        if (thumbnailSlot < 0 || thumbnailSlot >= _thumbnailNewsIndices.Count || _selectedNewsIndex < 0)
-            return;
-
-        var nextSelectedIndex = _thumbnailNewsIndices[thumbnailSlot];
-        _thumbnailNewsIndices.RemoveAt(thumbnailSlot);
-
-        if (_selectedNewsIndex >= 0 && _selectedNewsIndex < _latestNewsArticles.Count)
-        {
-            var previousMain = _latestNewsArticles[_selectedNewsIndex];
-            if (!string.IsNullOrWhiteSpace(previousMain.Image))
-            {
-                _thumbnailNewsIndices.Remove(_selectedNewsIndex);
-                _thumbnailNewsIndices.Add(_selectedNewsIndex);
-            }
-        }
-
-        _selectedNewsIndex = nextSelectedIndex;
-
-        while (_thumbnailNewsIndices.Count > 3)
-            _thumbnailNewsIndices.RemoveAt(0);
-
-        RefreshNewsDisplay();
-    }
-
-    private void RefreshNewsDisplay()
-    {
-        if (_selectedNewsIndex < 0 || _selectedNewsIndex >= _latestNewsArticles.Count)
-            return;
-
-        var selectedNews = _latestNewsArticles[_selectedNewsIndex];
-        LatestNewsTitle = selectedNews.Title;
-        LatestNewsSummary = selectedNews.Summary;
-        LatestNewsText = FormatNewsBody(selectedNews.Text);
-        LatestNewsImageUrl = selectedNews.Image;
-
-        LatestNewsThumbnail1Index = _thumbnailNewsIndices.Count > 0 ? _thumbnailNewsIndices[0] : -1;
-        LatestNewsThumbnail2Index = _thumbnailNewsIndices.Count > 1 ? _thumbnailNewsIndices[1] : -1;
-        LatestNewsThumbnail3Index = _thumbnailNewsIndices.Count > 2 ? _thumbnailNewsIndices[2] : -1;
-
-        LatestNewsThumbnail1Url = LatestNewsThumbnail1Index >= 0 && LatestNewsThumbnail1Index < _latestNewsArticles.Count
-            ? _latestNewsArticles[LatestNewsThumbnail1Index].Image
-            : string.Empty;
-        LatestNewsThumbnail2Url = LatestNewsThumbnail2Index >= 0 && LatestNewsThumbnail2Index < _latestNewsArticles.Count
-            ? _latestNewsArticles[LatestNewsThumbnail2Index].Image
-            : string.Empty;
-        LatestNewsThumbnail3Url = LatestNewsThumbnail3Index >= 0 && LatestNewsThumbnail3Index < _latestNewsArticles.Count
-            ? _latestNewsArticles[LatestNewsThumbnail3Index].Image
-            : string.Empty;
     }
 
     public void ApplyAuthenticatedSession(
@@ -957,8 +912,9 @@ public partial class HomeViewModel : ViewModelBase
             RefreshLinkedSecondAccount();
             UpdateSecondAccountButton();
         }
-        catch
+        catch (Exception ex)
         {
+            _logger.LogWarning(ex, "Syncing the linked second account failed");
         }
     }
 
@@ -1019,48 +975,6 @@ public partial class HomeViewModel : ViewModelBase
             authentication.AccountId,
             isLinkedAccount: true,
             linkedOwnerAccountId: ownerAccountId);
-    }
-
-    private static string FormatNewsBody(string value, int maxCharsPerLine = 78)
-    {
-        if (string.IsNullOrWhiteSpace(value))
-            return string.Empty;
-
-        var outputLines = new List<string>();
-        var paragraphs = value.Replace("\r\n", "\n").Split('\n');
-
-        foreach (var paragraphRaw in paragraphs)
-        {
-            var normalizedParagraph = string.Join(' ', paragraphRaw.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-            if (string.IsNullOrWhiteSpace(normalizedParagraph))
-                continue;
-
-            var lineBuilder = new StringBuilder();
-            var words = normalizedParagraph.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            foreach (var word in words)
-            {
-                if (lineBuilder.Length == 0)
-                {
-                    lineBuilder.Append(word);
-                    continue;
-                }
-
-                if (lineBuilder.Length + 1 + word.Length <= maxCharsPerLine)
-                {
-                    lineBuilder.Append(' ').Append(word);
-                    continue;
-                }
-
-                outputLines.Add(lineBuilder.ToString());
-                lineBuilder.Clear();
-                lineBuilder.Append(word);
-            }
-
-            if (lineBuilder.Length > 0)
-                outputLines.Add(lineBuilder.ToString());
-        }
-
-        return string.Join(Environment.NewLine, outputLines);
     }
 
     private sealed class NoopUserDialogService : IUserDialogService

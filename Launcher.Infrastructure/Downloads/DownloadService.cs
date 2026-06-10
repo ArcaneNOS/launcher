@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Launcher.Application.Abstractions;
 using Launcher.Domain.Downloads;
@@ -19,8 +20,9 @@ public class DownloadService : IDownloadService
     private readonly ICloudStorageService _cloudStorage;
     private readonly ILogger<DownloadService> _logger;
 
-    private CancellationTokenSource? _cancellationTokenSource;
-    private bool _isPaused;
+    private volatile CancellationTokenSource? _cancellationTokenSource;
+    private volatile TaskCompletionSource? _pauseGate;
+    private int _isDownloadingFlag;
 
     public DownloadService(
         ICloudStorageService cloudStorage,
@@ -34,7 +36,7 @@ public class DownloadService : IDownloadService
     public event EventHandler<string>? DownloadCompleted;
     public event EventHandler<Exception>? DownloadFailed;
 
-    public bool IsDownloading { get; private set; }
+    public bool IsDownloading => Volatile.Read(ref _isDownloadingFlag) == 1;
     public DownloadProgress? CurrentProgress { get; private set; }
 
     public async Task StartDownloadAsync(
@@ -42,40 +44,19 @@ public class DownloadService : IDownloadService
         string destinationPath,
         CancellationToken cancellationToken = default)
     {
-        if (IsDownloading)
+        if (Interlocked.Exchange(ref _isDownloadingFlag, 1) == 1)
             return;
 
-        IsDownloading = true;
-        _isPaused = false;
+        _pauseGate = null;
         _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
         try
         {
             var downloadToken = _cancellationTokenSource.Token;
-            ReportProgress(new DownloadProgress
-            {
-                FileName = "Checking files",
-                TotalBytes = manifest.TotalSize > 0 ? manifest.TotalSize : manifest.Files.Sum(file => file.Size)
-            });
-
-            var operations = await GetDownloadOperationsAsync(manifest, destinationPath, downloadToken);
-
-            var parallelDownloads = ResolveParallelDownloads();
-            using var downloadLimiter = new SemaphoreSlim(parallelDownloads);
-            var progress = new DownloadProgressAggregator(operations, ReportProgress);
-
-            var downloadTasks = operations
-                .Select((operation, index) => ProcessOperationAsync(
-                    operation,
-                    index,
-                    destinationPath,
-                    progress,
-                    downloadLimiter,
-                    downloadToken))
-                .ToArray();
-            await Task.WhenAll(downloadTasks);
-
-            downloadToken.ThrowIfCancellationRequested();
+            // Escape the caller's SynchronizationContext: launched from the UI thread, every
+            // continuation of every parallel chunk stream would otherwise resume on the WPF
+            // dispatcher, serializing all download I/O through the UI thread.
+            await Task.Run(() => RunDownloadAsync(manifest, destinationPath, downloadToken), CancellationToken.None);
             DownloadCompleted?.Invoke(this, destinationPath);
         }
         catch (OperationCanceledException ex)
@@ -92,9 +73,40 @@ public class DownloadService : IDownloadService
         }
         finally
         {
-            IsDownloading = false;
+            Volatile.Write(ref _isDownloadingFlag, 0);
             CurrentProgress = null;
         }
+    }
+
+    private async Task RunDownloadAsync(
+        GameManifest manifest,
+        string destinationPath,
+        CancellationToken downloadToken)
+    {
+        ReportProgress(new DownloadProgress
+        {
+            FileName = "Checking files",
+            TotalBytes = manifest.TotalSize > 0 ? manifest.TotalSize : manifest.Files.Sum(file => file.Size)
+        });
+
+        var operations = await GetDownloadOperationsAsync(manifest, destinationPath, downloadToken);
+
+        var parallelDownloads = ResolveParallelDownloads();
+        using var downloadLimiter = new SemaphoreSlim(parallelDownloads);
+        var progress = new DownloadProgressAggregator(operations, ReportProgress);
+
+        var downloadTasks = operations
+            .Select((operation, index) => ProcessOperationAsync(
+                operation,
+                index,
+                destinationPath,
+                progress,
+                downloadLimiter,
+                downloadToken))
+            .ToArray();
+        await Task.WhenAll(downloadTasks);
+        downloadToken.ThrowIfCancellationRequested();
+        progress.ReportFinalizing();
     }
 
     private void ReportProgress(DownloadProgress progress)
@@ -105,20 +117,27 @@ public class DownloadService : IDownloadService
 
     public Task PauseDownloadAsync()
     {
-        _isPaused = true;
+        if (_pauseGate is null)
+        {
+            Interlocked.CompareExchange(
+                ref _pauseGate,
+                new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
+                null);
+        }
+
         return Task.CompletedTask;
     }
 
     public Task ResumeDownloadAsync()
     {
-        _isPaused = false;
+        Interlocked.Exchange(ref _pauseGate, null)?.TrySetResult();
         return Task.CompletedTask;
     }
 
     public Task CancelDownloadAsync()
     {
         _cancellationTokenSource?.Cancel();
-        IsDownloading = false;
+        Volatile.Write(ref _isDownloadingFlag, 0);
         return Task.CompletedTask;
     }
 
@@ -167,10 +186,10 @@ public class DownloadService : IDownloadService
 
     private async Task WaitWhilePausedAsync(CancellationToken cancellationToken)
     {
-        while (_isPaused)
+        while (_pauseGate is { } gate)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await Task.Delay(100, cancellationToken);
+            await gate.Task.WaitAsync(cancellationToken);
         }
     }
 
@@ -187,6 +206,7 @@ public class DownloadService : IDownloadService
             progressAggregator.Report(operationIndex, file.Path, p.BytesDownloaded);
         });
 
+        var verifiedByChunkHashes = false;
         if (HasUsableChunks(file))
         {
             try
@@ -198,6 +218,9 @@ public class DownloadService : IDownloadService
                     progressAggregator,
                     downloadLimiter,
                     cancellationToken);
+                // Each chunk was hash-verified as it arrived (from the OS page cache, so no
+                // extra disk reads); a whole-file re-read would only repeat that work.
+                verifiedByChunkHashes = file.Chunks.All(chunk => IsTrustworthyHash(chunk.Hash));
             }
             catch (OperationCanceledException)
             {
@@ -215,6 +238,8 @@ public class DownloadService : IDownloadService
         }
 
         VerifyDownloadedFileSize(file, localPath);
+        if (!verifiedByChunkHashes)
+            await VerifyDownloadedFileHashAsync(file, localPath, cancellationToken);
     }
 
     private async Task DownloadFullFileStreamAsync(
@@ -224,6 +249,7 @@ public class DownloadService : IDownloadService
         SemaphoreSlim downloadLimiter,
         CancellationToken cancellationToken)
     {
+        await WaitWhilePausedAsync(cancellationToken);
         await downloadLimiter.WaitAsync(cancellationToken);
         try
         {
@@ -245,6 +271,141 @@ public class DownloadService : IDownloadService
         if (localLength != file.Size)
             throw new InvalidDataException(
                 $"Downloaded file size mismatch for {file.Path}: expected {file.Size}, got {localLength}");
+    }
+
+    /// <summary>
+    ///     Verifies that the freshly downloaded bytes hash to the value recorded in the manifest.
+    ///     Size alone is not enough: an interrupted download leaves a correctly-sized file full of
+    ///     zero-filled holes, which the game client then reads as a corrupt archive (EOutOfMemory).
+    ///     A corrupt file is deleted so it is re-downloaded on the next attempt instead of persisting.
+    /// </summary>
+    private async Task VerifyDownloadedFileHashAsync(
+        FileEntry file,
+        string localPath,
+        CancellationToken cancellationToken)
+    {
+        if (!IsTrustworthyHash(file.Hash))
+            return;
+
+        var actualHash = await ComputeFileSha256Async(localPath, cancellationToken);
+        if (actualHash.Equals(file.Hash, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _logger.LogWarning(
+            "Downloaded file {Path} is corrupt (hash {Actual} != expected {Expected}); deleting so it is re-fetched",
+            file.Path,
+            actualHash,
+            file.Hash);
+        TryDelete(localPath);
+        throw new InvalidDataException(
+            $"Downloaded file hash mismatch for {file.Path}: expected {file.Hash}, got {actualHash} " +
+            "(file was corrupt, most likely from an interrupted download)");
+    }
+
+    private const int ChunkVerifyAttempts = 3;
+
+    /// <summary>
+    ///     Downloads one chunk and verifies its SHA-256 against the manifest before accepting it.
+    ///     The chunk was just written, so the read-back is served from the OS page cache — no
+    ///     physical disk read even on HDDs. A corrupt chunk is re-downloaded alone instead of
+    ///     failing (or re-reading) the whole file.
+    /// </summary>
+    private async Task DownloadChunkWithVerificationAsync(
+        string remotePath,
+        string localPath,
+        ChunkInfo chunk,
+        string displayPath,
+        IProgress<long>? progress,
+        CancellationToken cancellationToken)
+    {
+        var verifiable = IsTrustworthyHash(chunk.Hash);
+        for (var attempt = 1; ; attempt++)
+        {
+            await _cloudStorage.DownloadChunkAsync(
+                remotePath,
+                localPath,
+                chunk.Offset,
+                chunk.Size,
+                cancellationToken,
+                progress);
+
+            if (!verifiable || await ChunkMatchesHashAsync(localPath, chunk, cancellationToken))
+                return;
+
+            if (attempt >= ChunkVerifyAttempts)
+                throw new InvalidDataException(
+                    $"Chunk {chunk.Index} of {displayPath} failed hash verification after {ChunkVerifyAttempts} attempts " +
+                    "(bytes on disk do not match the manifest)");
+
+            _logger.LogWarning(
+                "Chunk {Index} of {Path} failed hash verification; re-downloading ({Attempt}/{MaxAttempts})",
+                chunk.Index,
+                displayPath,
+                attempt,
+                ChunkVerifyAttempts);
+        }
+    }
+
+    private static async Task<bool> ChunkMatchesHashAsync(
+        string path,
+        ChunkInfo chunk,
+        CancellationToken cancellationToken)
+    {
+        await using var stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite,
+            bufferSize: 128 * 1024,
+            useAsync: true);
+        if (stream.Length < chunk.Offset + chunk.Size)
+            return false;
+
+        stream.Seek(chunk.Offset, SeekOrigin.Begin);
+        var actual = await ComputeSha256Async(stream, chunk.Size, cancellationToken);
+        return actual.Equals(chunk.Hash, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsTrustworthyHash(string? hash)
+    {
+        return !string.IsNullOrEmpty(hash) &&
+               hash.Length == 64 &&
+               hash.All(Uri.IsHexDigit);
+    }
+
+    private static async Task<string> ComputeFileSha256Async(string path, CancellationToken cancellationToken)
+    {
+        await using var stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            bufferSize: 1024 * 1024,
+            useAsync: true);
+        return await ComputeSha256Async(stream, stream.Length, cancellationToken);
+    }
+
+    private static async Task<string> ComputeSha256Async(
+        Stream stream,
+        long length,
+        CancellationToken cancellationToken)
+    {
+        using var sha = SHA256.Create();
+        var buffer = new byte[(int)Math.Min(1024 * 1024, Math.Max(1L, length))];
+        var remaining = length;
+        while (remaining > 0)
+        {
+            var toRead = (int)Math.Min(buffer.Length, remaining);
+            var read = await stream.ReadAsync(buffer.AsMemory(0, toRead), cancellationToken);
+            if (read == 0)
+                break;
+
+            sha.TransformBlock(buffer, 0, read, null, 0);
+            remaining -= read;
+        }
+
+        sha.TransformFinalBlock([], 0, 0);
+        return Convert.ToHexString(sha.Hash!).ToLowerInvariant();
     }
 
     private async Task DownloadChunkedFullFileAsync(
@@ -271,35 +432,44 @@ public class DownloadService : IDownloadService
                 initializer.SetLength(file.Size);
             }
             long chunkDownloaded = 0;
+            long chunkTotalDownloaded = 0;
             var chunkProgressBytes = new long[file.Chunks.Count];
             var chunkProgressSync = new object();
 
             void ReportChunkProgress(int chunkProgressIndex, long bytesDownloaded)
             {
+                long currentDownloaded;
                 lock (chunkProgressSync)
                 {
-                    chunkProgressBytes[chunkProgressIndex] = Math.Max(
-                        chunkProgressBytes[chunkProgressIndex],
-                        bytesDownloaded);
-                    var currentDownloaded = chunkProgressBytes.Sum();
-                    progress.Report(operationIndex, file.Path, currentDownloaded);
+                    var previous = chunkProgressBytes[chunkProgressIndex];
+                    if (bytesDownloaded <= previous)
+                        return;
+
+                    chunkProgressBytes[chunkProgressIndex] = bytesDownloaded;
+                    chunkTotalDownloaded += bytesDownloaded - previous;
+                    currentDownloaded = chunkTotalDownloaded;
                 }
+
+                progress.Report(operationIndex, file.Path, currentDownloaded);
             }
 
             async Task DownloadChunkAsync(ChunkInfo chunk, int chunkProgressIndex)
             {
+                // Pause takes effect between chunks: transfers already in flight finish,
+                // no new chunk starts until the download is resumed.
+                await WaitWhilePausedAsync(cancellationToken);
                 await downloadLimiter.WaitAsync(cancellationToken);
                 try
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    await _cloudStorage.DownloadChunkAsync(
+                    await DownloadChunkWithVerificationAsync(
                         $"client/{file.Path}",
                         tempPath,
-                        chunk.Offset,
-                        chunk.Size,
-                        cancellationToken,
+                        chunk,
+                        file.Path,
                         new InlineProgress<long>(bytesDownloaded =>
-                            ReportChunkProgress(chunkProgressIndex, bytesDownloaded)));
+                            ReportChunkProgress(chunkProgressIndex, bytesDownloaded)),
+                        cancellationToken);
 
                     var currentDownloaded = Interlocked.Add(ref chunkDownloaded, chunk.Size);
                     progress.Report(operationIndex, file.Path, currentDownloaded);
@@ -383,34 +553,42 @@ public class DownloadService : IDownloadService
             }
 
             var orderedChunks = changedChunks.OrderBy(chunk => chunk.Offset).ToArray();
+            long patchTotalDownloaded = 0;
             var chunkProgressBytes = new long[orderedChunks.Length];
             var chunkProgressSync = new object();
 
             void ReportPatchProgress(int chunkProgressIndex, long bytesDownloaded)
             {
+                long currentDownloaded;
                 lock (chunkProgressSync)
                 {
-                    chunkProgressBytes[chunkProgressIndex] = Math.Max(
-                        chunkProgressBytes[chunkProgressIndex],
-                        bytesDownloaded);
-                    progress?.Report(chunkProgressBytes.Sum());
+                    var previous = chunkProgressBytes[chunkProgressIndex];
+                    if (bytesDownloaded <= previous)
+                        return;
+
+                    chunkProgressBytes[chunkProgressIndex] = bytesDownloaded;
+                    patchTotalDownloaded += bytesDownloaded - previous;
+                    currentDownloaded = patchTotalDownloaded;
                 }
+
+                progress?.Report(currentDownloaded);
             }
 
             async Task DownloadChangedChunkAsync(ChunkInfo chunk, int chunkProgressIndex)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                await WaitWhilePausedAsync(cancellationToken);
                 await downloadLimiter.WaitAsync(cancellationToken);
                 try
                 {
-                    await _cloudStorage.DownloadChunkAsync(
+                    await DownloadChunkWithVerificationAsync(
                         $"client/{remoteFile.Path}",
                         localPath,
-                        chunk.Offset,
-                        chunk.Size,
-                        cancellationToken,
+                        chunk,
+                        remoteFile.Path,
                         new InlineProgress<long>(bytesDownloaded =>
-                            ReportPatchProgress(chunkProgressIndex, bytesDownloaded)));
+                            ReportPatchProgress(chunkProgressIndex, bytesDownloaded)),
+                        cancellationToken);
                 }
                 finally
                 {
@@ -429,6 +607,23 @@ public class DownloadService : IDownloadService
             if (patchedLength != remoteFile.Size)
                 throw new InvalidDataException(
                     $"Patched file size mismatch for {remoteFile.Path}: expected {remoteFile.Size}, got {patchedLength}");
+
+            // Changed chunks were already hash-verified as they arrived; a whole-file re-read is
+            // only needed when the manifest lacks per-chunk hashes (HDD users would feel it).
+            var changedChunksVerified = orderedChunks.All(chunk => IsTrustworthyHash(chunk.Hash));
+            if (!changedChunksVerified && IsTrustworthyHash(remoteFile.Hash))
+            {
+                var patchedHash = await ComputeFileSha256Async(localPath, cancellationToken);
+                if (!patchedHash.Equals(remoteFile.Hash, StringComparison.OrdinalIgnoreCase))
+                {
+                    _logger.LogWarning(
+                        "Patched file {Path} hash {Actual} != expected {Expected}; falling back to full download",
+                        remoteFile.Path,
+                        patchedHash,
+                        remoteFile.Hash);
+                    return false;
+                }
+            }
 
             return true;
         }
@@ -593,12 +788,28 @@ public class DownloadService : IDownloadService
 
     private sealed class DownloadProgressAggregator
     {
+        private const double SpeedSampleWindowSeconds = 0.5;
+
+        /// <summary>
+        ///     Minimum interval between emitted progress events. Per-buffer reporting would
+        ///     otherwise flood subscribers (and the WPF binding engine) with over a thousand
+        ///     events per second; bookkeeping still happens on every call so no bytes are lost.
+        /// </summary>
+        private static readonly TimeSpan MinEmitInterval = TimeSpan.FromMilliseconds(100);
+
         private readonly object _sync = new();
         private readonly long[] _operationDownloadedBytes;
         private readonly long[] _operationTotalBytes;
         private readonly Action<DownloadProgress> _report;
         private readonly Stopwatch _stopwatch = Stopwatch.StartNew();
+        private readonly Stopwatch _emitStopwatch = Stopwatch.StartNew();
+        private double _displaySpeedBytesPerSecond;
+        private bool _hasEmitted;
+        private bool _hasSpeedSample;
+        private long _aggregateDownloaded;
         private long _lastReportedBytes;
+        private long _speedWindowBytes;
+        private double _speedWindowSeconds;
         private long _totalBytes;
 
         public DownloadProgressAggregator(
@@ -627,22 +838,58 @@ public class DownloadService : IDownloadService
             Report(operationIndex, fileName, _operationTotalBytes[operationIndex]);
         }
 
+        public void ReportFinalizing()
+        {
+            DownloadProgress progress;
+            lock (_sync)
+            {
+                if (_totalBytes <= 0)
+                    return;
+
+                for (var i = 0; i < _operationDownloadedBytes.Length; i++)
+                    _operationDownloadedBytes[i] = _operationTotalBytes[i];
+
+                _aggregateDownloaded = _totalBytes;
+                _lastReportedBytes = _totalBytes;
+                _stopwatch.Restart();
+                progress = new DownloadProgress
+                {
+                    FileName = string.Empty,
+                    BytesDownloaded = _totalBytes,
+                    TotalBytes = _totalBytes,
+                    SpeedBytesPerSecond = 0,
+                    EstimatedTimeRemaining = TimeSpan.Zero,
+                    IsFinalizing = true
+                };
+            }
+
+            _report(progress);
+        }
+
         public void Report(int operationIndex, string fileName, long bytesDownloaded)
         {
             DownloadProgress progress;
             lock (_sync)
             {
                 var cappedBytes = Math.Clamp(bytesDownloaded, 0, _operationTotalBytes[operationIndex]);
-                _operationDownloadedBytes[operationIndex] = Math.Max(
-                    _operationDownloadedBytes[operationIndex],
-                    cappedBytes);
+                var previousBytes = _operationDownloadedBytes[operationIndex];
+                var updatedBytes = Math.Max(previousBytes, cappedBytes);
+                _operationDownloadedBytes[operationIndex] = updatedBytes;
+                _aggregateDownloaded += updatedBytes - previousBytes;
 
-                var aggregateDownloaded = _operationDownloadedBytes.Sum();
+                var aggregateDownloaded = _aggregateDownloaded;
+                var isComplete = _totalBytes > 0 && aggregateDownloaded >= _totalBytes;
                 var elapsed = _stopwatch.Elapsed.TotalSeconds;
                 var delta = Math.Max(0, aggregateDownloaded - _lastReportedBytes);
-                var speed = elapsed > 0 ? delta / elapsed : 0;
+                var speed = UpdateDisplaySpeed(delta, elapsed, isComplete);
                 _lastReportedBytes = aggregateDownloaded;
                 _stopwatch.Restart();
+
+                if (!isComplete && _hasEmitted && _emitStopwatch.Elapsed < MinEmitInterval)
+                    return;
+
+                _hasEmitted = true;
+                _emitStopwatch.Restart();
 
                 var remaining = speed > 0 && _totalBytes > aggregateDownloaded
                     ? TimeSpan.FromSeconds((_totalBytes - aggregateDownloaded) / speed)
@@ -659,6 +906,30 @@ public class DownloadService : IDownloadService
             }
 
             _report(progress);
+        }
+
+        private double UpdateDisplaySpeed(long deltaBytes, double elapsedSeconds, bool isTransferComplete)
+        {
+            if (deltaBytes <= 0)
+                return _displaySpeedBytesPerSecond;
+
+            _speedWindowBytes += deltaBytes;
+            _speedWindowSeconds += elapsedSeconds;
+
+            if (_speedWindowSeconds < SpeedSampleWindowSeconds &&
+                (_hasSpeedSample || !isTransferComplete))
+            {
+                return _displaySpeedBytesPerSecond;
+            }
+
+            if (_speedWindowSeconds <= 0)
+                return _displaySpeedBytesPerSecond;
+
+            _displaySpeedBytesPerSecond = _speedWindowBytes / _speedWindowSeconds;
+            _speedWindowBytes = 0;
+            _speedWindowSeconds = 0;
+            _hasSpeedSample = true;
+            return _displaySpeedBytesPerSecond;
         }
     }
 

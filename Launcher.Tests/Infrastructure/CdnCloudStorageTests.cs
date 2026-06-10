@@ -159,6 +159,73 @@ public sealed class CdnCloudStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task DownloadFileAsyncRetriesAndResumesWhenResponseStreamStalls()
+    {
+        ClearStorageEnvironment();
+        Directory.CreateDirectory(_tempPath);
+        var destination = Path.Combine(_tempPath, "file.dat");
+        var requestCount = 0;
+        using var handler = new RecordingHandler(request =>
+        {
+            requestCount++;
+            if (requestCount == 1)
+            {
+                Assert.Null(request.Headers.Range);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StallingContent(
+                        Encoding.UTF8.GetBytes("ab"),
+                        5)
+                };
+            }
+
+            var range = Assert.Single(request.Headers.Range?.Ranges ?? []);
+            Assert.Equal(2, range.From);
+            Assert.Null(range.To);
+            var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = new ByteArrayContent(Encoding.UTF8.GetBytes("cde"))
+            };
+            response.Content.Headers.ContentRange = new ContentRangeHeaderValue(2, 4, 5);
+            return response;
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(httpClient, readStallTimeout: TimeSpan.FromMilliseconds(100));
+
+        await storage.DownloadFileAsync("client/file.dat", destination, cancellationToken: CancellationToken.None);
+
+        Assert.Equal("abcde", await File.ReadAllTextAsync(destination));
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task DownloadFileAsyncRetriesWhenResponseHeadersNeverArrive()
+    {
+        ClearStorageEnvironment();
+        Directory.CreateDirectory(_tempPath);
+        var destination = Path.Combine(_tempPath, "file.dat");
+        var requestCount = 0;
+        using var handler = new AsyncRecordingHandler(async (request, cancellationToken) =>
+        {
+            requestCount++;
+            if (requestCount == 1)
+                await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(Encoding.UTF8.GetBytes("abc"))
+            };
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(httpClient, responseHeadersTimeout: TimeSpan.FromMilliseconds(100));
+
+        await storage.DownloadFileAsync("client/file.dat", destination, cancellationToken: CancellationToken.None);
+
+        Assert.Equal("abc", await File.ReadAllTextAsync(destination));
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
     public async Task DownloadFileAsyncRestartsWhenCdnRejectsResumeRangeAsBadRequest()
     {
         ClearStorageEnvironment();
@@ -365,6 +432,115 @@ public sealed class CdnCloudStorageTests : IDisposable
         {
             Requests.Add(request);
             return Task.FromResult(_respond(request));
+        }
+    }
+
+    private sealed class AsyncRecordingHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> _respond;
+
+        public AsyncRecordingHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond)
+        {
+            _respond = respond;
+        }
+
+        public List<HttpRequestMessage> Requests { get; } = new();
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            Requests.Add(request);
+            return _respond(request, cancellationToken);
+        }
+    }
+
+    private sealed class StallingContent : HttpContent
+    {
+        private readonly byte[] _bytesBeforeStall;
+        private readonly long _declaredLength;
+
+        public StallingContent(byte[] bytesBeforeStall, long declaredLength)
+        {
+            _bytesBeforeStall = bytesBeforeStall;
+            _declaredLength = declaredLength;
+            Headers.ContentLength = declaredLength;
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            throw new NotSupportedException();
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = _declaredLength;
+            return true;
+        }
+
+        protected override Task<Stream> CreateContentReadStreamAsync()
+        {
+            return Task.FromResult<Stream>(new StallingStream(_bytesBeforeStall));
+        }
+    }
+
+    private sealed class StallingStream : Stream
+    {
+        private readonly byte[] _bytesBeforeStall;
+        private int _position;
+
+        public StallingStream(byte[] bytesBeforeStall)
+        {
+            _bytesBeforeStall = bytesBeforeStall;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => _bytesBeforeStall.Length;
+
+        public override long Position
+        {
+            get => _position;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_position < _bytesBeforeStall.Length)
+            {
+                var read = Math.Min(buffer.Length, _bytesBeforeStall.Length - _position);
+                _bytesBeforeStall.AsMemory(_position, read).CopyTo(buffer);
+                _position += read;
+                return read;
+            }
+
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return 0;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void SetLength(long value)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
         }
     }
 

@@ -25,6 +25,7 @@
   "Download.Progress": "{0} / {1}",
   "Download.TimeRemaining": "Zbývající čas: {0}",
   "Download.Calculating": "Výpočet...",
+  "Download.Finalizing": "Dokončování...",
   "Download.Paused": "Stahování pozastaveno",
   "Download.Completed": "Stahování dokončeno",
   "Download.Cancelled": "Stahování zrušeno",

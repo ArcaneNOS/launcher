@@ -13,7 +13,7 @@ public partial class SettingsPage : Page
 
         InitializeComponent();
 
-        Loaded += (_, _) => ViewModel.Initialize();
+        Loaded += async (_, _) => await ViewModel.InitializeAsync();
     }
 
     public SettingsViewModel ViewModel { get; }

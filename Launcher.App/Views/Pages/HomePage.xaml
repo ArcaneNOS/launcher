@@ -51,7 +51,7 @@
                     </Button>
                 </StackPanel>
 
-                <TextBlock Text="{Binding LatestNewsTitle}"
+                <TextBlock Text="{Binding News.LatestNewsTitle}"
                            Margin="-10,74,0,0"
                            Width="420"
                            HorizontalAlignment="Left"
@@ -62,7 +62,7 @@
                            FontSize="30"
                            FontWeight="SemiBold" />
 
-                <TextBlock Text="{Binding LatestNewsSummary}"
+                <TextBlock Text="{Binding News.LatestNewsSummary}"
                            Margin="-10,8,0,0"
                            Width="420"
                            HorizontalAlignment="Left"
@@ -80,7 +80,7 @@
                        HorizontalAlignment="Left"
                        Stretch="Fill" />
 
-                <TextBlock Text="{Binding LatestNewsText}"
+                <TextBlock Text="{Binding News.LatestNewsText}"
                            Margin="-10,20,0,0"
                            Width="620"
                            HorizontalAlignment="Left"
@@ -135,7 +135,7 @@
                             <MultiDataTrigger.Conditions>
                                 <Condition Binding="{Binding IsHomeReady}"
                                            Value="True" />
-                                <Condition Binding="{Binding LatestNewsImageUrl, Converter={StaticResource NullToBoolConverter}}"
+                                <Condition Binding="{Binding News.LatestNewsImageUrl, Converter={StaticResource NullToBoolConverter}}"
                                            Value="True" />
                             </MultiDataTrigger.Conditions>
                             <Setter Property="Visibility"
@@ -153,7 +153,7 @@
                 </Grid.RowDefinitions>
 
                 <Image Grid.Row="0"
-                       Source="{Binding LatestNewsImageUrl}"
+                       Source="{Binding News.LatestNewsImageUrl}"
                        Stretch="UniformToFill"
                        SnapsToDevicePixels="True" />
 
@@ -167,7 +167,7 @@
                     </Grid.ColumnDefinitions>
 
                     <Button Grid.Column="0"
-                            Command="{Binding SelectNewsCommand}"
+                            Command="{Binding News.SelectNewsCommand}"
                             CommandParameter="0"
                             Background="Transparent"
                             BorderThickness="0"
@@ -184,7 +184,7 @@
                                 <Setter Property="Visibility"
                                         Value="Collapsed" />
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding LatestNewsThumbnail1Url, Converter={StaticResource NullToBoolConverter}}"
+                                    <DataTrigger Binding="{Binding News.LatestNewsThumbnail1Url, Converter={StaticResource NullToBoolConverter}}"
                                                  Value="True">
                                         <Setter Property="Visibility"
                                                 Value="Visible" />
@@ -192,13 +192,13 @@
                                 </Style.Triggers>
                             </Style>
                         </Button.Style>
-                        <Image Source="{Binding LatestNewsThumbnail1Url}"
+                        <Image Source="{Binding News.LatestNewsThumbnail1Url}"
                                Stretch="Fill"
                                SnapsToDevicePixels="True" />
                     </Button>
 
                     <Button Grid.Column="2"
-                            Command="{Binding SelectNewsCommand}"
+                            Command="{Binding News.SelectNewsCommand}"
                             CommandParameter="1"
                             Background="Transparent"
                             BorderThickness="0"
@@ -215,7 +215,7 @@
                                 <Setter Property="Visibility"
                                         Value="Collapsed" />
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding LatestNewsThumbnail2Url, Converter={StaticResource NullToBoolConverter}}"
+                                    <DataTrigger Binding="{Binding News.LatestNewsThumbnail2Url, Converter={StaticResource NullToBoolConverter}}"
                                                  Value="True">
                                         <Setter Property="Visibility"
                                                 Value="Visible" />
@@ -223,13 +223,13 @@
                                 </Style.Triggers>
                             </Style>
                         </Button.Style>
-                        <Image Source="{Binding LatestNewsThumbnail2Url}"
+                        <Image Source="{Binding News.LatestNewsThumbnail2Url}"
                                Stretch="Fill"
                                SnapsToDevicePixels="True" />
                     </Button>
 
                     <Button Grid.Column="4"
-                            Command="{Binding SelectNewsCommand}"
+                            Command="{Binding News.SelectNewsCommand}"
                             CommandParameter="2"
                             Background="Transparent"
                             BorderThickness="0"
@@ -246,7 +246,7 @@
                                 <Setter Property="Visibility"
                                         Value="Collapsed" />
                                 <Style.Triggers>
-                                    <DataTrigger Binding="{Binding LatestNewsThumbnail3Url, Converter={StaticResource NullToBoolConverter}}"
+                                    <DataTrigger Binding="{Binding News.LatestNewsThumbnail3Url, Converter={StaticResource NullToBoolConverter}}"
                                                  Value="True">
                                         <Setter Property="Visibility"
                                                 Value="Visible" />
@@ -254,7 +254,7 @@
                                 </Style.Triggers>
                             </Style>
                         </Button.Style>
-                        <Image Source="{Binding LatestNewsThumbnail3Url}"
+                        <Image Source="{Binding News.LatestNewsThumbnail3Url}"
                                Stretch="Fill"
                                SnapsToDevicePixels="True" />
                     </Button>

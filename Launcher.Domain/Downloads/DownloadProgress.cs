@@ -9,6 +9,7 @@ public sealed class DownloadProgress
     public long TotalBytes { get; set; }
     public double SpeedBytesPerSecond { get; set; }
     public TimeSpan EstimatedTimeRemaining { get; set; }
+    public bool IsFinalizing { get; set; }
 
     public double ProgressPercentage => TotalBytes > 0
         ? (double)BytesDownloaded / TotalBytes * 100

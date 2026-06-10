@@ -94,7 +94,7 @@ public sealed class HomePageXamlTests
     public void HomePageDisplaysNewsImageAtSixteenByNineWithoutStretching()
     {
         var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml"));
-        var imageStart = xaml.IndexOf("Source=\"{Binding LatestNewsImageUrl}\"", StringComparison.Ordinal);
+        var imageStart = xaml.IndexOf("Source=\"{Binding News.LatestNewsImageUrl}\"", StringComparison.Ordinal);
 
         Assert.True(imageStart >= 0);
 

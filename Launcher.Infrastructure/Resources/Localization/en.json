@@ -25,6 +25,7 @@
   "Download.Progress": "{0} / {1}",
   "Download.TimeRemaining": "Time remaining: {0}",
   "Download.Calculating": "Calculating...",
+  "Download.Finalizing": "Finalizing...",
   "Download.Paused": "Download paused",
   "Download.Completed": "Download completed",
   "Download.Cancelled": "Download cancelled",

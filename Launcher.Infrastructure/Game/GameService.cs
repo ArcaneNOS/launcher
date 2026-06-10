@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Launcher.Application.Abstractions;
 using Launcher.Domain;
@@ -91,10 +92,12 @@ public class GameService : IGameService
                 var localManifest = JsonSerializer.Deserialize<GameManifest>(localJson);
                 GameInfo.InstalledVersion = localManifest?.Version ?? string.Empty;
 
+                var installPath = GameInfo.InstallPath;
+                var remoteManifest = _remoteManifest;
                 var hasChangedFiles = GameInfo.InstalledVersion == GameInfo.LatestVersion &&
-                                      HasMissingOrSizeChangedFiles(
-                                          GameInfo.InstallPath,
-                                          _remoteManifest);
+                                      await Task.Run(
+                                          () => HasMissingOrSizeChangedFiles(installPath, remoteManifest),
+                                          cancellationToken);
 
                 GameInfo.State = GameInfo.InstalledVersion != GameInfo.LatestVersion || hasChangedFiles
                     ? GameState.UpdateAvailable
@@ -114,7 +117,6 @@ public class GameService : IGameService
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"[GameService] CheckForUpdates error: {ex.Message}");
             SetGameError($"Update check failed: {DescribeException(ex)}", ex);
             return false;
         }
@@ -184,28 +186,58 @@ public class GameService : IGameService
         }
 
         var installPath = settings.InstallPath;
-        var totalFiles = _remoteManifest.Files.Count;
-        var verifiedFiles = 0;
-        var allValid = true;
+        var manifest = _remoteManifest;
 
-        foreach (var file in _remoteManifest.Files)
+        // Hashing every installed file is CPU- and I/O-heavy; without Task.Run the whole sweep
+        // (including SHA-256 work) runs on the caller's context — the UI thread when invoked
+        // from a ViewModel. Progress is reported only on whole-percent changes so subscribers
+        // are not flooded with per-file updates.
+        var allValid = await Task.Run(async () =>
         {
-            cancellationToken.ThrowIfCancellationRequested();
+            var totalFiles = manifest.Files.Count;
+            var verifiedFiles = 0;
+            var lastReportedPercent = -1;
+            var valid = true;
 
-            var localPath = Path.Combine(installPath, file.Path);
-
-            if (!File.Exists(localPath))
+            foreach (var file in manifest.Files)
             {
-                allValid = false;
-                continue;
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var localPath = Path.Combine(installPath, file.Path);
+
+                if (!File.Exists(localPath))
+                {
+                    valid = false;
+                    continue;
+                }
+
+                if (!TryGetLocalLength(localPath, out var localLength) || localLength != file.Size)
+                {
+                    valid = false;
+                }
+                else if (IsTrustworthyHash(file.Hash) &&
+                         !(await ComputeFileSha256Async(localPath, cancellationToken))
+                             .Equals(file.Hash, StringComparison.OrdinalIgnoreCase))
+                {
+                    // Right size but wrong contents (e.g. an interrupted download left zero-filled holes).
+                    // The game client reads such a file as a corrupt archive and crashes with EOutOfMemory.
+                    // Delete it so the subsequent repair re-downloads it instead of skipping it on size.
+                    valid = false;
+                    _logger.LogWarning("Integrity check: {Path} is corrupt (hash mismatch); deleting for re-download", file.Path);
+                    TryDeleteFile(localPath);
+                }
+
+                verifiedFiles++;
+                var percent = (int)((double)verifiedFiles / totalFiles * 100);
+                if (percent != lastReportedPercent)
+                {
+                    lastReportedPercent = percent;
+                    progress?.Report(percent);
+                }
             }
 
-            if (!TryGetLocalLength(localPath, out var localLength) || localLength != file.Size)
-                allValid = false;
-
-            verifiedFiles++;
-            progress?.Report((double)verifiedFiles / totalFiles * 100);
-        }
+            return valid;
+        }, CancellationToken.None);
 
         if (!allValid)
         {
@@ -428,6 +460,46 @@ public class GameService : IGameService
         }
 
         return false;
+    }
+
+    private static bool IsTrustworthyHash(string? hash)
+    {
+        return !string.IsNullOrEmpty(hash) &&
+               hash.Length == 64 &&
+               hash.All(Uri.IsHexDigit);
+    }
+
+    private static async Task<string> ComputeFileSha256Async(string path, CancellationToken cancellationToken)
+    {
+        await using var stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            bufferSize: 1024 * 1024,
+            useAsync: true);
+        using var sha = SHA256.Create();
+        var buffer = new byte[1024 * 1024];
+        int read;
+        while ((read = await stream.ReadAsync(buffer, cancellationToken)) > 0)
+            sha.TransformBlock(buffer, 0, read, null, 0);
+        sha.TransformFinalBlock([], 0, 0);
+        return Convert.ToHexString(sha.Hash!).ToLowerInvariant();
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     private static bool TryGetLocalLength(string localPath, out long localLength)

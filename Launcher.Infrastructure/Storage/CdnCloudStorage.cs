@@ -19,16 +19,24 @@ public sealed class CdnCloudStorage : ICloudStorageService
     public static readonly Uri DefaultBaseUri = new("https://cdn.arcanegn.com/");
     private const int MaxDownloadAttempts = 5;
     private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(150);
+    private static readonly TimeSpan DefaultResponseHeadersTimeout = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan DefaultReadStallTimeout = TimeSpan.FromSeconds(30);
 
     private readonly HttpClient _httpClient;
     private readonly ILogger<CdnCloudStorage> _logger;
+    private readonly TimeSpan _responseHeadersTimeout;
+    private readonly TimeSpan _readStallTimeout;
 
     public CdnCloudStorage(
         HttpClient httpClient,
-        ILogger<CdnCloudStorage>? logger = null)
+        ILogger<CdnCloudStorage>? logger = null,
+        TimeSpan? responseHeadersTimeout = null,
+        TimeSpan? readStallTimeout = null)
     {
         _httpClient = httpClient;
         _logger = logger ?? NullLogger<CdnCloudStorage>.Instance;
+        _responseHeadersTimeout = responseHeadersTimeout ?? DefaultResponseHeadersTimeout;
+        _readStallTimeout = readStallTimeout ?? DefaultReadStallTimeout;
         _httpClient.BaseAddress ??= ResolveBaseUri();
     }
 
@@ -46,8 +54,9 @@ public sealed class CdnCloudStorage : ICloudStorageService
         try
         {
             const string manifestPath = "manifest.json";
-            using var response = await _httpClient.GetAsync(
-                manifestPath,
+            using var request = new HttpRequestMessage(HttpMethod.Get, manifestPath);
+            using var response = await SendWithHeadersTimeoutAsync(
+                request,
                 HttpCompletionOption.ResponseHeadersRead,
                 cancellationToken);
             ThrowIfCdnRequestFailed("CDN manifest request failed", response, ResolveUri(manifestPath));
@@ -71,7 +80,6 @@ public sealed class CdnCloudStorage : ICloudStorageService
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"Error fetching manifest: {ex.Message}");
             _logger.LogError(ex, "CDN manifest fetch failed");
             throw;
         }
@@ -150,10 +158,54 @@ public sealed class CdnCloudStorage : ICloudStorageService
         if (existingLength > 0)
             request.Headers.Range = new RangeHeaderValue(existingLength, null);
 
-        return await _httpClient.SendAsync(
+        return await SendWithHeadersTimeoutAsync(
             request,
             HttpCompletionOption.ResponseHeadersRead,
             cancellationToken);
+    }
+
+    /// <summary>
+    ///     Sends a request with a timeout covering connect + response headers only. The
+    ///     registered HttpClient has no overall timeout (large payloads legitimately take
+    ///     longer than any fixed budget); body reads are guarded per-read by the stall timeout.
+    /// </summary>
+    private async Task<HttpResponseMessage> SendWithHeadersTimeoutAsync(
+        HttpRequestMessage request,
+        HttpCompletionOption completionOption,
+        CancellationToken cancellationToken)
+    {
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(_responseHeadersTimeout);
+        try
+        {
+            return await _httpClient.SendAsync(request, completionOption, timeoutCts.Token);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"CDN did not return response headers within {_responseHeadersTimeout.TotalSeconds:0} seconds at {request.RequestUri}.",
+                ex);
+        }
+    }
+
+    private static async Task<int> ReadWithStallTimeoutAsync(
+        Stream input,
+        byte[] buffer,
+        TimeSpan stallTimeout,
+        CancellationToken cancellationToken)
+    {
+        using var stallCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        stallCts.CancelAfter(stallTimeout);
+        try
+        {
+            return await input.ReadAsync(buffer, stallCts.Token);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"CDN download stalled: no data received within {stallTimeout.TotalSeconds:0} seconds.",
+                ex);
+        }
     }
 
     private async Task WriteDownloadResponseAsync(
@@ -189,6 +241,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
             remotePath,
             totalBytes,
             initialBytes,
+            _readStallTimeout,
             progress,
             cancellationToken);
     }
@@ -244,7 +297,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
         using var request = new HttpRequestMessage(HttpMethod.Get, normalizedRemotePath);
         request.Headers.Range = new RangeHeaderValue(offset, offset + length - 1);
 
-        using var response = await _httpClient.SendAsync(
+        using var response = await SendWithHeadersTimeoutAsync(
             request,
             HttpCompletionOption.ResponseHeadersRead,
             cancellationToken);
@@ -263,13 +316,14 @@ public sealed class CdnCloudStorage : ICloudStorageService
         fileStream.Seek(offset, SeekOrigin.Begin);
 
         await using var responseStream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        await CopyChunkWithProgressAsync(responseStream, fileStream, length, progress, cancellationToken);
+        await CopyChunkWithProgressAsync(responseStream, fileStream, length, _readStallTimeout, progress, cancellationToken);
     }
 
     private static async Task CopyChunkWithProgressAsync(
         Stream input,
         Stream output,
         long length,
+        TimeSpan readStallTimeout,
         IProgress<long>? progress,
         CancellationToken cancellationToken)
     {
@@ -278,7 +332,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
 
         while (downloaded < length)
         {
-            var read = await input.ReadAsync(buffer, cancellationToken);
+            var read = await ReadWithStallTimeoutAsync(input, buffer, readStallTimeout, cancellationToken);
             if (read == 0)
                 break;
 
@@ -286,19 +340,30 @@ public sealed class CdnCloudStorage : ICloudStorageService
             downloaded += read;
             progress?.Report(Math.Min(downloaded, length));
         }
+
+        if (downloaded != length)
+            throw new EndOfStreamException(
+                $"CDN chunk ended prematurely: expected {length} bytes, received {downloaded}. " +
+                "The download was incomplete and would leave a corrupt file.");
     }
 
     public async Task<bool> FileExistsAsync(string remotePath, CancellationToken cancellationToken = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Head, NormalizeRemotePath(remotePath));
-        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        using var response = await SendWithHeadersTimeoutAsync(
+            request,
+            HttpCompletionOption.ResponseContentRead,
+            cancellationToken);
         return response.IsSuccessStatusCode;
     }
 
     public async Task<string> GetFileHashAsync(string remotePath, CancellationToken cancellationToken = default)
     {
         using var request = new HttpRequestMessage(HttpMethod.Head, NormalizeRemotePath(remotePath));
-        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        using var response = await SendWithHeadersTimeoutAsync(
+            request,
+            HttpCompletionOption.ResponseContentRead,
+            cancellationToken);
         response.EnsureSuccessStatusCode();
         return response.Headers.ETag?.Tag.Trim('"') ?? string.Empty;
     }
@@ -324,6 +389,16 @@ public sealed class CdnCloudStorage : ICloudStorageService
         {
             if (current is OperationCanceledException)
                 return false;
+
+            // A chunk/stream that ended before the expected byte count: retry the transfer.
+            if (current is EndOfStreamException)
+                return true;
+
+            // Headers or mid-stream stall timeouts raised by this class: resume from the
+            // bytes already on disk. Checked before walking into the inner
+            // OperationCanceledException that triggered the timeout.
+            if (current is TimeoutException)
+                return true;
 
             var typeName = current.GetType().FullName;
             if (typeName == "System.Net.Http.HttpIOException")
@@ -354,6 +429,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
         string remotePath,
         long totalBytes,
         long initialBytes,
+        TimeSpan readStallTimeout,
         IProgress<DownloadProgress>? progress,
         CancellationToken cancellationToken)
     {
@@ -364,7 +440,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
 
         while (true)
         {
-            var read = await input.ReadAsync(buffer, cancellationToken);
+            var read = await ReadWithStallTimeoutAsync(input, buffer, readStallTimeout, cancellationToken);
             if (read == 0)
                 break;
 
@@ -390,6 +466,10 @@ public sealed class CdnCloudStorage : ICloudStorageService
                 EstimatedTimeRemaining = remaining
             });
         }
+
+        if (totalBytes > 0 && downloaded != totalBytes)
+            throw new EndOfStreamException(
+                $"CDN response for {remotePath} ended prematurely: expected {totalBytes} bytes, received {downloaded}.");
     }
 
     private static long GetExistingFileLength(string localPath)
