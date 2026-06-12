@@ -460,6 +460,13 @@ public partial class HomeViewModel : ViewModelBase
     [RelayCommand]
     private async Task PlayAsync()
     {
+        if (!CanPlay)
+        {
+            UpdatePlayButton();
+            UpdateSecondAccountButton();
+            return;
+        }
+
         try
         {
             if (GameInfo.State is GameState.NotInstalled or GameState.UpdateAvailable or GameState.Error)
@@ -740,6 +747,8 @@ public partial class HomeViewModel : ViewModelBase
         GameInfo.State = _settings.CachedGameState;
         GameInfo.InstalledVersion = _settings.CachedInstalledVersion;
         GameInfo.InstallPath = _settings.InstallPath;
+        if (ShouldRunOneTimeIntegrityCheck())
+            SetIntegrityCheckState(true);
 
         if (!IsLoggedIn && string.IsNullOrWhiteSpace(_currentToken) && _settings.AutoLoginEnabled)
         {
@@ -765,6 +774,8 @@ public partial class HomeViewModel : ViewModelBase
             var initializationResult = await _initializeHomeUseCase.ExecuteAsync();
             if (!initializationResult.Success)
             {
+                if (IsIntegrityChecking)
+                    SetIntegrityCheckState(false);
                 SetError(initializationResult.Error?.Message ?? _localization["Error.Initialization"]);
                 return;
             }
@@ -774,7 +785,8 @@ public partial class HomeViewModel : ViewModelBase
         finally
         {
             delayCts.Cancel();
-            IsVerifying = false;
+            if (!IsIntegrityChecking)
+                IsVerifying = false;
         }
 
         UpdatePlayButton();
@@ -796,17 +808,14 @@ public partial class HomeViewModel : ViewModelBase
     /// </summary>
     private async Task RunOneTimeIntegrityCheckAsync()
     {
-        if (_settings.VerifiedIntegrityGeneration >= CurrentIntegrityGeneration ||
-            !_settings.GameUpdatesEnabled ||
-            GameInfo.State != GameState.Ready)
+        if (!ShouldRunOneTimeIntegrityCheck())
         {
+            if (IsIntegrityChecking)
+                SetIntegrityCheckState(false);
             return;
         }
 
-        IsIntegrityChecking = true;
-        IsVerifying = true;
-        UpdatePlayButton();
-        UpdateSecondAccountButton();
+        SetIntegrityCheckState(true);
         try
         {
             var verifyingLabel = _localization["Settings.Verifying"];
@@ -832,11 +841,23 @@ public partial class HomeViewModel : ViewModelBase
         }
         finally
         {
-            IsIntegrityChecking = false;
-            IsVerifying = false;
-            UpdatePlayButton();
-            UpdateSecondAccountButton();
+            SetIntegrityCheckState(false);
         }
+    }
+
+    private bool ShouldRunOneTimeIntegrityCheck()
+    {
+        return _settings.VerifiedIntegrityGeneration < CurrentIntegrityGeneration &&
+               _settings.GameUpdatesEnabled &&
+               GameInfo.State == GameState.Ready;
+    }
+
+    private void SetIntegrityCheckState(bool isChecking)
+    {
+        IsIntegrityChecking = isChecking;
+        IsVerifying = isChecking;
+        UpdatePlayButton();
+        UpdateSecondAccountButton();
     }
 
     private async Task ShowDelayedVerifyingIndicator(CancellationToken cancellationToken)

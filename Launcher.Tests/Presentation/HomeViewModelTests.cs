@@ -104,6 +104,86 @@ public sealed class HomeViewModelTests
     }
 
     [Fact]
+    public async Task InitializeBlocksPlayBeforeOneTimeIntegrityCheckStarts()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Ready
+        });
+        var gameService = new FakeGameService(GameState.Ready);
+        var playGameUseCase = new FakePlayGameUseCase(gameService.GameInfo);
+        var initializeHomeUseCase = new BlockingInitializeHomeUseCase(gameService.GameInfo);
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            playGameUseCase,
+            new FakeCreateLinkedAccountUseCase(),
+            initializeHomeUseCase);
+        viewModel.ApplyAuthenticatedSession("token", "Erwann", "account:1", 1);
+
+        var initialize = viewModel.InitializeAsync();
+        await initializeHomeUseCase.Started.Task;
+
+        Assert.True(viewModel.IsHomeReady);
+        Assert.True(viewModel.IsIntegrityChecking);
+        Assert.False(viewModel.CanPlay);
+
+        await viewModel.PlayCommand.ExecuteAsync(null);
+
+        Assert.False(playGameUseCase.ExecuteCalled);
+
+        initializeHomeUseCase.Complete();
+        await initialize;
+
+        Assert.True(gameService.VerifyIntegrityCalled);
+        Assert.False(viewModel.IsIntegrityChecking);
+        Assert.True(viewModel.CanPlay);
+    }
+
+    [Fact]
+    public async Task InitializeClearsPendingIntegrityBlockWhenInitializationFails()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Ready
+        });
+        var gameService = new FakeGameService(GameState.Ready);
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeCreateLinkedAccountUseCase(),
+            new FailingInitializeHomeUseCase());
+        viewModel.ApplyAuthenticatedSession("token", "Erwann", "account:1", 1);
+
+        await viewModel.InitializeAsync();
+
+        Assert.False(viewModel.IsIntegrityChecking);
+        Assert.False(viewModel.IsVerifying);
+        Assert.True(viewModel.CanPlay);
+        Assert.False(gameService.VerifyIntegrityCalled);
+        Assert.Equal("Initialization failed.", viewModel.ErrorMessage);
+    }
+
+    [Fact]
     public async Task InitializeSkipsIntegrityCheckWhenGenerationAlreadyVerified()
     {
         var settings = new FakeSettingsRepository(new LauncherSettings
@@ -1563,6 +1643,41 @@ public sealed class HomeViewModelTests
         public Task<ApplicationResult<GameInfo>> ExecuteAsync(CancellationToken cancellationToken = default)
         {
             return Task.FromResult(ApplicationResult<GameInfo>.Ok(_gameInfo));
+        }
+    }
+
+    private sealed class BlockingInitializeHomeUseCase : IInitializeHomeUseCase
+    {
+        private readonly GameInfo _gameInfo;
+        private readonly TaskCompletionSource<ApplicationResult<GameInfo>> _completion =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public BlockingInitializeHomeUseCase(GameInfo gameInfo)
+        {
+            _gameInfo = gameInfo;
+        }
+
+        public TaskCompletionSource Started { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<ApplicationResult<GameInfo>> ExecuteAsync(CancellationToken cancellationToken = default)
+        {
+            Started.TrySetResult();
+            return _completion.Task;
+        }
+
+        public void Complete()
+        {
+            _completion.TrySetResult(ApplicationResult<GameInfo>.Ok(_gameInfo));
+        }
+    }
+
+    private sealed class FailingInitializeHomeUseCase : IInitializeHomeUseCase
+    {
+        public Task<ApplicationResult<GameInfo>> ExecuteAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(
+                ApplicationResult<GameInfo>.Fail("Game.InitializationFailed", "Initialization failed."));
         }
     }
 
