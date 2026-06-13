@@ -14,6 +14,7 @@ namespace Launcher.Infrastructure.Downloads;
 /// </summary>
 public class DownloadService : IDownloadService
 {
+    private const string ClientConfigFileName = "Config.dat";
     private const int MinimumParallelDownloads = 8;
     private const int MaximumParallelDownloads = 32;
 
@@ -695,6 +696,9 @@ public class DownloadService : IDownloadService
             cancellationToken.ThrowIfCancellationRequested();
 
             var localPath = Path.Combine(destinationPath, file.Path);
+            if (IsClientConfigFile(file.Path) && File.Exists(localPath))
+                continue;
+
             if (!TryGetLocalLength(localPath, out var localLength))
             {
                 operations.Add(DownloadOperation.Full(file));
@@ -720,6 +724,11 @@ public class DownloadService : IDownloadService
         }
 
         return operations;
+    }
+
+    private static bool IsClientConfigFile(string relativePath)
+    {
+        return relativePath.Replace('\\', '/').Equals(ClientConfigFileName, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool TryCreatePatchOperation(

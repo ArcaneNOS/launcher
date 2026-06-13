@@ -152,6 +152,19 @@ public sealed class ConfigDatSettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public void TrySaveDoesNotCreateConfigIniWhenItIsMissing()
+    {
+        Directory.CreateDirectory(_installPath);
+        File.WriteAllBytes(Path.Combine(_installPath, "Config.dat"), CreateConfigBlock());
+
+        var service = new ConfigDatSettingsService();
+
+        Assert.True(service.TrySave(_installPath, new LauncherSettings(), out var saveError), saveError);
+
+        Assert.False(File.Exists(Path.Combine(_installPath, "Config.ini")));
+    }
+
+    [Fact]
     public void TrySaveCreatesClientSizedBinaryConfigWhenFileIsMissing()
     {
         Directory.CreateDirectory(_installPath);

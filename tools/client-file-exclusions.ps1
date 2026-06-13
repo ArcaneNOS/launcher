@@ -63,10 +63,6 @@ function Test-ExcludedClientFile {
 
     if ($ExcludeManifest -and $relative -ieq "manifest.json") { return $true }
     if ($relative -ieq "NostaleEU.ini") { return $true }
-    # Keep Config.dat on the CDN (so fresh installs get a default), but exclude it from the manifest
-    # so the launcher never overwrites a player's local Config.dat during updates. Same pattern as
-    # manifest.json: excluded from the manifest, included in the upload (ExcludeManifest=$false).
-    if ($ExcludeManifest -and $relative -ieq "Config.dat") { return $true }
     if ($relative -match '(?i)^runtimes/') { return $true }
     if ($relative -match '(?i)^CrashDumps/') { return $true }
     if ($name -match '(?i)\.dmp$') { return $true }

@@ -95,6 +95,32 @@ public sealed class ManifestGeneratorScriptTests : IDisposable
         Assert.Equal(Sha256Hex(payload), chunk.Hash);
     }
 
+    [Fact]
+    public async Task GenerateManifestScriptIncludesConfigDatForFirstInstall()
+    {
+        Directory.CreateDirectory(_tempPath);
+        var payload = Encoding.ASCII.GetBytes("default config");
+        await File.WriteAllBytesAsync(Path.Combine(_tempPath, "Config.dat"), payload);
+
+        var result = RunPowerShellScript(
+            Path.Combine(FindRepositoryRoot(), "tools", "generate-manifest.ps1"),
+            "-GameFolder",
+            _tempPath,
+            "-Version",
+            "test",
+            "-ChunkSizeBytes",
+            "1048576");
+
+        Assert.Equal(0, result.ExitCode);
+        var manifest = JsonSerializer.Deserialize<GameManifest>(
+            await File.ReadAllTextAsync(Path.Combine(_tempPath, "manifest.json")));
+
+        var file = Assert.Single(manifest?.Files ?? []);
+        Assert.Equal("Config.dat", file.Path);
+        Assert.Equal(payload.Length, file.Size);
+        Assert.Equal(Sha256Hex(payload), file.Hash);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempPath))

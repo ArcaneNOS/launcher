@@ -116,6 +116,42 @@ public sealed class DownloadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StartDownloadAsyncDoesNotOverwriteExistingConfigDat()
+    {
+        Directory.CreateDirectory(_installPath);
+        var localConfig = Encoding.ASCII.GetBytes("player config");
+        var remoteConfig = Encoding.ASCII.GetBytes("default config");
+        await File.WriteAllBytesAsync(Path.Combine(_installPath, "Config.dat"), localConfig);
+        var manifest = new GameManifest
+        {
+            Version = "new",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "Config.dat",
+                    Hash = Sha256Hex(remoteConfig),
+                    Size = remoteConfig.Length
+                }
+            ],
+            TotalSize = remoteConfig.Length
+        };
+        var storage = new RecordingCloudStorageService(remoteConfig);
+        var service = new DownloadService(storage);
+        var completed = false;
+        Exception? failed = null;
+        service.DownloadCompleted += (_, _) => completed = true;
+        service.DownloadFailed += (_, ex) => failed = ex;
+
+        await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
+
+        Assert.True(completed);
+        Assert.Null(failed);
+        Assert.False(storage.DownloadFileCalled);
+        Assert.Equal(localConfig, await File.ReadAllBytesAsync(Path.Combine(_installPath, "Config.dat")));
+    }
+
+    [Fact]
     public async Task StartDownloadAsyncDownloadsOnlyChangedManifestChunks()
     {
         Directory.CreateDirectory(_installPath);

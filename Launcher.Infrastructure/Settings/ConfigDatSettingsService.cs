@@ -113,7 +113,9 @@ public class ConfigDatSettingsService : IConfigDatSettingsService
 
             EncodeFromSettings(bytes, settings);
             WriteConfigBytes(configPath, bytes);
-            WriteSoundConfigIni(GetConfigIniPath(installPath), settings);
+            var configIniPath = GetConfigIniPath(installPath);
+            if (File.Exists(configIniPath))
+                WriteSoundConfigIni(configIniPath, settings);
             return true;
         }
         catch (Exception ex)
