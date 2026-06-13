@@ -7,15 +7,21 @@ namespace Launcher.Infrastructure.Settings;
 public class ConfigDatSettingsService : IConfigDatSettingsService
 {
     private const string DirectXGraphicsMode = "DirectX";
-    private const string OpenGlGraphicsMode = "OpenGL";
     private const string DefaultScreenSize = "1024x768";
     private const string ConfigFileName = "Config.dat";
-    private const int MinChunksRequired = 9;
-    private const int ConfigChunkCount = 10;
+    private const int ConfigFileLength = 0x400;
+    private const int FullScreenOffset = 0x00;
+    private const int ScreenSizeModeOffset = 0x01;
+    private const int ScreenBitDepthOffset = 0x02;
+    private const int SoundFxEnabledOffset = 0x0c;
+    private const int SoundBgmEnabledOffset = 0x0d;
+    private const int Sound3DEnabledOffset = 0x0e;
+    private const int FpsLevelOffset = 0x11;
     private static readonly int[] FpsPresets = [30, 60, 75, 90, 120, 144, 200];
 
     private static readonly Dictionary<int, string> ScreenSizeByCode = new()
     {
+        [0] = "800x600",
         [1] = "1024x768",
         [2] = "1280x1024",
         [3] = "1280x800",
@@ -26,6 +32,7 @@ public class ConfigDatSettingsService : IConfigDatSettingsService
 
     private static readonly Dictionary<string, int> CodeByScreenSize = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["800x600"] = 0,
         ["1024x768"] = 1,
         ["1280x1024"] = 2,
         ["1280x800"] = 3,
@@ -52,14 +59,14 @@ public class ConfigDatSettingsService : IConfigDatSettingsService
                 return false;
             }
 
-            var chunks = ReadChunks(configPath);
-            if (chunks.Count < MinChunksRequired)
+            var bytes = ReadConfigBytes(configPath);
+            if (bytes.Length < ConfigFileLength)
             {
-                errorMessage = "Config.dat is invalid (too short).";
+                errorMessage = $"Config.dat is invalid (expected at least {ConfigFileLength} bytes, found {bytes.Length}).";
                 return false;
             }
 
-            DecodeIntoSettings(chunks, settings);
+            DecodeIntoSettings(bytes, settings);
             return true;
         }
         catch (Exception ex)
@@ -81,17 +88,17 @@ public class ConfigDatSettingsService : IConfigDatSettingsService
 
         try
         {
-            var chunks = File.Exists(configPath)
-                ? ReadChunks(configPath)
-                : CreateDefaultChunks();
-            if (chunks.Count < MinChunksRequired)
+            var bytes = File.Exists(configPath)
+                ? ReadConfigBytes(configPath)
+                : CreateDefaultConfig();
+            if (bytes.Length < ConfigFileLength)
             {
-                errorMessage = "Config.dat is invalid (too short).";
+                errorMessage = $"Config.dat is invalid (expected at least {ConfigFileLength} bytes, found {bytes.Length}).";
                 return false;
             }
 
-            EncodeFromSettings(chunks, settings);
-            WriteChunks(configPath, chunks);
+            EncodeFromSettings(bytes, settings);
+            WriteConfigBytes(configPath, bytes);
             return true;
         }
         catch (Exception ex)
@@ -101,83 +108,65 @@ public class ConfigDatSettingsService : IConfigDatSettingsService
         }
     }
 
-    private static void DecodeIntoSettings(IReadOnlyList<string> chunks, LauncherSettings settings)
+    private static void DecodeIntoSettings(IReadOnlyList<byte> bytes, LauncherSettings settings)
     {
-        var resolutionChunk = NormalizeChunk(chunks[0]);
-        var screenCode = ParseLowByte(resolutionChunk);
-        if (screenCode == 0)
-            screenCode = 1;
+        var screenCode = bytes[ScreenSizeModeOffset];
 
-        settings.FullScreen = resolutionChunk.StartsWith("01", StringComparison.OrdinalIgnoreCase);
+        settings.FullScreen = bytes[FullScreenOffset] != 0;
         settings.ScreenSize = ScreenSizeByCode.TryGetValue(screenCode, out var screenSize)
             ? screenSize
             : DefaultScreenSize;
 
-        settings.ScreenBitDepth = NormalizeChunk(chunks[1]).StartsWith("01", StringComparison.OrdinalIgnoreCase) ? 32 : 16;
+        settings.ScreenBitDepth = bytes[ScreenBitDepthOffset] == 1 ? 32 : 16;
+        settings.SoundFxEnabled = bytes[SoundFxEnabledOffset] != 0;
+        settings.SoundBgmEnabled = bytes[SoundBgmEnabledOffset] != 0;
+        settings.Sound3DEnabled = bytes[Sound3DEnabledOffset] != 0;
+        settings.GraphicsMode = DirectXGraphicsMode;
 
-        var soundChunk = NormalizeChunk(chunks[6]);
-        settings.SoundFxEnabled = soundChunk is "0100" or "0101";
-        settings.SoundBgmEnabled = soundChunk is "0001" or "0101";
-        settings.Sound3DEnabled = NormalizeChunk(chunks[7]) == "0100";
-
-        var graphicsChunk = NormalizeChunk(chunks[8]);
-        settings.GraphicsMode = graphicsChunk.StartsWith("01", StringComparison.OrdinalIgnoreCase)
-            ? OpenGlGraphicsMode
-            : DirectXGraphicsMode;
-
-        var fpsLevel = ParseLowByte(graphicsChunk);
+        var fpsLevel = bytes[FpsLevelOffset];
         if (fpsLevel < 1 || fpsLevel > FpsPresets.Length)
             fpsLevel = 4;
 
         settings.FpsLimit = FpsPresets[fpsLevel - 1];
-
-        if (chunks.Count > 9)
-        {
-            settings.GameLanguage = Math.Clamp(ParseLowByte(NormalizeChunk(chunks[9])), 0, 7);
-        }
     }
 
-    private static void EncodeFromSettings(IList<string> chunks, LauncherSettings settings)
+    private static void EncodeFromSettings(IList<byte> bytes, LauncherSettings settings)
     {
         var sizeCode = CodeByScreenSize.TryGetValue(settings.ScreenSize, out var code) ? code : 1;
-        chunks[0] = $"{(settings.FullScreen ? "01" : "00")}{sizeCode:X2}".ToLowerInvariant();
+        bytes[FullScreenOffset] = settings.FullScreen ? (byte)1 : (byte)0;
+        bytes[ScreenSizeModeOffset] = (byte)sizeCode;
 
-        chunks[1] = settings.ScreenBitDepth == 32 ? "0100" : "0000";
+        bytes[ScreenBitDepthOffset] = settings.ScreenBitDepth == 32 ? (byte)1 : (byte)0;
 
-        chunks[6] = (settings.SoundFxEnabled, settings.SoundBgmEnabled) switch
-        {
-            (true, true) => "0101",
-            (true, false) => "0100",
-            (false, true) => "0001",
-            _ => "0000"
-        };
-
-        chunks[7] = settings.Sound3DEnabled ? "0100" : "0000";
+        bytes[SoundFxEnabledOffset] = settings.SoundFxEnabled ? (byte)1 : (byte)0;
+        bytes[SoundBgmEnabledOffset] = settings.SoundBgmEnabled ? (byte)1 : (byte)0;
+        bytes[Sound3DEnabledOffset] = settings.Sound3DEnabled ? (byte)1 : (byte)0;
 
         var fpsLevel = GetClosestFpsLevel(settings.FpsLimit);
-        var modePrefix = settings.GraphicsMode.Equals(
-            OpenGlGraphicsMode,
-            StringComparison.OrdinalIgnoreCase)
-            ? "01"
-            : "00";
-
-        chunks[8] = $"{modePrefix}{fpsLevel:X2}".ToLowerInvariant();
-
-        EnsureChunkCount(chunks, ConfigChunkCount);
-        chunks[9] = $"00{Math.Clamp(settings.GameLanguage, 0, 7):X2}".ToLowerInvariant();
+        bytes[FpsLevelOffset] = (byte)fpsLevel;
     }
 
-    private static List<string> CreateDefaultChunks()
+    private static byte[] CreateDefaultConfig()
     {
-        return Enumerable.Repeat("0000", ConfigChunkCount).ToList();
+        var bytes = new byte[ConfigFileLength];
+
+        bytes[FullScreenOffset] = 0;
+        bytes[ScreenSizeModeOffset] = 1;
+        bytes[ScreenBitDepthOffset] = 1;
+        WriteSingle(bytes, 0x04, 1.0f);
+        WriteSingle(bytes, 0x08, 0.6f);
+        bytes[SoundFxEnabledOffset] = 1;
+        bytes[SoundBgmEnabledOffset] = 1;
+        bytes[Sound3DEnabledOffset] = 1;
+        bytes[FpsLevelOffset] = 4;
+
+        return bytes;
     }
 
-    private static void EnsureChunkCount(IList<string> chunks, int count)
+    private static void WriteSingle(byte[] bytes, int offset, float value)
     {
-        while (chunks.Count < count)
-        {
-            chunks.Add("0000");
-        }
+        var raw = BitConverter.GetBytes(value);
+        raw.CopyTo(bytes, offset);
     }
 
     private static int GetClosestFpsLevel(int fps)
@@ -198,43 +187,20 @@ public class ConfigDatSettingsService : IConfigDatSettingsService
         return bestLevel;
     }
 
-    private static int ParseLowByte(string fourHexChars)
+    private static byte[] ReadConfigBytes(string configPath)
     {
-        if (fourHexChars.Length != 4)
-            return 0;
-
-        return int.TryParse(fourHexChars[2..], System.Globalization.NumberStyles.HexNumber, null, out var value)
-            ? value
-            : 0;
+        return File.ReadAllBytes(configPath);
     }
 
-    private static string NormalizeChunk(string? raw)
+    private static void WriteConfigBytes(string configPath, byte[] bytes)
     {
-        if (string.IsNullOrWhiteSpace(raw))
-            return "0000";
-
-        var chunk = raw.Trim().ToLowerInvariant();
-        return chunk.Length == 4 ? chunk : "0000";
-    }
-
-    private static List<string> ReadChunks(string configPath)
-    {
-        var bytes = File.ReadAllBytes(configPath);
-        var chunks = new List<string>(bytes.Length / 2);
-
-        for (var i = 0; i + 1 < bytes.Length; i += 2)
+        if (bytes.Length == ConfigFileLength)
         {
-            chunks.Add($"{bytes[i]:x2}{bytes[i + 1]:x2}");
+            File.WriteAllBytes(configPath, bytes);
+            return;
         }
 
-        return chunks;
-    }
-
-    private static void WriteChunks(string configPath, IEnumerable<string> chunks)
-    {
-        var hex = string.Concat(chunks.Select(NormalizeChunk));
-        var bytes = Convert.FromHexString(hex);
-        File.WriteAllBytes(configPath, bytes);
+        File.WriteAllBytes(configPath, bytes.Take(ConfigFileLength).ToArray());
     }
 
     private static string? GetConfigPath(string installPath)
