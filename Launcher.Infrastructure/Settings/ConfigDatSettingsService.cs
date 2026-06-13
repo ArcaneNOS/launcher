@@ -1,6 +1,8 @@
 using Launcher.Application.Abstractions;
 using Launcher.Domain.Settings;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace Launcher.Infrastructure.Settings;
 
@@ -9,6 +11,12 @@ public class ConfigDatSettingsService : IConfigDatSettingsService
     private const string DirectXGraphicsMode = "DirectX";
     private const string DefaultScreenSize = "1024x768";
     private const string ConfigFileName = "Config.dat";
+    private const string ConfigIniFileName = "Config.ini";
+    private const string SoundConfigSection = "EW_Sound_Config";
+    private const string SoundFxOffKey = "FxSoundOff";
+    private const string SoundBgmOffKey = "BGMSoundOff";
+    private const string Sound3DOffKey = "3DSoundOff";
+    private const string MissingIniValue = "__missing__";
     private const int ConfigFileLength = 0x400;
     private const int FullScreenOffset = 0x00;
     private const int ScreenSizeModeOffset = 0x01;
@@ -53,20 +61,26 @@ public class ConfigDatSettingsService : IConfigDatSettingsService
 
         try
         {
-            if (!File.Exists(configPath))
+            var configIniPath = GetConfigIniPath(installPath);
+            if (!File.Exists(configPath) && !File.Exists(configIniPath))
             {
                 errorMessage = $"Config.dat not found. Install path: {installPath}";
                 return false;
             }
 
-            var bytes = ReadConfigBytes(configPath);
-            if (bytes.Length < ConfigFileLength)
+            if (File.Exists(configPath))
             {
-                errorMessage = $"Config.dat is invalid (expected at least {ConfigFileLength} bytes, found {bytes.Length}).";
-                return false;
+                var bytes = ReadConfigBytes(configPath);
+                if (bytes.Length < ConfigFileLength)
+                {
+                    errorMessage = $"Config.dat is invalid (expected at least {ConfigFileLength} bytes, found {bytes.Length}).";
+                    return false;
+                }
+
+                DecodeIntoSettings(bytes, settings);
             }
 
-            DecodeIntoSettings(bytes, settings);
+            DecodeSoundFromConfigIni(configIniPath, settings);
             return true;
         }
         catch (Exception ex)
@@ -99,6 +113,7 @@ public class ConfigDatSettingsService : IConfigDatSettingsService
 
             EncodeFromSettings(bytes, settings);
             WriteConfigBytes(configPath, bytes);
+            WriteSoundConfigIni(GetConfigIniPath(installPath), settings);
             return true;
         }
         catch (Exception ex)
@@ -144,6 +159,53 @@ public class ConfigDatSettingsService : IConfigDatSettingsService
 
         var fpsLevel = GetClosestFpsLevel(settings.FpsLimit);
         bytes[FpsLevelOffset] = (byte)fpsLevel;
+    }
+
+    private static void DecodeSoundFromConfigIni(string configIniPath, LauncherSettings settings)
+    {
+        if (!File.Exists(configIniPath))
+            return;
+
+        ApplySoundOffKey(configIniPath, SoundFxOffKey, value => settings.SoundFxEnabled = value);
+        ApplySoundOffKey(configIniPath, SoundBgmOffKey, value => settings.SoundBgmEnabled = value);
+        ApplySoundOffKey(configIniPath, Sound3DOffKey, value => settings.Sound3DEnabled = value);
+    }
+
+    private static void ApplySoundOffKey(string configIniPath, string key, Action<bool> setEnabled)
+    {
+        var rawValue = ReadIniValue(SoundConfigSection, key, configIniPath);
+        if (rawValue == null)
+            return;
+
+        setEnabled(!IsEnabledOff(rawValue));
+    }
+
+    private static bool IsEnabledOff(string rawValue)
+    {
+        return int.TryParse(rawValue.Trim(), out var value)
+            ? value != 0
+            : rawValue.Equals("true", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static void WriteSoundConfigIni(string configIniPath, LauncherSettings settings)
+    {
+        WriteSoundOffKey(configIniPath, SoundFxOffKey, settings.SoundFxEnabled);
+        WriteSoundOffKey(configIniPath, SoundBgmOffKey, settings.SoundBgmEnabled);
+        WriteSoundOffKey(configIniPath, Sound3DOffKey, settings.Sound3DEnabled);
+    }
+
+    private static void WriteSoundOffKey(string configIniPath, string key, bool enabled)
+    {
+        if (!WritePrivateProfileString(SoundConfigSection, key, enabled ? "0" : "1", configIniPath))
+            throw new IOException($"Failed to write {key} to Config.ini.");
+    }
+
+    private static string? ReadIniValue(string section, string key, string path)
+    {
+        var buffer = new StringBuilder(64);
+        GetPrivateProfileString(section, key, MissingIniValue, buffer, buffer.Capacity, path);
+        var value = buffer.ToString();
+        return value.Equals(MissingIniValue, StringComparison.Ordinal) ? null : value;
     }
 
     private static byte[] CreateDefaultConfig()
@@ -209,4 +271,26 @@ public class ConfigDatSettingsService : IConfigDatSettingsService
             ? null
             : Path.Combine(installPath, ConfigFileName);
     }
+
+    private static string GetConfigIniPath(string installPath)
+    {
+        return Path.Combine(installPath, ConfigIniFileName);
+    }
+
+    [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern int GetPrivateProfileString(
+        string section,
+        string key,
+        string defaultValue,
+        StringBuilder returnedString,
+        int size,
+        string fileName);
+
+    [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool WritePrivateProfileString(
+        string section,
+        string key,
+        string value,
+        string fileName);
 }

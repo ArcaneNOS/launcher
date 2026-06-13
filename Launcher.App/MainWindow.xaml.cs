@@ -260,9 +260,7 @@ public partial class MainWindow : Window
         await _settingsState.LoadAsync();
 
         var installPath = _settingsState.Current.InstallPath;
-        var configDatPath = GetConfigDatPath(installPath);
-        if (configDatPath != null &&
-            File.Exists(configDatPath) &&
+        if (HasClientConfig(installPath) &&
             !_configDatSettingsService.TryLoad(installPath, _settingsState.Current, out var loadError))
         {
             System.Windows.MessageBox.Show(
@@ -301,9 +299,7 @@ public partial class MainWindow : Window
         ApplyUserSettingsControls();
 
         var installPath = _settingsState.Current.InstallPath;
-        var configDatPath = GetConfigDatPath(installPath);
-        if (configDatPath != null &&
-            File.Exists(configDatPath) &&
+        if (HasClientConfig(installPath) &&
             !_configDatSettingsService.TrySave(installPath, _settingsState.Current, out var saveError))
         {
             System.Windows.MessageBox.Show(
@@ -327,9 +323,7 @@ public partial class MainWindow : Window
         ApplyUserSettingsControls();
 
         var installPath = _settingsState.Current.InstallPath;
-        var configDatPath = GetConfigDatPath(installPath);
-        if (configDatPath != null &&
-            File.Exists(configDatPath) &&
+        if (HasClientConfig(installPath) &&
             !_configDatSettingsService.TrySave(installPath, _settingsState.Current, out var saveError))
         {
             System.Windows.MessageBox.Show(
@@ -763,6 +757,21 @@ public partial class MainWindow : Window
         return string.IsNullOrWhiteSpace(installPath)
             ? null
             : Path.Combine(installPath, "Config.dat");
+    }
+
+    private static string? GetConfigIniPath(string? installPath)
+    {
+        return string.IsNullOrWhiteSpace(installPath)
+            ? null
+            : Path.Combine(installPath, "Config.ini");
+    }
+
+    private static bool HasClientConfig(string? installPath)
+    {
+        var configDatPath = GetConfigDatPath(installPath);
+        var configIniPath = GetConfigIniPath(installPath);
+        return (configDatPath != null && File.Exists(configDatPath)) ||
+               (configIniPath != null && File.Exists(configIniPath));
     }
 
     private static Drawing.Icon LoadAppIcon()
