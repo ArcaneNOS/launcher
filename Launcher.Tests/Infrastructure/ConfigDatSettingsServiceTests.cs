@@ -44,6 +44,35 @@ public sealed class ConfigDatSettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public void TryLoadUsesConfigDatSoundBytesWhenConfigIniDisagrees()
+    {
+        Directory.CreateDirectory(_installPath);
+        var configPath = Path.Combine(_installPath, "Config.dat");
+        var bytes = CreateConfigBlock();
+        bytes[0x0c] = 1;
+        bytes[0x0d] = 0;
+        bytes[0x0e] = 1;
+        File.WriteAllBytes(configPath, bytes);
+        File.WriteAllText(
+            Path.Combine(_installPath, "Config.ini"),
+            """
+            [EW_Sound_Config]
+            FxSoundOff=1
+            BGMSoundOff=0
+            3DSoundOff=1
+            """);
+
+        var service = new ConfigDatSettingsService();
+        var settings = new LauncherSettings();
+
+        Assert.True(service.TryLoad(_installPath, settings, out var loadError), loadError);
+
+        Assert.True(settings.SoundFxEnabled);
+        Assert.False(settings.SoundBgmEnabled);
+        Assert.True(settings.Sound3DEnabled);
+    }
+
+    [Fact]
     public void TrySaveUpdatesClientBinaryConfigOffsetsAndPreservesUnknownBytes()
     {
         Directory.CreateDirectory(_installPath);
@@ -88,80 +117,6 @@ public sealed class ConfigDatSettingsServiceTests : IDisposable
         Assert.Equal(0x66, saved[0x13]);
         Assert.Equal(0x55, saved[0xc4]);
         Assert.Equal(0xcc, saved[^1]);
-    }
-
-    [Fact]
-    public void TryLoadUsesConfigIniSoundOffKeysWhenPresent()
-    {
-        Directory.CreateDirectory(_installPath);
-        var configPath = Path.Combine(_installPath, "Config.dat");
-        var bytes = CreateConfigBlock();
-        bytes[0x0c] = 0;
-        bytes[0x0d] = 0;
-        bytes[0x0e] = 0;
-        File.WriteAllBytes(configPath, bytes);
-        File.WriteAllText(
-            Path.Combine(_installPath, "Config.ini"),
-            """
-            [EW_Sound_Config]
-            FxSoundOff=0
-            BGMSoundOff=1
-            3DSoundOff=0
-            """);
-
-        var service = new ConfigDatSettingsService();
-        var settings = new LauncherSettings();
-
-        Assert.True(service.TryLoad(_installPath, settings, out var loadError), loadError);
-
-        Assert.True(settings.SoundFxEnabled);
-        Assert.False(settings.SoundBgmEnabled);
-        Assert.True(settings.Sound3DEnabled);
-    }
-
-    [Fact]
-    public void TrySaveUpdatesConfigIniSoundOffKeys()
-    {
-        Directory.CreateDirectory(_installPath);
-        var configPath = Path.Combine(_installPath, "Config.dat");
-        File.WriteAllBytes(configPath, CreateConfigBlock());
-        var iniPath = Path.Combine(_installPath, "Config.ini");
-        File.WriteAllText(
-            iniPath,
-            """
-            [EW_Sound_Config]
-            FxSoundOff=0
-            BGMSoundOff=0
-            3DSoundOff=0
-            """);
-
-        var service = new ConfigDatSettingsService();
-        var settings = new LauncherSettings
-        {
-            SoundFxEnabled = false,
-            SoundBgmEnabled = true,
-            Sound3DEnabled = false
-        };
-
-        Assert.True(service.TrySave(_installPath, settings, out var saveError), saveError);
-
-        var savedIni = File.ReadAllText(iniPath);
-        Assert.Contains("FxSoundOff=1", savedIni);
-        Assert.Contains("BGMSoundOff=0", savedIni);
-        Assert.Contains("3DSoundOff=1", savedIni);
-    }
-
-    [Fact]
-    public void TrySaveDoesNotCreateConfigIniWhenItIsMissing()
-    {
-        Directory.CreateDirectory(_installPath);
-        File.WriteAllBytes(Path.Combine(_installPath, "Config.dat"), CreateConfigBlock());
-
-        var service = new ConfigDatSettingsService();
-
-        Assert.True(service.TrySave(_installPath, new LauncherSettings(), out var saveError), saveError);
-
-        Assert.False(File.Exists(Path.Combine(_installPath, "Config.ini")));
     }
 
     [Fact]

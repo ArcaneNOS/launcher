@@ -260,7 +260,7 @@ public partial class MainWindow : Window
         await _settingsState.LoadAsync();
 
         var installPath = _settingsState.Current.InstallPath;
-        if (HasClientConfig(installPath) &&
+        if (HasConfigDat(installPath) &&
             !_configDatSettingsService.TryLoad(installPath, _settingsState.Current, out var loadError))
         {
             System.Windows.MessageBox.Show(
@@ -299,7 +299,7 @@ public partial class MainWindow : Window
         ApplyUserSettingsControls();
 
         var installPath = _settingsState.Current.InstallPath;
-        if (HasClientConfig(installPath) &&
+        if (HasConfigDat(installPath) &&
             !_configDatSettingsService.TrySave(installPath, _settingsState.Current, out var saveError))
         {
             System.Windows.MessageBox.Show(
@@ -323,7 +323,7 @@ public partial class MainWindow : Window
         ApplyUserSettingsControls();
 
         var installPath = _settingsState.Current.InstallPath;
-        if (HasClientConfig(installPath) &&
+        if (HasConfigDat(installPath) &&
             !_configDatSettingsService.TrySave(installPath, _settingsState.Current, out var saveError))
         {
             System.Windows.MessageBox.Show(
@@ -759,19 +759,10 @@ public partial class MainWindow : Window
             : Path.Combine(installPath, "Config.dat");
     }
 
-    private static string? GetConfigIniPath(string? installPath)
-    {
-        return string.IsNullOrWhiteSpace(installPath)
-            ? null
-            : Path.Combine(installPath, "Config.ini");
-    }
-
-    private static bool HasClientConfig(string? installPath)
+    private static bool HasConfigDat(string? installPath)
     {
         var configDatPath = GetConfigDatPath(installPath);
-        var configIniPath = GetConfigIniPath(installPath);
-        return (configDatPath != null && File.Exists(configDatPath)) ||
-               (configIniPath != null && File.Exists(configIniPath));
+        return configDatPath != null && File.Exists(configDatPath);
     }
 
     private static Drawing.Icon LoadAppIcon()
