@@ -18,6 +18,8 @@ namespace Launcher.Infrastructure.Game;
 /// </summary>
 public class GameService : IGameService
 {
+    private const string ClientConfigFileName = "Config.dat";
+
     private readonly ICloudStorageService _cloudStorage;
     private readonly IDownloadService _downloadService;
     private readonly IGameforgeLauncherEmulatorFactory _emulatorFactory;
@@ -204,6 +206,19 @@ public class GameService : IGameService
                 cancellationToken.ThrowIfCancellationRequested();
 
                 var localPath = Path.Combine(installPath, file.Path);
+
+                if (IsClientConfigFile(file.Path) && File.Exists(localPath))
+                {
+                    verifiedFiles++;
+                    var configPercent = (int)((double)verifiedFiles / totalFiles * 100);
+                    if (configPercent != lastReportedPercent)
+                    {
+                        lastReportedPercent = configPercent;
+                        progress?.Report(configPercent);
+                    }
+
+                    continue;
+                }
 
                 if (!File.Exists(localPath))
                 {
@@ -471,6 +486,9 @@ public class GameService : IGameService
         foreach (var file in manifest.Files)
         {
             var localPath = Path.Combine(installPath, file.Path);
+            if (IsClientConfigFile(file.Path) && File.Exists(localPath))
+                continue;
+
             if (!TryGetLocalLength(localPath, out var localLength))
                 return true;
 
@@ -479,6 +497,11 @@ public class GameService : IGameService
         }
 
         return false;
+    }
+
+    private static bool IsClientConfigFile(string relativePath)
+    {
+        return relativePath.Replace('\\', '/').Equals(ClientConfigFileName, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool IsTrustworthyHash(string? hash)

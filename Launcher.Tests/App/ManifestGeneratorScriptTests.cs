@@ -27,7 +27,9 @@ public sealed class ManifestGeneratorScriptTests : IDisposable
             "-Version",
             "test",
             "-ChunkSizeBytes",
-            "4");
+            "4",
+            "-DefaultConfigDatSource",
+            "");
 
         Assert.Equal(0, result.ExitCode);
         var manifest = JsonSerializer.Deserialize<GameManifest>(
@@ -77,7 +79,9 @@ public sealed class ManifestGeneratorScriptTests : IDisposable
             "-Version",
             "test",
             "-ChunkSizeBytes",
-            "1048576");
+            "1048576",
+            "-DefaultConfigDatSource",
+            "");
 
         Assert.Equal(0, result.ExitCode);
         var manifestJson = await File.ReadAllTextAsync(Path.Combine(_tempPath, "manifest.json"));
@@ -117,6 +121,35 @@ public sealed class ManifestGeneratorScriptTests : IDisposable
 
         var file = Assert.Single(manifest?.Files ?? []);
         Assert.Equal("Config.dat", file.Path);
+        Assert.Equal(payload.Length, file.Size);
+        Assert.Equal(Sha256Hex(payload), file.Hash);
+    }
+
+    [Fact]
+    public async Task GenerateManifestScriptIncludesDefaultConfigDatWhenLocalFileIsMissing()
+    {
+        Directory.CreateDirectory(_tempPath);
+        var payload = Encoding.ASCII.GetBytes("default config from cdn");
+        var defaultConfigPath = Path.Combine(_tempPath, "default-config.dat");
+        await File.WriteAllBytesAsync(defaultConfigPath, payload);
+        await File.WriteAllBytesAsync(Path.Combine(_tempPath, "payload.bin"), Encoding.ASCII.GetBytes("client payload"));
+
+        var result = RunPowerShellScript(
+            Path.Combine(FindRepositoryRoot(), "tools", "generate-manifest.ps1"),
+            "-GameFolder",
+            _tempPath,
+            "-Version",
+            "test",
+            "-ChunkSizeBytes",
+            "1048576",
+            "-DefaultConfigDatSource",
+            defaultConfigPath);
+
+        Assert.Equal(0, result.ExitCode);
+        var manifest = JsonSerializer.Deserialize<GameManifest>(
+            await File.ReadAllTextAsync(Path.Combine(_tempPath, "manifest.json")));
+
+        var file = Assert.Single(manifest?.Files ?? [], file => file.Path == "Config.dat");
         Assert.Equal(payload.Length, file.Size);
         Assert.Equal(Sha256Hex(payload), file.Hash);
     }

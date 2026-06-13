@@ -197,6 +197,45 @@ public sealed class GameServiceUpdateModeTests : IDisposable
     }
 
     [Fact]
+    public async Task CheckForUpdatesDoesNotMarkExistingConfigDatForUpdate()
+    {
+        Directory.CreateDirectory(_installPath);
+        var localConfig = Path.Combine(_installPath, "Config.dat");
+        await File.WriteAllTextAsync(localConfig, "player config");
+        var manifest = new GameManifest
+        {
+            Version = "1.0.0",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "Config.dat",
+                    Hash = new string('a', 64),
+                    Size = 1024
+                }
+            ]
+        };
+        await File.WriteAllTextAsync(
+            Path.Combine(_installPath, "manifest.json"),
+            JsonSerializer.Serialize(manifest));
+        var service = new GameService(
+            new ReturningCloudStorageService(manifest),
+            new FakeDownloadService(),
+            new FakeSettingsRepository(new LauncherSettings
+            {
+                InstallPath = _installPath,
+                GameUpdatesEnabled = true
+            }),
+            new FakeGameforgeLauncherEmulatorFactory(),
+            new FakeGameClientLifetimeMonitor());
+
+        var updateAvailable = await service.CheckForUpdatesAsync(CancellationToken.None);
+
+        Assert.False(updateAvailable);
+        Assert.Equal(GameState.Ready, service.GameInfo.State);
+    }
+
+    [Fact]
     public async Task VerifyIntegrityAcceptsFilesWhenSizeMatchesEvenIfManifestHashDiffers()
     {
         Directory.CreateDirectory(_installPath);
@@ -231,6 +270,43 @@ public sealed class GameServiceUpdateModeTests : IDisposable
 
         Assert.True(valid);
         Assert.Empty(service.GameInfo.LastErrorMessage);
+    }
+
+    [Fact]
+    public async Task VerifyIntegrityAcceptsExistingConfigDatWithoutSizeOrHashValidation()
+    {
+        Directory.CreateDirectory(_installPath);
+        var localConfig = Path.Combine(_installPath, "Config.dat");
+        await File.WriteAllTextAsync(localConfig, "player config");
+        var manifest = new GameManifest
+        {
+            Version = "1.0.0",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "Config.dat",
+                    Hash = new string('a', 64),
+                    Size = 1024
+                }
+            ]
+        };
+        var service = new GameService(
+            new ReturningCloudStorageService(manifest),
+            new FakeDownloadService(),
+            new FakeSettingsRepository(new LauncherSettings
+            {
+                InstallPath = _installPath,
+                GameUpdatesEnabled = true
+            }),
+            new FakeGameforgeLauncherEmulatorFactory(),
+            new FakeGameClientLifetimeMonitor());
+
+        var valid = await service.VerifyIntegrityAsync(cancellationToken: CancellationToken.None);
+
+        Assert.True(valid);
+        Assert.Empty(service.GameInfo.LastErrorMessage);
+        Assert.Equal("player config", await File.ReadAllTextAsync(localConfig));
     }
 
     [Fact]
