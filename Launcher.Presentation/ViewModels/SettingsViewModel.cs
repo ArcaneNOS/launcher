@@ -41,6 +41,7 @@ public partial class SettingsViewModel : ViewModelBase
         _saveSettingsUseCase = saveSettingsUseCase;
         _gameService = gameService;
         _localization = localization;
+        _gameService.GameStateChanged += OnGameStateChanged;
 
         AvailableLanguages = _localization.AvailableLanguages
             .Select(c => new LauncherLanguageInfo(c))
@@ -54,6 +55,28 @@ public partial class SettingsViewModel : ViewModelBase
     public IReadOnlyList<LauncherLanguageInfo> AvailableLanguages { get; }
 
     public GameLanguageInfo[] AvailableGameLanguages => GameLanguageInfo.AvailableLanguages;
+
+    public bool IsSettingsLocked => _gameService.GameInfo.State is GameState.Downloading or GameState.Installing;
+
+    private bool CanUpdateSettings()
+    {
+        return !IsSettingsLocked;
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+            _gameService.GameStateChanged -= OnGameStateChanged;
+
+        base.Dispose(disposing);
+    }
+
+    private void OnGameStateChanged(object? sender, GameState state)
+    {
+        OnPropertyChanged(nameof(IsSettingsLocked));
+        SaveSettingsCommand.NotifyCanExecuteChanged();
+        BrowseInstallPathCommand.NotifyCanExecuteChanged();
+    }
 
     public async Task InitializeAsync()
     {
@@ -133,7 +156,7 @@ public partial class SettingsViewModel : ViewModelBase
         _settings.InstallPath = value;
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanUpdateSettings))]
     private Task BrowseInstallPathAsync()
     {
         SetError(_localization["Settings.ChooseFolder"]);
@@ -177,9 +200,12 @@ public partial class SettingsViewModel : ViewModelBase
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(CanUpdateSettings))]
     private async Task SaveSettingsAsync()
     {
+        if (!CanUpdateSettings())
+            return;
+
         var result = await _saveSettingsUseCase.ExecuteAsync(_settings);
         if (!result.Success && result.Error is not null)
             SetError(result.Error.Message);

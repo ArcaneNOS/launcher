@@ -29,17 +29,59 @@ public sealed class MainViewModelTests
         Assert.False(viewModel.IsLauncherUpdateAvailable);
     }
 
+    [Theory]
+    [InlineData(GameState.Downloading)]
+    [InlineData(GameState.Installing)]
+    public void CanOpenSettingsIsFalseWhileGameIsDownloadingOrInstalling(GameState state)
+    {
+        var viewModel = new MainViewModel(
+            new FakeGameService(state),
+            new FakeCheckLauncherUpdateUseCase(),
+            new FakeLauncherUpdateService(),
+            new FakeSettingsRepository(new LauncherSettings()),
+            new FakeLocalizationService());
+
+        Assert.False(viewModel.CanOpenSettings);
+    }
+
+    [Fact]
+    public void CanOpenSettingsUpdatesWhenGameStateChanges()
+    {
+        var gameService = new FakeGameService(GameState.Ready);
+        var viewModel = new MainViewModel(
+            gameService,
+            new FakeCheckLauncherUpdateUseCase(),
+            new FakeLauncherUpdateService(),
+            new FakeSettingsRepository(new LauncherSettings()),
+            new FakeLocalizationService());
+        var notifications = new List<string?>();
+        viewModel.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
+
+        gameService.SetState(GameState.Downloading);
+
+        Assert.False(viewModel.CanOpenSettings);
+        Assert.Contains(nameof(MainViewModel.CanOpenSettings), notifications);
+    }
+
     private sealed class FakeGameService : IGameService
     {
+        public FakeGameService(GameState state = GameState.NotInstalled)
+        {
+            GameInfo.State = state;
+        }
+
         public GameInfo GameInfo { get; } = new();
         public int RunningInstanceCount => 0;
         public int MaxRunningInstances => 2;
         public bool IsAccountRunning(string? accountId) => false;
-        public event EventHandler<GameState>? GameStateChanged
+        public event EventHandler<GameState>? GameStateChanged;
+
+        public void SetState(GameState state)
         {
-            add { }
-            remove { }
+            GameInfo.State = state;
+            GameStateChanged?.Invoke(this, state);
         }
+
         public Task<bool> CheckForUpdatesAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task InstallGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task UpdateGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;

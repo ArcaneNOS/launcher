@@ -254,6 +254,9 @@ public partial class MainWindow : Window
 
     private async void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
+        if (IsSettingsLocked())
+            return;
+
         await _settingsState.LoadAsync();
 
         var installPath = _settingsState.Current.InstallPath;
@@ -290,6 +293,9 @@ public partial class MainWindow : Window
 
     private async void SettingsSaveButton_Click(object sender, RoutedEventArgs e)
     {
+        if (IsSettingsLocked())
+            return;
+
         SetSettingsOverlayVisible(false);
         _generalSettingsOverlayViewModel.ApplyTo(_settingsState.Current);
         ApplyUserSettingsControls();
@@ -313,6 +319,9 @@ public partial class MainWindow : Window
 
     private async void SettingsDefaultButton_Click(object sender, RoutedEventArgs e)
     {
+        if (IsSettingsLocked())
+            return;
+
         _generalSettingsOverlayViewModel.ResetToDefaults();
         _generalSettingsOverlayViewModel.ApplyTo(_settingsState.Current);
         ApplyUserSettingsControls();
@@ -506,6 +515,11 @@ public partial class MainWindow : Window
 
     private bool IsGameRunning() => _gameService.GameInfo.State == GameState.Running;
 
+    private bool IsSettingsLocked()
+    {
+        return _gameService.GameInfo.State is GameState.Downloading or GameState.Installing;
+    }
+
     private void HideToTray()
     {
         ShowInTaskbar = false;
@@ -694,6 +708,9 @@ public partial class MainWindow : Window
 
     private async void RemoveAccountButton_Click(object sender, RoutedEventArgs e)
     {
+        if (IsSettingsLocked())
+            return;
+
         if (sender is not System.Windows.Controls.Button { Tag: string accountId })
             return;
 

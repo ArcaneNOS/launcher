@@ -450,8 +450,70 @@ public sealed class DownloadServiceTests : IDisposable
         Assert.True(storage.DownloadFileCalled);
         Assert.Equal(contents, await File.ReadAllBytesAsync(Path.Combine(_installPath, "data.bin")));
         // The fallback re-download must end at exactly the total: the failed chunk attempt's
-        // bytes are discarded (operation reset) instead of being double counted.
+        // bytes must not be double counted.
         Assert.Equal(contents.Length, progressEvents.Last().BytesDownloaded);
+    }
+
+    [Fact]
+    public async Task StartDownloadAsyncKeepsProgressMonotonicWhenPatchFallsBackToFullDownload()
+    {
+        Directory.CreateDirectory(_installPath);
+        var oldContents = Encoding.ASCII.GetBytes("aaaaaaaaaabbbbbbbbbbccccccccccddddddddddeeeeeeeeee");
+        var newContents = Encoding.ASCII.GetBytes("aaaaaaaaaaBBBBBBBBBBccccccccccddddddddddeeeeeeeeee");
+        var localPath = Path.Combine(_installPath, "data.bin");
+        await File.WriteAllBytesAsync(localPath, oldContents);
+        var oldManifest = new GameManifest
+        {
+            Version = "old",
+            Files =
+            [
+                CreateChunkedFileEntry("data.bin", oldContents, 10)
+            ],
+            TotalSize = oldContents.Length
+        };
+        await File.WriteAllTextAsync(
+            Path.Combine(_installPath, "manifest.json"),
+            JsonSerializer.Serialize(oldManifest));
+        var remoteFile = CreateChunkedFileEntry("data.bin", newContents, 10);
+        remoteFile.Chunks[1].Hash = "hash-unavailable";
+        var newManifest = new GameManifest
+        {
+            Version = "new",
+            Files = [remoteFile],
+            TotalSize = newContents.Length
+        };
+        var storage = new CorruptPatchThenFullCloudStorageService(newContents);
+        var service = new DownloadService(storage);
+        var progressEvents = new List<DownloadProgress>();
+        var progressSync = new object();
+        service.ProgressChanged += (_, progress) =>
+        {
+            lock (progressSync)
+            {
+                progressEvents.Add(progress);
+            }
+        };
+
+        await service.StartDownloadAsync(newManifest, _installPath, CancellationToken.None);
+
+        Assert.True(storage.FullDownloadCalled);
+        Assert.Equal(newContents, await File.ReadAllBytesAsync(localPath));
+        List<DownloadProgress> snapshot;
+        lock (progressSync)
+        {
+            snapshot = [.. progressEvents];
+        }
+
+        var percentages = snapshot
+            .Where(progress => progress.TotalBytes > 0)
+            .Select(progress => progress.ProgressPercentage)
+            .ToArray();
+        for (var i = 1; i < percentages.Length; i++)
+        {
+            Assert.True(
+                percentages[i] + 0.001 >= percentages[i - 1],
+                $"Progress regressed from {percentages[i - 1]:0.###}% to {percentages[i]:0.###}%.");
+        }
     }
 
     [Fact]
@@ -841,6 +903,66 @@ public sealed class DownloadServiceTests : IDisposable
             CancellationToken cancellationToken = default)
         {
             DownloadFileCalled = true;
+            var directory = Path.GetDirectoryName(localPath);
+            if (!string.IsNullOrWhiteSpace(directory))
+                Directory.CreateDirectory(directory);
+
+            await File.WriteAllBytesAsync(localPath, _remoteContents, cancellationToken);
+            progress?.Report(new DownloadProgress
+            {
+                FileName = Path.GetFileName(remotePath),
+                BytesDownloaded = _remoteContents.Length,
+                TotalBytes = _remoteContents.Length
+            });
+            return Convert.ToHexString(SHA256.HashData(_remoteContents)).ToLowerInvariant();
+        }
+    }
+
+    private sealed class CorruptPatchThenFullCloudStorageService : FakeCloudStorageService
+    {
+        private readonly byte[] _remoteContents;
+
+        public CorruptPatchThenFullCloudStorageService(byte[] remoteContents)
+        {
+            _remoteContents = remoteContents;
+        }
+
+        public bool FullDownloadCalled { get; private set; }
+
+        public override async Task DownloadChunkAsync(
+            string remotePath,
+            string localPath,
+            long offset,
+            long length,
+            CancellationToken cancellationToken = default,
+            IProgress<long>? progress = null)
+        {
+            var directory = Path.GetDirectoryName(localPath);
+            if (!string.IsNullOrWhiteSpace(directory))
+                Directory.CreateDirectory(directory);
+
+            var corrupt = Enumerable.Repeat((byte)'X', (int)length).ToArray();
+            await using var stream = new FileStream(localPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite);
+            stream.Seek(offset, SeekOrigin.Begin);
+            await stream.WriteAsync(corrupt, cancellationToken);
+            progress?.Report(length);
+        }
+
+        public override async Task<string?> DownloadFileAsync(
+            string remotePath,
+            string localPath,
+            IProgress<DownloadProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            FullDownloadCalled = true;
+            await Task.Delay(150, cancellationToken);
+            progress?.Report(new DownloadProgress
+            {
+                FileName = Path.GetFileName(remotePath),
+                BytesDownloaded = _remoteContents.Length / 5,
+                TotalBytes = _remoteContents.Length
+            });
+
             var directory = Path.GetDirectoryName(localPath);
             if (!string.IsNullOrWhiteSpace(directory))
                 Directory.CreateDirectory(directory);

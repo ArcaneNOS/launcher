@@ -118,6 +118,34 @@ public sealed class SettingsOverlayXamlTests
         Assert.True(saveCallIndex < refreshCallIndex);
     }
 
+    [Fact]
+    public void SettingsButtonIsDisabledDuringDownloads()
+    {
+        var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "MainWindow.xaml"));
+
+        var settingsButton = ExtractElement(xaml, "Button", "SettingsButton");
+        var saveButton = ExtractElement(xaml, "Button", "SettingsSaveButton");
+        var defaultButton = ExtractElement(xaml, "Button", "SettingsDefaultButton");
+
+        Assert.Contains("IsEnabled=\"{Binding CanOpenSettings}\"", settingsButton);
+        Assert.Contains("IsEnabled=\"{Binding CanOpenSettings}\"", saveButton);
+        Assert.Contains("IsEnabled=\"{Binding CanOpenSettings}\"", defaultButton);
+    }
+
+    [Theory]
+    [InlineData("SettingsButton_Click")]
+    [InlineData("SettingsSaveButton_Click")]
+    [InlineData("SettingsDefaultButton_Click")]
+    [InlineData("RemoveAccountButton_Click")]
+    public void SettingsUpdateHandlersReturnWhenSettingsAreLocked(string handlerName)
+    {
+        var codeBehind = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "MainWindow.xaml.cs"));
+
+        var handler = ExtractMethod(codeBehind, handlerName);
+
+        Assert.Contains("if (IsSettingsLocked())", handler);
+    }
+
     private static string FindRepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
@@ -134,14 +162,7 @@ public sealed class SettingsOverlayXamlTests
 
     private static double ExtractTopMargin(string xaml, string elementName)
     {
-        var marker = $"x:Name=\"{elementName}\"";
-        var start = xaml.IndexOf(marker, StringComparison.Ordinal);
-        Assert.True(start >= 0, $"{elementName} is missing.");
-
-        var end = xaml.IndexOf("</Button>", start, StringComparison.Ordinal);
-        Assert.True(end > start, $"{elementName} button closing tag is missing.");
-
-        var button = xaml[start..end];
+        var button = ExtractElement(xaml, "Button", elementName);
         const string marginMarker = "Margin=\"";
         var marginStart = button.IndexOf(marginMarker, StringComparison.Ordinal);
         Assert.True(marginStart >= 0, $"{elementName} margin is missing.");
@@ -153,5 +174,36 @@ public sealed class SettingsOverlayXamlTests
         var parts = button[valueStart..valueEnd].Split(',');
         Assert.True(parts.Length == 4, $"{elementName} margin should have four values.");
         return double.Parse(parts[1], System.Globalization.CultureInfo.InvariantCulture);
+    }
+
+    private static string ExtractElement(string xaml, string elementName, string xName)
+    {
+        var marker = $"x:Name=\"{xName}\"";
+        var nameIndex = xaml.IndexOf(marker, StringComparison.Ordinal);
+        Assert.True(nameIndex >= 0, $"{xName} is missing.");
+
+        var start = xaml.LastIndexOf($"<{elementName}", nameIndex, StringComparison.Ordinal);
+        Assert.True(start >= 0, $"{xName} opening tag is missing.");
+
+        var selfClosingEnd = xaml.IndexOf("/>", nameIndex, StringComparison.Ordinal);
+        var end = xaml.IndexOf($"</{elementName}>", nameIndex, StringComparison.Ordinal);
+        if (selfClosingEnd >= 0 && (end < 0 || selfClosingEnd < end))
+            return xaml[start..(selfClosingEnd + 2)];
+
+        Assert.True(end > start, $"{xName} closing tag is missing.");
+        return xaml[start..end];
+    }
+
+    private static string ExtractMethod(string source, string methodName)
+    {
+        var marker = $" {methodName}(";
+        var nameIndex = source.IndexOf(marker, StringComparison.Ordinal);
+        Assert.True(nameIndex >= 0, $"{methodName} is missing.");
+
+        var signatureStart = source.LastIndexOf('\n', nameIndex);
+        Assert.True(signatureStart >= 0, $"{methodName} signature is malformed.");
+        var nextMethodStart = source.IndexOf("\n    private ", nameIndex + marker.Length, StringComparison.Ordinal);
+        Assert.True(nextMethodStart > signatureStart, $"Could not find the end of {methodName}.");
+        return source[signatureStart..nextMethodStart];
     }
 }

@@ -19,6 +19,8 @@ public partial class MainViewModel : ViewModelBase
 
     [ObservableProperty] private string _title = "Arcane Launcher";
 
+    public bool CanOpenSettings => GameInfo.State is not GameState.Downloading and not GameState.Installing;
+
     public MainViewModel(
         IGameService gameService,
         ICheckLauncherUpdateUseCase checkLauncherUpdateUseCase,
@@ -36,6 +38,7 @@ public partial class MainViewModel : ViewModelBase
         _launcherUpdateService.UpdateAvailable += OnLauncherUpdateAvailable;
 
         Title = _localization["AppTitle"];
+        GameInfo = _gameService.GameInfo;
     }
 
     protected override void Dispose(bool disposing)
@@ -52,6 +55,12 @@ public partial class MainViewModel : ViewModelBase
     private void OnGameStateChanged(object? sender, GameState state)
     {
         GameInfo = _gameService.GameInfo;
+        OnPropertyChanged(nameof(CanOpenSettings));
+    }
+
+    partial void OnGameInfoChanged(GameInfo value)
+    {
+        OnPropertyChanged(nameof(CanOpenSettings));
     }
 
     private void OnLauncherUpdateAvailable(object? sender, string version)

@@ -49,6 +49,7 @@
                 Panel.ZIndex="9"
                 FocusVisualStyle="{x:Null}"
                 OverridesDefaultStyle="True"
+                IsEnabled="{Binding CanOpenSettings}"
                 Click="SettingsButton_Click">
             <Button.Template>
                 <ControlTemplate TargetType="Button">
@@ -1412,13 +1413,17 @@
                                 </Grid.ColumnDefinitions>
                                 <Rectangle Grid.Column="0"
                                            Fill="Transparent" />
-                                <Button Grid.Column="1"
+                                <Button x:Name="SettingsSaveButton"
+                                        Grid.Column="1"
                                         Style="{StaticResource SettingsSaveImageButtonStyle}"
                                         Content="{loc:Loc Settings.Save}"
+                                        IsEnabled="{Binding CanOpenSettings}"
                                         Click="SettingsSaveButton_Click" />
-                                <Button Grid.Column="3"
+                                <Button x:Name="SettingsDefaultButton"
+                                        Grid.Column="3"
                                         Style="{StaticResource SettingsDefaultImageButtonStyle}"
                                         Content="{loc:Loc Settings.Default}"
+                                        IsEnabled="{Binding CanOpenSettings}"
                                         Click="SettingsDefaultButton_Click" />
                             </Grid>
                         </Grid>

@@ -180,9 +180,6 @@ public class DownloadService : IDownloadService
         if (operation.Mode == DownloadMode.Patch)
         {
             progress.SetOperationTotal(operationIndex, file.Size);
-            // The patch attempt already reported bytes; the full re-download restarts from
-            // zero, so the operation's progress must regress with it or the bar freezes.
-            progress.ResetOperation(operationIndex);
         }
 
         await DownloadFullFileAsync(
@@ -241,7 +238,6 @@ public class DownloadService : IDownloadService
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Parallel chunk download failed for {Path}; falling back to full file download", file.Path);
-                progressAggregator.ResetOperation(operationIndex);
                 streamedContentHash = await DownloadFullFileStreamAsync(file, localPath, progress, downloadLimiter, cancellationToken);
             }
         }
@@ -754,7 +750,9 @@ public class DownloadService : IDownloadService
         if (changedBytes >= remoteFile.Size)
             return false;
 
-        operation = DownloadOperation.Patch(remoteFile, localFile, changedChunks, changedBytes);
+        // Reserve the full-file fallback size from the start. If the patch later fails
+        // validation, the operation total must not expand and move visible progress backward.
+        operation = DownloadOperation.Patch(remoteFile, localFile, changedChunks, remoteFile.Size);
         return true;
     }
 
@@ -877,21 +875,6 @@ public class DownloadService : IDownloadService
             {
                 _totalBytes += totalBytes - _operationTotalBytes[operationIndex];
                 _operationTotalBytes[operationIndex] = totalBytes;
-            }
-        }
-
-        /// <summary>
-        ///     Drops an operation's recorded bytes back to zero before a fallback re-download.
-        ///     Progress is otherwise monotonic per operation, so without the reset the bar
-        ///     freezes while the re-downloaded bytes silently catch up to the old count.
-        /// </summary>
-        public void ResetOperation(int operationIndex)
-        {
-            lock (_sync)
-            {
-                _aggregateDownloaded -= _operationDownloadedBytes[operationIndex];
-                _operationDownloadedBytes[operationIndex] = 0;
-                _lastReportedBytes = _aggregateDownloaded;
             }
         }
 
