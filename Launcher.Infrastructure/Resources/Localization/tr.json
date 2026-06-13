@@ -126,6 +126,7 @@
   "Main.Settings.LoadConfigDatError": "Oyun ayarları Config.dat dosyasından yüklenemedi.\n{0}",
   "Main.Settings.SaveConfigDatError": "Oyun ayarları Config.dat dosyasına kaydedilemedi.\n{0}",
   "Main.Settings.SaveDefaultConfigDatError": "Varsayılan ayarlar Config.dat dosyasına kaydedilemedi.\n{0}",
+  "Main.Settings.DownloadFirst": "Ayarları açmadan önce indirmenin bitmesini bekleyin.",
   "Main.Settings.SelectInstallDirectory": "Kurulum dizini seç",
   "Main.AccountAdd": "Hesap ekle",
   "Main.AccountDefault": "Hesap",

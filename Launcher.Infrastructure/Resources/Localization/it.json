@@ -126,6 +126,7 @@
   "Main.Settings.LoadConfigDatError": "Impossibile caricare le impostazioni di gioco da Config.dat.\n{0}",
   "Main.Settings.SaveConfigDatError": "Impossibile salvare le impostazioni di gioco in Config.dat.\n{0}",
   "Main.Settings.SaveDefaultConfigDatError": "Impossibile salvare le impostazioni predefinite in Config.dat.\n{0}",
+  "Main.Settings.DownloadFirst": "Attendi il completamento del download prima di aprire le impostazioni.",
   "Main.Settings.SelectInstallDirectory": "Seleziona cartella di installazione",
   "Main.AccountAdd": "Aggiungi account",
   "Main.AccountDefault": "Account",

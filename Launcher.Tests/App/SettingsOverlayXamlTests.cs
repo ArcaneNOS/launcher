@@ -119,7 +119,7 @@ public sealed class SettingsOverlayXamlTests
     }
 
     [Fact]
-    public void SettingsButtonIsDisabledDuringDownloads()
+    public void SettingsButtonStaysClickableDuringDownloadsButSaveActionsAreDisabled()
     {
         var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "MainWindow.xaml"));
 
@@ -127,9 +127,24 @@ public sealed class SettingsOverlayXamlTests
         var saveButton = ExtractElement(xaml, "Button", "SettingsSaveButton");
         var defaultButton = ExtractElement(xaml, "Button", "SettingsDefaultButton");
 
-        Assert.Contains("IsEnabled=\"{Binding CanOpenSettings}\"", settingsButton);
+        Assert.DoesNotContain("IsEnabled=\"{Binding CanOpenSettings}\"", settingsButton);
         Assert.Contains("IsEnabled=\"{Binding CanOpenSettings}\"", saveButton);
         Assert.Contains("IsEnabled=\"{Binding CanOpenSettings}\"", defaultButton);
+    }
+
+    [Fact]
+    public void SettingsButtonShowsLocalizedDownloadFirstMessageWhenSettingsAreLocked()
+    {
+        var codeBehind = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "MainWindow.xaml.cs"));
+
+        var handler = ExtractMethod(codeBehind, "SettingsButton_Click");
+        var lockCheckIndex = handler.IndexOf("if (IsSettingsLocked())", StringComparison.Ordinal);
+        var messageIndex = handler.IndexOf("\"Main.Settings.DownloadFirst\"", StringComparison.Ordinal);
+        var returnIndex = handler.IndexOf("return;", StringComparison.Ordinal);
+
+        Assert.True(lockCheckIndex >= 0);
+        Assert.True(messageIndex > lockCheckIndex);
+        Assert.True(returnIndex > messageIndex);
     }
 
     [Theory]

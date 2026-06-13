@@ -126,6 +126,7 @@
   "Main.Settings.LoadConfigDatError": "Nelze načíst nastavení hry z Config.dat.\n{0}",
   "Main.Settings.SaveConfigDatError": "Nelze uložit nastavení hry do Config.dat.\n{0}",
   "Main.Settings.SaveDefaultConfigDatError": "Nelze uložit výchozí nastavení do Config.dat.\n{0}",
+  "Main.Settings.DownloadFirst": "Před otevřením nastavení počkejte na dokončení stahování.",
   "Main.Settings.SelectInstallDirectory": "Vyberte instalační adresář",
   "Main.AccountAdd": "Přidat účet",
   "Main.AccountDefault": "Účet",

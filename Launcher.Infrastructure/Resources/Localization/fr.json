@@ -126,6 +126,7 @@
   "Main.Settings.LoadConfigDatError": "Impossible de charger les paramètres du jeu depuis Config.dat.\n{0}",
   "Main.Settings.SaveConfigDatError": "Impossible d'enregistrer les paramètres du jeu dans Config.dat.\n{0}",
   "Main.Settings.SaveDefaultConfigDatError": "Impossible d'enregistrer les paramètres par défaut dans Config.dat.\n{0}",
+  "Main.Settings.DownloadFirst": "Veuillez attendre la fin du téléchargement avant d'ouvrir les paramètres.",
   "Main.Settings.SelectInstallDirectory": "Sélectionner le dossier d'installation",
   "Main.AccountAdd": "Ajouter un compte",
   "Main.AccountDefault": "Compte",

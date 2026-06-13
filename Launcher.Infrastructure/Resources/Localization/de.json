@@ -126,6 +126,7 @@
   "Main.Settings.LoadConfigDatError": "Spieleinstellungen konnten nicht aus Config.dat geladen werden.\n{0}",
   "Main.Settings.SaveConfigDatError": "Spieleinstellungen konnten nicht in Config.dat gespeichert werden.\n{0}",
   "Main.Settings.SaveDefaultConfigDatError": "Standardeinstellungen konnten nicht in Config.dat gespeichert werden.\n{0}",
+  "Main.Settings.DownloadFirst": "Bitte warte, bis der Download abgeschlossen ist, bevor du die Einstellungen öffnest.",
   "Main.Settings.SelectInstallDirectory": "Installationsverzeichnis auswählen",
   "Main.AccountAdd": "Konto hinzufügen",
   "Main.AccountDefault": "Konto",

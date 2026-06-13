@@ -126,6 +126,7 @@
   "Main.Settings.LoadConfigDatError": "Nie udało się wczytać ustawień gry z Config.dat.\n{0}",
   "Main.Settings.SaveConfigDatError": "Nie udało się zapisać ustawień gry do Config.dat.\n{0}",
   "Main.Settings.SaveDefaultConfigDatError": "Nie udało się zapisać ustawień domyślnych do Config.dat.\n{0}",
+  "Main.Settings.DownloadFirst": "Poczekaj, aż pobieranie się zakończy, zanim otworzysz ustawienia.",
   "Main.Settings.SelectInstallDirectory": "Wybierz katalog instalacji",
   "Main.AccountAdd": "Dodaj konto",
   "Main.AccountDefault": "Konto",

@@ -255,7 +255,14 @@ public partial class MainWindow : Window
     private async void SettingsButton_Click(object sender, RoutedEventArgs e)
     {
         if (IsSettingsLocked())
+        {
+            System.Windows.MessageBox.Show(
+                _localizationService["Main.Settings.DownloadFirst"],
+                _localizationService["Settings.Title"],
+                System.Windows.MessageBoxButton.OK,
+                System.Windows.MessageBoxImage.Information);
             return;
+        }
 
         await _settingsState.LoadAsync();
 

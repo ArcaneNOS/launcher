@@ -126,6 +126,7 @@
   "Main.Settings.LoadConfigDatError": "Unable to load game settings from Config.dat.\n{0}",
   "Main.Settings.SaveConfigDatError": "Unable to save game settings to Config.dat.\n{0}",
   "Main.Settings.SaveDefaultConfigDatError": "Unable to save default settings to Config.dat.\n{0}",
+  "Main.Settings.DownloadFirst": "Please wait for the download to finish before opening Settings.",
   "Main.Settings.SelectInstallDirectory": "Select installation directory",
   "Main.AccountAdd": "Add account",
   "Main.AccountDefault": "Account",

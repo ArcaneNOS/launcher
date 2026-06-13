@@ -49,7 +49,6 @@
                 Panel.ZIndex="9"
                 FocusVisualStyle="{x:Null}"
                 OverridesDefaultStyle="True"
-                IsEnabled="{Binding CanOpenSettings}"
                 Click="SettingsButton_Click">
             <Button.Template>
                 <ControlTemplate TargetType="Button">

@@ -20,6 +20,11 @@ public sealed class LocalizationRepositoryTests
         "Login.Unauthorized"
     ];
 
+    private static readonly string[] LockedSettingsKeys =
+    [
+        "Main.Settings.DownloadFirst"
+    ];
+
     [Fact]
     public void MissingCurrentLanguageKeyFallsBackToEnglish()
     {
@@ -76,6 +81,25 @@ public sealed class LocalizationRepositoryTests
             service.SetLanguage(culture.TwoLetterISOLanguageName);
 
             foreach (var key in LoginErrorKeys)
+            {
+                var value = service.GetString(key);
+
+                Assert.False(string.IsNullOrWhiteSpace(value));
+                Assert.NotEqual($"[{key}]", value);
+            }
+        }
+    }
+
+    [Fact]
+    public void LockedSettingsStringsArePresentForSupportedLanguages()
+    {
+        var service = new LocalizationService();
+
+        foreach (var culture in service.AvailableLanguages)
+        {
+            service.SetLanguage(culture.TwoLetterISOLanguageName);
+
+            foreach (var key in LockedSettingsKeys)
             {
                 var value = service.GetString(key);
 
