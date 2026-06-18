@@ -5,8 +5,16 @@ function New-ClientFileExclusionContext {
     )
 
     $dependencyFiles = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $nostaleDataArchives = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $depsFiles = Get-ChildItem -LiteralPath $GameFolder -Filter "*.deps.json" -File -ErrorAction SilentlyContinue |
         Where-Object { $_.Name -match '^(Arcane|Launcher)\.' }
+
+    $nostaleDataPath = Join-Path $GameFolder "NostaleData"
+    if (Test-Path -LiteralPath $nostaleDataPath -PathType Container) {
+        foreach ($archive in Get-ChildItem -LiteralPath $nostaleDataPath -Filter "*.NOS" -File -ErrorAction SilentlyContinue) {
+            [void]$nostaleDataArchives.Add($archive.Name)
+        }
+    }
 
     foreach ($depsFile in $depsFiles) {
         try {
@@ -41,6 +49,7 @@ function New-ClientFileExclusionContext {
 
     [pscustomobject]@{
         LauncherDependencyFiles = $dependencyFiles
+        NostaleDataArchives = $nostaleDataArchives
     }
 }
 
@@ -64,6 +73,8 @@ function Test-ExcludedClientFile {
     if ($relative -match '(?i)(^|/)\.git($|/)') { return $true }
     if ($relative -match '(?i)^\.git(ignore|attributes)$') { return $true }
     if ($relative -match '(?i)(^|/)\.(github|idea|claude|worktrees)($|/)') { return $true }
+    if ($name -match '(?i)\.chunks-[^.]+\.tmp$') { return $true }
+    if ($relative -notmatch '/' -and $name -match '(?i)\.NOS$' -and $Context.NostaleDataArchives.Contains($name)) { return $true }
     if ($ExcludeManifest -and $relative -ieq "manifest.json") { return $true }
     if ($relative -ieq "NostaleEU.ini") { return $true }
     if ($relative -match '(?i)^runtimes/') { return $true }

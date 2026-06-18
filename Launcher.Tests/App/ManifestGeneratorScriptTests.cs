@@ -187,6 +187,34 @@ public sealed class ManifestGeneratorScriptTests : IDisposable
         Assert.Equal("payload.bin", file.Path);
     }
 
+    [Fact]
+    public async Task GenerateManifestScriptPrefersNostaleDataArchivesOverRootDuplicates()
+    {
+        Directory.CreateDirectory(_tempPath);
+        await WriteFileAsync("NostaleData/NSgtdData.NOS", "real archive");
+        await WriteFileAsync("NSgtdData.NOS", "root duplicate");
+        await WriteFileAsync("NSgtdData.NOS.chunks-temp.tmp", "partial chunk");
+        await WriteFileAsync("NostaleData/NSmpData00.NOS", "large archive");
+
+        var result = RunPowerShellScript(
+            Path.Combine(FindRepositoryRoot(), "tools", "generate-manifest.ps1"),
+            "-GameFolder",
+            _tempPath,
+            "-Version",
+            "test",
+            "-ChunkSizeBytes",
+            "1048576",
+            "-DefaultConfigDatSource",
+            "");
+
+        Assert.Equal(0, result.ExitCode);
+        var manifest = JsonSerializer.Deserialize<GameManifest>(
+            await File.ReadAllTextAsync(Path.Combine(_tempPath, "manifest.json")));
+        var paths = (manifest?.Files ?? []).Select(file => file.Path).Order(StringComparer.Ordinal).ToArray();
+
+        Assert.Equal(["NostaleData/NSgtdData.NOS", "NostaleData/NSmpData00.NOS"], paths);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempPath))

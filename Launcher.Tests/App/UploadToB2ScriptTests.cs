@@ -24,10 +24,45 @@ public sealed class UploadToB2ScriptTests
 
         Assert.Contains("Remove-B2DeleteMarkers", script);
         Assert.Contains("Cleaning B2 delete markers", script);
-        Assert.Contains("DeleteMarkers | Where-Object { $_.IsLatest }", script);
+        Assert.Contains("DeleteMarkers | Where-Object { $null -ne $_ -and $_.IsLatest }", script);
         Assert.Contains("Delete marker cleanup did not converge", script);
         Assert.Contains("B2 reported a delete-marker response error", script);
         Assert.Contains("Remove-B2DeleteMarkers -BucketName $BucketName -Endpoint $Endpoint", script);
+    }
+
+    [Fact]
+    public void UploadScriptSkipsMalformedB2DeleteTargets()
+    {
+        var script = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "tools", "upload-to-b2.ps1"));
+
+        Assert.Contains("New-B2DeleteTarget", script);
+        Assert.Contains("[string]::IsNullOrWhiteSpace($key)", script);
+        Assert.Contains("[string]::IsNullOrWhiteSpace($versionId)", script);
+        Assert.Contains("Where-Object { $null -ne $_ -and -not $_.IsLatest }", script);
+        Assert.Contains("Where-Object { $null -ne $_ -and $_.IsLatest }", script);
+    }
+
+    [Fact]
+    public void UploadScriptIgnoresEmptyB2DeleteErrorResponses()
+    {
+        var script = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "tools", "upload-to-b2.ps1"));
+
+        Assert.Contains("@($deleteResult.Errors | Where-Object { $null -ne $_ })", script);
+        Assert.Contains("$deleteErrors.Count -gt 0", script);
+        Assert.Contains("$firstError = $deleteErrors[0]", script);
+    }
+
+    [Fact]
+    public void UploadScriptPublishesManifestAtRootAndClientPaths()
+    {
+        var script = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "tools", "upload-to-b2.ps1"));
+
+        Assert.Contains("Publish-ManifestObjects", script);
+        Assert.Contains("\"manifest.json\", \"client/manifest.json\"", script);
+        Assert.Contains("--content-type", script);
+        Assert.Contains("application/json", script);
+        Assert.Contains("--cache-control", script);
+        Assert.Contains("no-cache, no-store, must-revalidate", script);
     }
 
     private static string FindRepositoryRoot()

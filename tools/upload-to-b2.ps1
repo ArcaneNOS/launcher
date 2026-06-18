@@ -83,6 +83,60 @@ function Write-Utf8NoBomFile {
     [System.IO.File]::WriteAllText($Path, $Content, $utf8NoBom)
 }
 
+function New-B2DeleteTarget {
+    param(
+        $ObjectVersion
+    )
+
+    if ($null -eq $ObjectVersion) {
+        return $null
+    }
+
+    $key = [string]$ObjectVersion.Key
+    $versionId = [string]$ObjectVersion.VersionId
+    if ([string]::IsNullOrWhiteSpace($key) -or [string]::IsNullOrWhiteSpace($versionId)) {
+        return $null
+    }
+
+    return [pscustomobject]@{
+        Key = $key
+        VersionId = $versionId
+    }
+}
+
+function Publish-ManifestObjects {
+    param(
+        [Parameter(Mandatory=$true)]
+        [string]$ManifestPath,
+
+        [Parameter(Mandatory=$true)]
+        [string]$BucketName,
+
+        [Parameter(Mandatory=$true)]
+        [string]$Endpoint
+    )
+
+    if (-not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) {
+        Write-Warning "manifest.json not found at $ManifestPath; skipping explicit manifest publish."
+        return
+    }
+
+    Write-Host ""
+    Write-Host "Publishing manifest objects..." -ForegroundColor Green
+    foreach ($manifestKey in @("manifest.json", "client/manifest.json")) {
+        & aws s3 cp `
+            $ManifestPath `
+            "s3://$BucketName/$manifestKey" `
+            --endpoint-url $Endpoint `
+            --content-type "application/json" `
+            --cache-control "no-cache, no-store, must-revalidate" | Out-Host
+
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to publish $manifestKey."
+        }
+    }
+}
+
 function Remove-OldB2FileVersions {
     param(
         [Parameter(Mandatory=$true)]
@@ -114,17 +168,17 @@ function Remove-OldB2FileVersions {
         $versions = $versionsJson | ConvertFrom-Json
         $deleteTargets = @()
 
-        foreach ($version in @($versions.Versions | Where-Object { -not $_.IsLatest })) {
-            $deleteTargets += [pscustomobject]@{
-                Key = [string]$version.Key
-                VersionId = [string]$version.VersionId
+        foreach ($version in @($versions.Versions | Where-Object { $null -ne $_ -and -not $_.IsLatest })) {
+            $target = New-B2DeleteTarget -ObjectVersion $version
+            if ($null -ne $target) {
+                $deleteTargets += $target
             }
         }
 
-        foreach ($marker in @($versions.DeleteMarkers | Where-Object { -not $_.IsLatest })) {
-            $deleteTargets += [pscustomobject]@{
-                Key = [string]$marker.Key
-                VersionId = [string]$marker.VersionId
+        foreach ($marker in @($versions.DeleteMarkers | Where-Object { $null -ne $_ -and -not $_.IsLatest })) {
+            $target = New-B2DeleteTarget -ObjectVersion $marker
+            if ($null -ne $target) {
+                $deleteTargets += $target
             }
         }
 
@@ -158,8 +212,9 @@ function Remove-OldB2FileVersions {
                 }
 
                 $deleteResult = $deleteResultJson | ConvertFrom-Json
-                if (@($deleteResult.Errors).Count -gt 0) {
-                    $firstError = @($deleteResult.Errors)[0]
+                $deleteErrors = @($deleteResult.Errors | Where-Object { $null -ne $_ })
+                if ($deleteErrors.Count -gt 0) {
+                    $firstError = $deleteErrors[0]
                     Write-Warning "B2 reported a delete response error; re-listing versions before deciding whether cleanup failed. First error: $($firstError.Key) / $($firstError.VersionId): $($firstError.Code) $($firstError.Message)"
                     break
                 }
@@ -206,10 +261,10 @@ function Remove-B2DeleteMarkers {
 
         $versions = $versionsJson | ConvertFrom-Json
         $deleteTargets = @()
-        foreach ($marker in @($versions.DeleteMarkers | Where-Object { $_.IsLatest })) {
-            $deleteTargets += [pscustomobject]@{
-                Key = [string]$marker.Key
-                VersionId = [string]$marker.VersionId
+        foreach ($marker in @($versions.DeleteMarkers | Where-Object { $null -ne $_ -and $_.IsLatest })) {
+            $target = New-B2DeleteTarget -ObjectVersion $marker
+            if ($null -ne $target) {
+                $deleteTargets += $target
             }
         }
 
@@ -243,8 +298,9 @@ function Remove-B2DeleteMarkers {
                 }
 
                 $deleteResult = $deleteResultJson | ConvertFrom-Json
-                if (@($deleteResult.Errors).Count -gt 0) {
-                    $firstError = @($deleteResult.Errors)[0]
+                $deleteErrors = @($deleteResult.Errors | Where-Object { $null -ne $_ })
+                if ($deleteErrors.Count -gt 0) {
+                    $firstError = $deleteErrors[0]
                     Write-Warning "B2 reported a delete-marker response error; re-listing markers before deciding whether cleanup failed. First error: $($firstError.Key) / $($firstError.VersionId): $($firstError.Code) $($firstError.Message)"
                     break
                 }
@@ -334,6 +390,7 @@ try {
 
     if ($exitCode -eq 0) {
         if (-not $DryRun) {
+            Publish-ManifestObjects -ManifestPath $manifestPath -BucketName $BucketName -Endpoint $Endpoint
             Remove-OldB2FileVersions -BucketName $BucketName -Endpoint $Endpoint
             Remove-B2DeleteMarkers -BucketName $BucketName -Endpoint $Endpoint
         }
