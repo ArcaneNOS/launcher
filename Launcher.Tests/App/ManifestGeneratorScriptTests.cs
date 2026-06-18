@@ -154,6 +154,39 @@ public sealed class ManifestGeneratorScriptTests : IDisposable
         Assert.Equal(Sha256Hex(payload), file.Hash);
     }
 
+    [Fact]
+    public async Task GenerateManifestScriptExcludesVersionControlMetadata()
+    {
+        Directory.CreateDirectory(_tempPath);
+        await File.WriteAllBytesAsync(Path.Combine(_tempPath, "payload.bin"), Encoding.ASCII.GetBytes("client payload"));
+        await WriteFileAsync(".git/objects/pack.bin", "git object");
+        await WriteFileAsync("nested/.git/config", "git config");
+        await WriteFileAsync(".gitignore", "ignored patterns");
+        await WriteFileAsync(".gitattributes", "attributes");
+        await WriteFileAsync(".github/workflows/deploy.yml", "workflow");
+        await WriteFileAsync(".idea/workspace.xml", "workspace");
+        await WriteFileAsync(".claude/settings.local.json", "settings");
+        await WriteFileAsync(".worktrees/tmp/file.bin", "worktree");
+
+        var result = RunPowerShellScript(
+            Path.Combine(FindRepositoryRoot(), "tools", "generate-manifest.ps1"),
+            "-GameFolder",
+            _tempPath,
+            "-Version",
+            "test",
+            "-ChunkSizeBytes",
+            "1048576",
+            "-DefaultConfigDatSource",
+            "");
+
+        Assert.Equal(0, result.ExitCode);
+        var manifest = JsonSerializer.Deserialize<GameManifest>(
+            await File.ReadAllTextAsync(Path.Combine(_tempPath, "manifest.json")));
+        var file = Assert.Single(manifest?.Files ?? []);
+
+        Assert.Equal("payload.bin", file.Path);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_tempPath))
@@ -210,6 +243,13 @@ public sealed class ManifestGeneratorScriptTests : IDisposable
     private static string Sha256Hex(byte[] bytes)
     {
         return Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+    }
+
+    private async Task WriteFileAsync(string relativePath, string contents)
+    {
+        var path = Path.Combine(_tempPath, relativePath.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        await File.WriteAllTextAsync(path, contents);
     }
 
     private sealed record ScriptResult(int ExitCode, string Output, string Error);

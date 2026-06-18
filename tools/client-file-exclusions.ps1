@@ -61,6 +61,9 @@ function Test-ExcludedClientFile {
     $name = $File.Name
     $relative = $RelativePath.Replace('\', '/')
 
+    if ($relative -match '(?i)(^|/)\.git($|/)') { return $true }
+    if ($relative -match '(?i)^\.git(ignore|attributes)$') { return $true }
+    if ($relative -match '(?i)(^|/)\.(github|idea|claude|worktrees)($|/)') { return $true }
     if ($ExcludeManifest -and $relative -ieq "manifest.json") { return $true }
     if ($relative -ieq "NostaleEU.ini") { return $true }
     if ($relative -match '(?i)^runtimes/') { return $true }

@@ -70,6 +70,112 @@ function New-CleanUploadStage {
     }
 }
 
+function Write-Utf8NoBomFile {
+    param(
+        [Parameter(Mandatory=$true)]
+        [string]$Path,
+
+        [Parameter(Mandatory=$true)]
+        [string]$Content
+    )
+
+    $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+    [System.IO.File]::WriteAllText($Path, $Content, $utf8NoBom)
+}
+
+function Remove-OldB2FileVersions {
+    param(
+        [Parameter(Mandatory=$true)]
+        [string]$BucketName,
+
+        [Parameter(Mandatory=$true)]
+        [string]$Endpoint
+    )
+
+    Write-Host ""
+    Write-Host "Cleaning old B2 object versions..." -ForegroundColor Green
+
+    $deleted = 0
+    $cleanupPass = 0
+    while ($true) {
+        $cleanupPass++
+        if ($cleanupPass -gt 10) {
+            throw "Old B2 version cleanup did not converge after 10 passes."
+        }
+
+        $versionsJson = & aws s3api list-object-versions `
+            --bucket $BucketName `
+            --endpoint-url $Endpoint `
+            --output json
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to list B2 object versions."
+        }
+
+        $versions = $versionsJson | ConvertFrom-Json
+        $deleteTargets = @()
+
+        foreach ($version in @($versions.Versions | Where-Object { -not $_.IsLatest })) {
+            $deleteTargets += [pscustomobject]@{
+                Key = [string]$version.Key
+                VersionId = [string]$version.VersionId
+            }
+        }
+
+        foreach ($marker in @($versions.DeleteMarkers | Where-Object { -not $_.IsLatest })) {
+            $deleteTargets += [pscustomobject]@{
+                Key = [string]$marker.Key
+                VersionId = [string]$marker.VersionId
+            }
+        }
+
+        if ($deleteTargets.Count -eq 0) {
+            Write-Host "Deleted old B2 versions: $deleted"
+            return
+        }
+
+        $tempFiles = @()
+        try {
+            for ($i = 0; $i -lt $deleteTargets.Count; $i += 1000) {
+                $end = [Math]::Min($i + 999, $deleteTargets.Count - 1)
+                $batch = @($deleteTargets[$i..$end])
+                $deletePayload = [pscustomobject]@{
+                    Objects = $batch
+                    Quiet = $true
+                }
+
+                $tempFile = Join-Path $env:TEMP ("arcane-b2-delete-versions-" + [Guid]::NewGuid().ToString("N") + ".json")
+                $tempFiles += $tempFile
+                Write-Utf8NoBomFile -Path $tempFile -Content ($deletePayload | ConvertTo-Json -Depth 5 -Compress)
+                $deleteFileUri = "file://" + ($tempFile -replace "\\", "/")
+
+                $deleteResultJson = & aws s3api delete-objects `
+                    --bucket $BucketName `
+                    --endpoint-url $Endpoint `
+                    --delete $deleteFileUri `
+                    --output json
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Failed to delete old B2 versions for batch starting at index $i."
+                }
+
+                $deleteResult = $deleteResultJson | ConvertFrom-Json
+                if (@($deleteResult.Errors).Count -gt 0) {
+                    $firstError = @($deleteResult.Errors)[0]
+                    Write-Warning "B2 reported a delete response error; re-listing versions before deciding whether cleanup failed. First error: $($firstError.Key) / $($firstError.VersionId): $($firstError.Code) $($firstError.Message)"
+                    break
+                }
+
+                $deleted += $batch.Count
+                Write-Host "  Deleted old versions this pass: $deleted"
+            }
+        }
+        finally {
+            foreach ($tempFile in $tempFiles) {
+                Remove-Item -LiteralPath $tempFile -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+}
+
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "Backblaze B2 Upload Script" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
@@ -140,6 +246,12 @@ try {
     # Execute the sync
     & aws @syncArgs
     $exitCode = $LASTEXITCODE
+
+    if ($exitCode -eq 0) {
+        if (-not $DryRun) {
+            Remove-OldB2FileVersions -BucketName $BucketName -Endpoint $Endpoint
+        }
+    }
 } finally {
     if ($stage -and (Test-Path -LiteralPath $stage.Path)) {
         Remove-Item -LiteralPath $stage.Path -Recurse -Force
