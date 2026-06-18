@@ -18,6 +18,8 @@ public sealed class SettingsRepositoryTests : IDisposable
         Assert.Equal(@"C:\Arcane", settings.InstallPath);
         Assert.True(settings.AutoUpdate);
         Assert.True(settings.GameUpdatesEnabled);
+        Assert.Equal("http://127.0.0.1:6000", settings.AuthServerUrl);
+        Assert.Equal("http://127.0.0.1:5000", settings.NewsApiUrl);
     }
 
     [Fact]
@@ -97,6 +99,27 @@ public sealed class SettingsRepositoryTests : IDisposable
         Assert.True(saved.AutoUpdate);
         Assert.True(saved.GameUpdatesEnabled);
         Assert.Equal(GameState.UpdateAvailable, saved.CachedGameState);
+    }
+
+    [Fact]
+    public async Task LoadNormalizesOldServerUrlsToLocalhost()
+    {
+        var paths = new FakeAppDataPathProvider(_root);
+        Directory.CreateDirectory(paths.ArcaneLauncherFolder);
+        await File.WriteAllTextAsync(
+            Path.Combine(paths.ArcaneLauncherFolder, "settings.json"),
+            JsonSerializer.Serialize(new LauncherSettings
+            {
+                AuthServerUrl = "http://old-auth.example.invalid:6000",
+                NewsApiUrl = "http://old-news.example.invalid:5000"
+            }));
+
+        var repository = new SettingsRepository(paths);
+
+        var settings = await repository.LoadAsync(CancellationToken.None);
+
+        Assert.Equal("http://127.0.0.1:6000", settings.AuthServerUrl);
+        Assert.Equal("http://127.0.0.1:5000", settings.NewsApiUrl);
     }
 
     [Fact]

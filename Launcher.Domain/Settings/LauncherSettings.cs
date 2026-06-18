@@ -28,8 +28,8 @@ public sealed class LauncherSettings
     [JsonPropertyName("lastUsername")] public string? LastUsername { get; set; }
     [JsonPropertyName("selectedAccountId")] public string? SelectedAccountId { get; set; }
     [JsonPropertyName("savedAccounts")] public List<LauncherAccountProfile> SavedAccounts { get; set; } = new();
-    [JsonPropertyName("authServerUrl")] public string AuthServerUrl { get; set; } = "http://100.123.171.42:6000";
-    [JsonPropertyName("newsApiUrl")] public string NewsApiUrl { get; set; } = "http://100.123.171.42:5000";
+    [JsonPropertyName("authServerUrl")] public string AuthServerUrl { get; set; } = "http://127.0.0.1:6000";
+    [JsonPropertyName("newsApiUrl")] public string NewsApiUrl { get; set; } = "http://127.0.0.1:5000";
     [JsonPropertyName("newsManifestUrl")] public string NewsManifestUrl { get; set; } = "https://cdn.arcanegn.com/launcher/news/news.v1.json";
     [JsonPropertyName("gameLanguage")] public int GameLanguage { get; set; }
     [JsonPropertyName("fullScreen")] public bool FullScreen { get; set; }
