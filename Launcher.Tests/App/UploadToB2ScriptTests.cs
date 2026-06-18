@@ -17,6 +17,19 @@ public sealed class UploadToB2ScriptTests
         Assert.Contains("if (-not $DryRun)", script);
     }
 
+    [Fact]
+    public void UploadScriptRemovesLatestB2DeleteMarkersAfterVersionCleanup()
+    {
+        var script = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "tools", "upload-to-b2.ps1"));
+
+        Assert.Contains("Remove-B2DeleteMarkers", script);
+        Assert.Contains("Cleaning B2 delete markers", script);
+        Assert.Contains("DeleteMarkers | Where-Object { $_.IsLatest }", script);
+        Assert.Contains("Delete marker cleanup did not converge", script);
+        Assert.Contains("B2 reported a delete-marker response error", script);
+        Assert.Contains("Remove-B2DeleteMarkers -BucketName $BucketName -Endpoint $Endpoint", script);
+    }
+
     private static string FindRepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

@@ -176,6 +176,91 @@ function Remove-OldB2FileVersions {
     }
 }
 
+function Remove-B2DeleteMarkers {
+    param(
+        [Parameter(Mandatory=$true)]
+        [string]$BucketName,
+
+        [Parameter(Mandatory=$true)]
+        [string]$Endpoint
+    )
+
+    Write-Host ""
+    Write-Host "Cleaning B2 delete markers..." -ForegroundColor Green
+
+    $deleted = 0
+    $cleanupPass = 0
+    while ($true) {
+        $cleanupPass++
+        if ($cleanupPass -gt 10) {
+            throw "Delete marker cleanup did not converge after 10 passes."
+        }
+
+        $versionsJson = & aws s3api list-object-versions `
+            --bucket $BucketName `
+            --endpoint-url $Endpoint `
+            --output json
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to list B2 delete markers."
+        }
+
+        $versions = $versionsJson | ConvertFrom-Json
+        $deleteTargets = @()
+        foreach ($marker in @($versions.DeleteMarkers | Where-Object { $_.IsLatest })) {
+            $deleteTargets += [pscustomobject]@{
+                Key = [string]$marker.Key
+                VersionId = [string]$marker.VersionId
+            }
+        }
+
+        if ($deleteTargets.Count -eq 0) {
+            Write-Host "Deleted B2 delete markers: $deleted"
+            return
+        }
+
+        $tempFiles = @()
+        try {
+            for ($i = 0; $i -lt $deleteTargets.Count; $i += 1000) {
+                $end = [Math]::Min($i + 999, $deleteTargets.Count - 1)
+                $batch = @($deleteTargets[$i..$end])
+                $deletePayload = [pscustomobject]@{
+                    Objects = $batch
+                    Quiet = $true
+                }
+
+                $tempFile = Join-Path $env:TEMP ("arcane-b2-delete-markers-" + [Guid]::NewGuid().ToString("N") + ".json")
+                $tempFiles += $tempFile
+                Write-Utf8NoBomFile -Path $tempFile -Content ($deletePayload | ConvertTo-Json -Depth 5 -Compress)
+                $deleteFileUri = "file://" + ($tempFile -replace "\\", "/")
+
+                $deleteResultJson = & aws s3api delete-objects `
+                    --bucket $BucketName `
+                    --endpoint-url $Endpoint `
+                    --delete $deleteFileUri `
+                    --output json
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Failed to delete B2 delete markers for batch starting at index $i."
+                }
+
+                $deleteResult = $deleteResultJson | ConvertFrom-Json
+                if (@($deleteResult.Errors).Count -gt 0) {
+                    $firstError = @($deleteResult.Errors)[0]
+                    Write-Warning "B2 reported a delete-marker response error; re-listing markers before deciding whether cleanup failed. First error: $($firstError.Key) / $($firstError.VersionId): $($firstError.Code) $($firstError.Message)"
+                    break
+                }
+
+                $deleted += $batch.Count
+                Write-Host "  Deleted B2 delete markers this pass: $deleted"
+            }
+        }
+        finally {
+            foreach ($tempFile in $tempFiles) {
+                Remove-Item -LiteralPath $tempFile -Force -ErrorAction SilentlyContinue
+            }
+        }
+    }
+}
+
 Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "Backblaze B2 Upload Script" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
@@ -250,6 +335,7 @@ try {
     if ($exitCode -eq 0) {
         if (-not $DryRun) {
             Remove-OldB2FileVersions -BucketName $BucketName -Endpoint $Endpoint
+            Remove-B2DeleteMarkers -BucketName $BucketName -Endpoint $Endpoint
         }
     }
 } finally {
