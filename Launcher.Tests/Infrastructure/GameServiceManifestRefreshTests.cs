@@ -179,6 +179,7 @@ public sealed class GameServiceManifestRefreshTests : IDisposable
             string accountName,
             string token,
             string installPath,
+            int gameLanguage = 0,
             string? gameExecutable = null,
             string? lifetimePipeName = null)
         {
