@@ -141,15 +141,7 @@ public class GameService : IGameService
             return;
         }
 
-        if (_remoteManifest == null)
-        {
-            await CheckForUpdatesAsync(cancellationToken);
-            if (_remoteManifest == null)
-                throw new InvalidOperationException(
-                    string.IsNullOrWhiteSpace(GameInfo.LastErrorMessage)
-                        ? "Unable to fetch manifest"
-                        : GameInfo.LastErrorMessage);
-        }
+        var remoteManifest = await RefreshRemoteManifestForDownloadAsync(cancellationToken);
 
         _currentInstallPath = settings.InstallPath;
         GameInfo.InstallPath = settings.InstallPath;
@@ -158,7 +150,7 @@ public class GameService : IGameService
         GameStateChanged?.Invoke(this, GameInfo.State);
 
         await _downloadService.StartDownloadAsync(
-            _remoteManifest,
+            remoteManifest,
             settings.InstallPath,
             cancellationToken);
     }
@@ -456,6 +448,29 @@ public class GameService : IGameService
     {
         GameInfo.LastErrorMessage = string.Empty;
         GameInfo.LastErrorDetails = string.Empty;
+    }
+
+    private async Task<GameManifest> RefreshRemoteManifestForDownloadAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var manifest = await _cloudStorage.GetManifestAsync(cancellationToken);
+            if (manifest == null)
+                throw new InvalidOperationException("CDN manifest response was empty.");
+
+            _remoteManifest = manifest;
+            GameInfo.LatestVersion = manifest.Version;
+            return manifest;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            SetGameError($"Unable to fetch manifest: {DescribeException(ex)}", ex);
+            throw;
+        }
     }
 
     private static string DescribeException(Exception exception)
