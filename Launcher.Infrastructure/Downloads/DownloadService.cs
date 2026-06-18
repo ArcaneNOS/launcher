@@ -714,6 +714,13 @@ public class DownloadService : IDownloadService
                 continue;
             }
 
+            if (localFile is null &&
+                localLength == file.Size &&
+                await LocalFileMatchesRemoteHashAsync(localPath, file, cancellationToken))
+            {
+                continue;
+            }
+
             if (TryCreatePatchOperation(file, localFile, localLength, out var operation))
             {
                 operations.Add(operation);
@@ -724,6 +731,29 @@ public class DownloadService : IDownloadService
         }
 
         return operations;
+    }
+
+    private static async Task<bool> LocalFileMatchesRemoteHashAsync(
+        string localPath,
+        FileEntry remoteFile,
+        CancellationToken cancellationToken)
+    {
+        if (!IsTrustworthyHash(remoteFile.Hash))
+            return false;
+
+        try
+        {
+            var localHash = await ComputeFileSha256Async(localPath, cancellationToken);
+            return localHash.Equals(remoteFile.Hash, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static bool IsClientConfigFile(string relativePath)

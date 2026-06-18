@@ -116,6 +116,42 @@ public sealed class DownloadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StartDownloadAsyncSkipsExistingSameHashFilesWhenLocalManifestIsMissing()
+    {
+        Directory.CreateDirectory(_installPath);
+        var fileContents = Encoding.UTF8.GetBytes("payload");
+        var localPath = Path.Combine(_installPath, "NostaleData", "ms.pak");
+        Directory.CreateDirectory(Path.GetDirectoryName(localPath)!);
+        await File.WriteAllBytesAsync(localPath, fileContents);
+        var manifest = new GameManifest
+        {
+            Version = "new",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "NostaleData/ms.pak",
+                    Hash = Sha256Hex(fileContents),
+                    Size = fileContents.Length
+                }
+            ],
+            TotalSize = fileContents.Length
+        };
+        var storage = new RecordingCloudStorageService(fileContents);
+        var service = new DownloadService(storage);
+        var completed = false;
+        Exception? failed = null;
+        service.DownloadCompleted += (_, _) => completed = true;
+        service.DownloadFailed += (_, ex) => failed = ex;
+
+        await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
+
+        Assert.True(completed);
+        Assert.Null(failed);
+        Assert.False(storage.DownloadFileCalled);
+    }
+
+    [Fact]
     public async Task StartDownloadAsyncDoesNotOverwriteExistingConfigDat()
     {
         Directory.CreateDirectory(_installPath);
