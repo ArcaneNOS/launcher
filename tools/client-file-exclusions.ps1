@@ -74,7 +74,8 @@ function Test-ExcludedClientFile {
     if ($relative -match '(?i)^\.git(ignore|attributes)$') { return $true }
     if ($relative -match '(?i)(^|/)\.(github|idea|claude|worktrees)($|/)') { return $true }
     if ($name -match '(?i)\.chunks-[^.]+\.tmp$') { return $true }
-    if ($relative -notmatch '/' -and $name -match '(?i)\.NOS$' -and $Context.NostaleDataArchives.Contains($name)) { return $true }
+    if ($relative -match '(?i)^(dat|lang|maps)/') { return $true }
+    if ($relative -notmatch '/' -and $name -match '(?i)\.NOS$' -and $name -notmatch '(?i)^NSipData\.NOS$' -and $Context.NostaleDataArchives.Contains($name)) { return $true }
     if ($ExcludeManifest -and $relative -ieq "manifest.json") { return $true }
     if ($relative -ieq "NostaleEU.ini") { return $true }
     if ($relative -match '(?i)^runtimes/') { return $true }

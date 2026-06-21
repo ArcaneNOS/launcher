@@ -188,6 +188,34 @@ public sealed class ManifestGeneratorScriptTests : IDisposable
     }
 
     [Fact]
+    public async Task GenerateManifestScriptExcludesRawPackedDataSourceDirectories()
+    {
+        Directory.CreateDirectory(_tempPath);
+        await WriteFileAsync("NSgtdData.NOS", "packed game data");
+        await WriteFileAsync("dat/qstprize.dat", "raw quest rewards");
+        await WriteFileAsync("lang/_code_uk_quest.txt", "raw language data");
+        await WriteFileAsync("maps/0/1.map", "raw map data");
+
+        var result = RunPowerShellScript(
+            Path.Combine(FindRepositoryRoot(), "tools", "generate-manifest.ps1"),
+            "-GameFolder",
+            _tempPath,
+            "-Version",
+            "test",
+            "-ChunkSizeBytes",
+            "1048576",
+            "-DefaultConfigDatSource",
+            "");
+
+        Assert.Equal(0, result.ExitCode);
+        var manifest = JsonSerializer.Deserialize<GameManifest>(
+            await File.ReadAllTextAsync(Path.Combine(_tempPath, "manifest.json")));
+        var file = Assert.Single(manifest?.Files ?? []);
+
+        Assert.Equal("NSgtdData.NOS", file.Path);
+    }
+
+    [Fact]
     public async Task GenerateManifestScriptPrefersNostaleDataArchivesOverRootDuplicates()
     {
         Directory.CreateDirectory(_tempPath);
@@ -213,6 +241,32 @@ public sealed class ManifestGeneratorScriptTests : IDisposable
         var paths = (manifest?.Files ?? []).Select(file => file.Path).Order(StringComparer.Ordinal).ToArray();
 
         Assert.Equal(["NostaleData/NSgtdData.NOS", "NostaleData/NSmpData00.NOS"], paths);
+    }
+
+    [Fact]
+    public async Task GenerateManifestScriptKeepsRootNsipDataBecauseClientLoadsNameplateIconsFromRoot()
+    {
+        Directory.CreateDirectory(_tempPath);
+        await WriteFileAsync("NostaleData/NSipData.NOS", "packed archive with rank icons");
+        await WriteFileAsync("NSipData.NOS", "root icon sheet used by client");
+
+        var result = RunPowerShellScript(
+            Path.Combine(FindRepositoryRoot(), "tools", "generate-manifest.ps1"),
+            "-GameFolder",
+            _tempPath,
+            "-Version",
+            "test",
+            "-ChunkSizeBytes",
+            "1048576",
+            "-DefaultConfigDatSource",
+            "");
+
+        Assert.Equal(0, result.ExitCode);
+        var manifest = JsonSerializer.Deserialize<GameManifest>(
+            await File.ReadAllTextAsync(Path.Combine(_tempPath, "manifest.json")));
+        var paths = (manifest?.Files ?? []).Select(file => file.Path).Order(StringComparer.Ordinal).ToArray();
+
+        Assert.Equal(["NSipData.NOS", "NostaleData/NSipData.NOS"], paths);
     }
 
     public void Dispose()
