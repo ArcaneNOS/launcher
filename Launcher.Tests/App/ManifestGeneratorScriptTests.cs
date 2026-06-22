@@ -188,6 +188,59 @@ public sealed class ManifestGeneratorScriptTests : IDisposable
     }
 
     [Fact]
+    public async Task GenerateManifestScriptExcludesInstallerUninstallArtifacts()
+    {
+        Directory.CreateDirectory(_tempPath);
+        await File.WriteAllBytesAsync(Path.Combine(_tempPath, "payload.bin"), Encoding.ASCII.GetBytes("client payload"));
+        await WriteFileAsync("unins000.dat", "inno uninstall data");
+        await WriteFileAsync("unins000.exe", "inno uninstall executable");
+
+        var result = RunPowerShellScript(
+            Path.Combine(FindRepositoryRoot(), "tools", "generate-manifest.ps1"),
+            "-GameFolder",
+            _tempPath,
+            "-Version",
+            "test",
+            "-ChunkSizeBytes",
+            "1048576",
+            "-DefaultConfigDatSource",
+            "");
+
+        Assert.Equal(0, result.ExitCode);
+        var manifest = JsonSerializer.Deserialize<GameManifest>(
+            await File.ReadAllTextAsync(Path.Combine(_tempPath, "manifest.json")));
+        var file = Assert.Single(manifest?.Files ?? []);
+
+        Assert.Equal("payload.bin", file.Path);
+    }
+
+    [Fact]
+    public async Task GenerateManifestScriptExcludesCdnOnlyInstaller()
+    {
+        Directory.CreateDirectory(_tempPath);
+        await File.WriteAllBytesAsync(Path.Combine(_tempPath, "payload.bin"), Encoding.ASCII.GetBytes("client payload"));
+        await WriteFileAsync("ArcaneSetup.exe", "inno setup installer");
+
+        var result = RunPowerShellScript(
+            Path.Combine(FindRepositoryRoot(), "tools", "generate-manifest.ps1"),
+            "-GameFolder",
+            _tempPath,
+            "-Version",
+            "test",
+            "-ChunkSizeBytes",
+            "1048576",
+            "-DefaultConfigDatSource",
+            "");
+
+        Assert.Equal(0, result.ExitCode);
+        var manifest = JsonSerializer.Deserialize<GameManifest>(
+            await File.ReadAllTextAsync(Path.Combine(_tempPath, "manifest.json")));
+        var file = Assert.Single(manifest?.Files ?? []);
+
+        Assert.Equal("payload.bin", file.Path);
+    }
+
+    [Fact]
     public async Task GenerateManifestScriptExcludesRawPackedDataSourceDirectories()
     {
         Directory.CreateDirectory(_tempPath);

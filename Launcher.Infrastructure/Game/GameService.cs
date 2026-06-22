@@ -318,7 +318,6 @@ public class GameService : IGameService
                     accountName ?? "Player",
                     token,
                     installPath,
-                    settings.GameLanguage,
                     executableName,
                     lifetimePipeName);
 

@@ -58,18 +58,14 @@ public sealed class HomeViewModelTests
     }
 
     [Fact]
-    public async Task InitializeRunsOneTimeIntegrityCheckAndBlocksPlayWhileItRuns()
+    public async Task InitializeDoesNotRunAutomaticIntegritySweepForReadyInstall()
     {
         var settings = new FakeSettingsRepository(new LauncherSettings
         {
             InstallPath = @"D:\Arcane",
             CachedGameState = GameState.Ready
         });
-        var gameService = new FakeGameService(GameState.Ready)
-        {
-            VerifyStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously),
-            VerifyGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously)
-        };
+        var gameService = new FakeGameService(GameState.Ready);
         var viewModel = new HomeViewModel(
             gameService,
             new FakeDownloadService(),
@@ -84,27 +80,20 @@ public sealed class HomeViewModelTests
             new FakePlayGameUseCase(gameService.GameInfo),
             new FakeCreateLinkedAccountUseCase(),
             new FakeInitializeHomeUseCase(gameService.GameInfo));
-        viewModel.ApplyAuthenticatedSession("token", "Erwann");
+        viewModel.ApplyAuthenticatedSession("token", "Erwann", "account:1", 1);
 
-        var initialize = viewModel.InitializeAsync();
-        await gameService.VerifyStarted.Task;
-
-        Assert.True(viewModel.IsIntegrityChecking);
-        Assert.False(viewModel.CanPlay);
-        Assert.False(viewModel.CanUseSecondAccount);
-
-        gameService.VerifyGate.SetResult(true);
-        await initialize;
+        await viewModel.InitializeAsync();
 
         Assert.False(viewModel.IsIntegrityChecking);
         Assert.True(viewModel.CanPlay);
-        Assert.True(gameService.VerifyIntegrityCalled);
+        Assert.True(viewModel.CanUseSecondAccount);
+        Assert.False(gameService.VerifyIntegrityCalled);
         Assert.False(gameService.RepairCalled);
-        Assert.Equal(1, settings.Current.VerifiedIntegrityGeneration);
+        Assert.Equal(0, settings.Current.VerifiedIntegrityGeneration);
     }
 
     [Fact]
-    public async Task InitializeBlocksPlayBeforeOneTimeIntegrityCheckStarts()
+    public async Task InitializeDoesNotBlockPlayOnAutomaticIntegritySweep()
     {
         var settings = new FakeSettingsRepository(new LauncherSettings
         {
@@ -134,17 +123,17 @@ public sealed class HomeViewModelTests
         await initializeHomeUseCase.Started.Task;
 
         Assert.True(viewModel.IsHomeReady);
-        Assert.True(viewModel.IsIntegrityChecking);
-        Assert.False(viewModel.CanPlay);
+        Assert.False(viewModel.IsIntegrityChecking);
+        Assert.True(viewModel.CanPlay);
 
         await viewModel.PlayCommand.ExecuteAsync(null);
 
-        Assert.False(playGameUseCase.ExecuteCalled);
+        Assert.True(playGameUseCase.ExecuteCalled);
 
         initializeHomeUseCase.Complete();
         await initialize;
 
-        Assert.True(gameService.VerifyIntegrityCalled);
+        Assert.False(gameService.VerifyIntegrityCalled);
         Assert.False(viewModel.IsIntegrityChecking);
         Assert.True(viewModel.CanPlay);
     }
@@ -184,7 +173,7 @@ public sealed class HomeViewModelTests
     }
 
     [Fact]
-    public async Task InitializeSkipsIntegrityCheckWhenGenerationAlreadyVerified()
+    public async Task InitializeIgnoresLegacyIntegrityGenerationSetting()
     {
         var settings = new FakeSettingsRepository(new LauncherSettings
         {
@@ -215,7 +204,7 @@ public sealed class HomeViewModelTests
     }
 
     [Fact]
-    public async Task InitializeRepairsWhenOneTimeIntegrityCheckFindsCorruption()
+    public async Task InitializeDoesNotAutoRepairFromAutomaticIntegritySweep()
     {
         var settings = new FakeSettingsRepository(new LauncherSettings
         {
@@ -243,9 +232,9 @@ public sealed class HomeViewModelTests
 
         await viewModel.InitializeAsync();
 
-        Assert.True(gameService.VerifyIntegrityCalled);
-        Assert.True(gameService.RepairCalled);
-        Assert.Equal(1, settings.Current.VerifiedIntegrityGeneration);
+        Assert.False(gameService.VerifyIntegrityCalled);
+        Assert.False(gameService.RepairCalled);
+        Assert.Equal(0, settings.Current.VerifiedIntegrityGeneration);
         Assert.False(viewModel.IsIntegrityChecking);
     }
 
@@ -320,6 +309,52 @@ public sealed class HomeViewModelTests
         Assert.Equal("Erwann", viewModel.LoggedInUsername);
         Assert.True(heartbeatClient.IsRunning);
         Assert.True(newsService.ExecuteCalled);
+    }
+
+    [Fact]
+    public async Task InitializeDoesNotWaitForLinkedAccountSyncBeforeShowingHomeAndNews()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.Ready,
+            VerifiedIntegrityGeneration = 1
+        });
+        var gameService = new FakeGameService(GameState.Ready);
+        var newsService = new BlockingNewsService();
+        var linkedAccountSync = new BlockingSyncLinkedAccountUseCase();
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            newsService,
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo),
+            linkedAccountSync,
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+        viewModel.ApplyAuthenticatedSession("owner-token", "Erwann", "account:1", 1);
+
+        var initializeTask = viewModel.InitializeAsync();
+        await linkedAccountSync.Started.Task;
+        var completedTask = await Task.WhenAny(initializeTask, Task.Delay(500));
+
+        try
+        {
+            Assert.Same(initializeTask, completedTask);
+            Assert.True(viewModel.IsHomeReady);
+            Assert.True(newsService.ExecuteCalled);
+            Assert.True(linkedAccountSync.SyncExistingCalled);
+        }
+        finally
+        {
+            linkedAccountSync.Complete();
+            await initializeTask;
+        }
     }
 
     [Fact]
@@ -1178,19 +1213,13 @@ public sealed class HomeViewModelTests
         public bool VerifyIntegrityCalled { get; private set; }
         public bool RepairCalled { get; private set; }
         public bool VerifyIntegrityResult { get; set; } = true;
-        public TaskCompletionSource? VerifyStarted { get; set; }
-        public TaskCompletionSource<bool>? VerifyGate { get; set; }
         public Task<bool> CheckForUpdatesAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
         public Task InstallGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task UpdateGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public async Task<bool> VerifyIntegrityAsync(IProgress<double>? progress = null, CancellationToken cancellationToken = default)
+        public Task<bool> VerifyIntegrityAsync(IProgress<double>? progress = null, CancellationToken cancellationToken = default)
         {
             VerifyIntegrityCalled = true;
-            VerifyStarted?.TrySetResult();
-            if (VerifyGate is not null)
-                return await VerifyGate.Task;
-
-            return VerifyIntegrityResult;
+            return Task.FromResult(VerifyIntegrityResult);
         }
         public Task RepairGameAsync(IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default)
         {
@@ -1320,7 +1349,6 @@ public sealed class HomeViewModelTests
                 AuthServerUrl = settings.AuthServerUrl,
                 NewsApiUrl = settings.NewsApiUrl,
                 NewsManifestUrl = settings.NewsManifestUrl,
-                GameLanguage = settings.GameLanguage,
                 FullScreen = settings.FullScreen,
                 GraphicsMode = settings.GraphicsMode,
                 ScreenSize = settings.ScreenSize,
@@ -1598,6 +1626,43 @@ public sealed class HomeViewModelTests
             }
 
             return Task.FromResult(ApplicationResult<AuthResult>.Ok(_result));
+        }
+    }
+
+    private sealed class BlockingSyncLinkedAccountUseCase : ICreateLinkedAccountUseCase
+    {
+        private readonly TaskCompletionSource<ApplicationResult<AuthResult>> _completion =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool SyncExistingCalled { get; private set; }
+
+        public Task<ApplicationResult<AuthResult>> ExecuteAsync(
+            string ownerToken,
+            long ownerAccountId,
+            string username,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(ApplicationResult<AuthResult>.Fail(
+                "Auth.LinkedAccountUnavailable",
+                "Linked account unavailable."));
+        }
+
+        public Task<ApplicationResult<AuthResult>> SyncExistingAsync(
+            string ownerToken,
+            long ownerAccountId,
+            CancellationToken cancellationToken = default)
+        {
+            SyncExistingCalled = true;
+            Started.TrySetResult();
+            return _completion.Task;
+        }
+
+        public void Complete()
+        {
+            _completion.TrySetResult(ApplicationResult<AuthResult>.Fail(
+                "Auth.LinkedAccountUnavailable",
+                "Linked account unavailable."));
         }
     }
 

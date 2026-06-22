@@ -22,10 +22,8 @@ public partial class SettingsViewModel : ViewModelBase
     [ObservableProperty] private bool _isVerifying;
     [ObservableProperty] private bool _minimizeToTray = true;
     [ObservableProperty] private int _parallelDownloads = 4;
-    [ObservableProperty] private GameLanguageInfo? _selectedGameLanguage;
     [ObservableProperty] private LauncherLanguageInfo? _selectedLanguage;
     [ObservableProperty] private LauncherTheme _selectedTheme = LauncherTheme.Dark;
-    [ObservableProperty] private bool _showGameLanguageWarning;
     [ObservableProperty] private double _verifyProgress;
     [ObservableProperty] private string _verifyStatusText = string.Empty;
 
@@ -53,8 +51,6 @@ public partial class SettingsViewModel : ViewModelBase
     public int[] AvailableParallelDownloads { get; } = [1, 2, 4, 8];
 
     public IReadOnlyList<LauncherLanguageInfo> AvailableLanguages { get; }
-
-    public GameLanguageInfo[] AvailableGameLanguages => GameLanguageInfo.AvailableLanguages;
 
     public bool IsSettingsLocked => _gameService.GameInfo.State is GameState.Downloading or GameState.Installing;
 
@@ -96,11 +92,6 @@ public partial class SettingsViewModel : ViewModelBase
         SelectedLanguage = AvailableLanguages.FirstOrDefault(l =>
             l.Culture.TwoLetterISOLanguageName == currentLangCode) ?? AvailableLanguages[0];
 
-        SelectedGameLanguage = AvailableGameLanguages.FirstOrDefault(l =>
-            l.Code == _settings.GameLanguage) ?? AvailableGameLanguages[0];
-
-        ShowGameLanguageWarning = _settings.GameLanguage != 0;
-
         RefreshLocalizedStrings();
     }
 
@@ -125,15 +116,6 @@ public partial class SettingsViewModel : ViewModelBase
         _localization.SetLanguage(value.Culture.TwoLetterISOLanguageName);
         _settings.Language = value.Culture.TwoLetterISOLanguageName;
         RefreshLocalizedStrings();
-    }
-
-    partial void OnSelectedGameLanguageChanged(GameLanguageInfo? value)
-    {
-        if (value == null)
-            return;
-
-        _settings.GameLanguage = value.Code;
-        ShowGameLanguageWarning = value.Code != 0;
     }
 
     partial void OnAutoUpdateChanged(bool value)

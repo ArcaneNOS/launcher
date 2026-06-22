@@ -373,6 +373,10 @@ if (-not $IncludeConfigDat) {
     $syncArgs += @("--exclude", "Config.dat")
 }
 
+# The public installer URL is served by the CDN worker from client/ArcaneSetup.exe,
+# but the installer must remain CDN-only and outside manifest-driven game updates.
+$syncArgs += @("--exclude", "ArcaneSetup.exe")
+
 if ($DryRun) {
     $syncArgs += "--dryrun"
     Write-Host "DRY RUN MODE - No files will be uploaded" -ForegroundColor Yellow

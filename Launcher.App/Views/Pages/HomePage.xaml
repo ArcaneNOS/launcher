@@ -735,12 +735,21 @@
             </StackPanel>
         </Grid>
 
-        <Grid Grid.RowSpan="2"
+        <Grid x:Name="NewsLoadingOverlay"
+              Grid.RowSpan="2"
               Panel.ZIndex="30"
-              Background="#66040B1C"
+              Background="#040B1C"
+              ClipToBounds="True"
               Visibility="{Binding IsHomeReady, Converter={StaticResource InverseBoolToVisibilityConverter}}">
+            <Image Source="/images/launcher/bg_launcher.png"
+                   Margin="-14"
+                   Stretch="Fill"
+                   IsHitTestVisible="False" />
+            <Border Background="#66040B1C"
+                    IsHitTestVisible="False" />
             <StackPanel HorizontalAlignment="Center"
-                        VerticalAlignment="Center">
+                        VerticalAlignment="Center"
+                        Panel.ZIndex="1">
                 <Image Source="/images/logo.png"
                        Width="220"
                        Height="96"

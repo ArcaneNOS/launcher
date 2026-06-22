@@ -231,6 +231,35 @@ public sealed class CdnCloudStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task DownloadFileAsyncRetriesTransientCdnStatus()
+    {
+        ClearStorageEnvironment();
+        Directory.CreateDirectory(_tempPath);
+        var destination = Path.Combine(_tempPath, "file.dat");
+        var requestCount = 0;
+        using var handler = new RecordingHandler(_ =>
+        {
+            requestCount++;
+            return requestCount == 1
+                ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                {
+                    ReasonPhrase = "Service Unavailable"
+                }
+                : new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(Encoding.UTF8.GetBytes("abc"))
+                };
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(httpClient);
+
+        await storage.DownloadFileAsync("client/file.dat", destination, cancellationToken: CancellationToken.None);
+
+        Assert.Equal("abc", await File.ReadAllTextAsync(destination));
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
     public async Task DownloadFileAsyncRestartsWhenCdnRejectsResumeRangeAsBadRequest()
     {
         ClearStorageEnvironment();
@@ -381,6 +410,68 @@ public sealed class CdnCloudStorageTests : IDisposable
 
         Assert.Equal("abcdefghij", await File.ReadAllTextAsync(destination));
         Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task DownloadChunkAsyncRetriesTransientCdnStatus()
+    {
+        ClearStorageEnvironment();
+        Directory.CreateDirectory(_tempPath);
+        var destination = Path.Combine(_tempPath, "file.dat");
+        var requestCount = 0;
+        using var handler = new RecordingHandler(_ =>
+        {
+            requestCount++;
+            return requestCount == 1
+                ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                {
+                    ReasonPhrase = "Service Unavailable"
+                }
+                : new HttpResponseMessage(HttpStatusCode.PartialContent)
+                {
+                    Content = new ByteArrayContent(Encoding.UTF8.GetBytes("abc"))
+                };
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(httpClient);
+
+        await storage.DownloadChunkAsync("client/file.dat", destination, 0, 3, CancellationToken.None);
+
+        Assert.Equal("abc", await File.ReadAllTextAsync(destination));
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task DownloadChunkAsyncReturnsStreamedChunkHash()
+    {
+        ClearStorageEnvironment();
+        Directory.CreateDirectory(_tempPath);
+        var destination = Path.Combine(_tempPath, "file.dat");
+        using var handler = new RecordingHandler(request =>
+        {
+            var range = Assert.Single(request.Headers.Range?.Ranges ?? []);
+            Assert.Equal(1, range.From);
+            Assert.Equal(3, range.To);
+
+            var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = new ByteArrayContent(Encoding.UTF8.GetBytes("bcd"))
+            };
+            response.Content.Headers.ContentRange = new ContentRangeHeaderValue(1, 3, 5);
+            return response;
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(httpClient);
+
+        var chunkHash = await storage.DownloadChunkAsync(
+            "client/file.dat",
+            destination,
+            1,
+            3,
+            CancellationToken.None);
+
+        Assert.Equal("bcd", Encoding.UTF8.GetString((await File.ReadAllBytesAsync(destination)).AsSpan(1, 3)));
+        Assert.Equal(Sha256Hex("bcd"), chunkHash);
     }
 
     [Fact]

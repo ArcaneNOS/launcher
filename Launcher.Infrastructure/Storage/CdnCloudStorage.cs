@@ -334,7 +334,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
             cancellationToken);
     }
 
-    public async Task DownloadChunkAsync(
+    public async Task<string?> DownloadChunkAsync(
         string remotePath,
         string localPath,
         long offset,
@@ -351,7 +351,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
             var minTransferRate = throughputTrips < MaxThroughputRetries ? _minTransferRateBytesPerSecond : 0;
             try
             {
-                await DownloadChunkOnceAsync(
+                return await DownloadChunkOnceAsync(
                     normalizedRemotePath,
                     remotePath,
                     localPath,
@@ -360,7 +360,6 @@ public sealed class CdnCloudStorage : ICloudStorageService
                     minTransferRate,
                     progress,
                     cancellationToken);
-                return;
             }
             catch (TransferTooSlowException ex) when (
                 throughputTrips < MaxThroughputRetries &&
@@ -390,9 +389,11 @@ public sealed class CdnCloudStorage : ICloudStorageService
                 await DelayBeforeRetryAsync(cancellationToken);
             }
         }
+
+        return null;
     }
 
-    private async Task DownloadChunkOnceAsync(
+    private async Task<string> DownloadChunkOnceAsync(
         string normalizedRemotePath,
         string remotePath,
         string localPath,
@@ -424,21 +425,25 @@ public sealed class CdnCloudStorage : ICloudStorageService
         fileStream.Seek(offset, SeekOrigin.Begin);
 
         await using var responseStream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        using var contentHasher = new ContentHasher();
         await CopyChunkWithProgressAsync(
             responseStream,
             fileStream,
             length,
+            contentHasher,
             _readStallTimeout,
             minTransferRateBytesPerSecond,
             _minTransferRateGracePeriod,
             progress,
             cancellationToken);
+        return contentHasher.FinalizeHex();
     }
 
     private static async Task CopyChunkWithProgressAsync(
         Stream input,
         Stream output,
         long length,
+        ContentHasher contentHasher,
         TimeSpan readStallTimeout,
         long minTransferRateBytesPerSecond,
         TimeSpan minTransferRateGracePeriod,
@@ -456,6 +461,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
                 break;
 
             await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            contentHasher.Append(buffer.AsSpan(0, read));
             downloaded += read;
             progress?.Report(Math.Min(downloaded, length));
 
@@ -534,6 +540,12 @@ public sealed class CdnCloudStorage : ICloudStorageService
 
             if (current is IOException or HttpRequestException)
             {
+                if (current is HttpRequestException { StatusCode: { } statusCode } &&
+                    IsTransientCdnStatus(statusCode))
+                {
+                    return true;
+                }
+
                 var message = current.Message;
                 if (message.Contains("ResponseEnded", StringComparison.OrdinalIgnoreCase) ||
                     message.Contains("response ended prematurely", StringComparison.OrdinalIgnoreCase))
@@ -544,6 +556,16 @@ public sealed class CdnCloudStorage : ICloudStorageService
         }
 
         return false;
+    }
+
+    private static bool IsTransientCdnStatus(HttpStatusCode statusCode)
+    {
+        return statusCode is HttpStatusCode.RequestTimeout
+            or HttpStatusCode.TooManyRequests
+            or HttpStatusCode.InternalServerError
+            or HttpStatusCode.BadGateway
+            or HttpStatusCode.ServiceUnavailable
+            or HttpStatusCode.GatewayTimeout;
     }
 
     private static bool IsRejectedResumeResponse(HttpStatusCode statusCode)

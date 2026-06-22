@@ -82,22 +82,6 @@
                               Width="250"
                               HorizontalAlignment="Left" />
 
-                    <TextBlock Text="{loc:Loc Settings.GameLanguage}"
-                               Margin="0,20,0,8"
-                               Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-
-                    <ComboBox ItemsSource="{Binding AvailableGameLanguages}"
-                              SelectedItem="{Binding SelectedGameLanguage}"
-                              DisplayMemberPath="NativeName"
-                              Width="250"
-                              HorizontalAlignment="Left" />
-
-                    <!-- Warning for non-English game language -->
-                    <ui:InfoBar Title="{loc:Loc Warning.GameLanguage}"
-                                IsOpen="{Binding ShowGameLanguageWarning}"
-                                IsClosable="False"
-                                Severity="Warning"
-                                Margin="0,15,0,0" />
                 </StackPanel>
             </ui:CardExpander>
 

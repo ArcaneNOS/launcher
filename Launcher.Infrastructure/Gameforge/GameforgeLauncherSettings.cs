@@ -29,5 +29,5 @@ public class GameforgeLauncherSettings
     // launcher could not run alongside the Gameforge launcher. This (not renaming the pipe) is what
     // lets both stay open at once.
     public bool KillGameforgeClient { get; set; } = false;
-    public string GameExecutable { get; set; } = "NostaleClientX.exe";
+    public string GameExecutable { get; set; } = "Arcane.exe";
 }

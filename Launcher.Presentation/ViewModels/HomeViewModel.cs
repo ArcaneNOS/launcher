@@ -747,8 +747,6 @@ public partial class HomeViewModel : ViewModelBase
         GameInfo.State = _settings.CachedGameState;
         GameInfo.InstalledVersion = _settings.CachedInstalledVersion;
         GameInfo.InstallPath = _settings.InstallPath;
-        if (ShouldRunOneTimeIntegrityCheck())
-            SetIntegrityCheckState(true);
 
         if (!IsLoggedIn && string.IsNullOrWhiteSpace(_currentToken) && _settings.AutoLoginEnabled)
         {
@@ -760,7 +758,6 @@ public partial class HomeViewModel : ViewModelBase
             }
         }
 
-        await SyncLinkedSecondAccountAsync();
         UpdatePlayButton();
         UpdateSecondAccountButton();
         IsHomeReady = true;
@@ -774,8 +771,6 @@ public partial class HomeViewModel : ViewModelBase
             var initializationResult = await _initializeHomeUseCase.ExecuteAsync();
             if (!initializationResult.Success)
             {
-                if (IsIntegrityChecking)
-                    SetIntegrityCheckState(false);
                 SetError(initializationResult.Error?.Message ?? _localization["Error.Initialization"]);
                 return;
             }
@@ -793,71 +788,7 @@ public partial class HomeViewModel : ViewModelBase
         UpdateSecondAccountButton();
         SaveCachedState();
         await AutoUpdateGameIfNeededAsync();
-        await RunOneTimeIntegrityCheckAsync();
-    }
-
-    private const int CurrentIntegrityGeneration = 1;
-
-    /// <summary>
-    ///     One-time content sweep of the installed files, tracked per integrity generation.
-    ///     Launchers before the chunk-verification fix could complete a download yet leave a
-    ///     right-size/wrong-content file on disk, which crashes the game client at login
-    ///     (EOutOfMemory). The play buttons stay disabled until the sweep finishes so a corrupt
-    ///     install cannot be launched mid-check. Bump <see cref="CurrentIntegrityGeneration"/>
-    ///     to force a new sweep for every install.
-    /// </summary>
-    private async Task RunOneTimeIntegrityCheckAsync()
-    {
-        if (!ShouldRunOneTimeIntegrityCheck())
-        {
-            if (IsIntegrityChecking)
-                SetIntegrityCheckState(false);
-            return;
-        }
-
-        SetIntegrityCheckState(true);
-        try
-        {
-            var verifyingLabel = _localization["Settings.Verifying"];
-            var isValid = await _gameService.VerifyIntegrityAsync(new Progress<double>(p =>
-                PlayButtonText = $"{verifyingLabel} {p:F0}%"));
-
-            if (!isValid)
-                await _gameService.RepairGameAsync();
-
-            if (GameInfo.State == GameState.Error)
-                return; // repair failed; leave the generation unmarked so the sweep reruns next start
-
-            var settings = await _settingsRepository.LoadAsync(CancellationToken.None);
-            settings.VerifiedIntegrityGeneration = CurrentIntegrityGeneration;
-            await _settingsRepository.SaveAsync(settings, CancellationToken.None);
-            _settings = settings;
-        }
-        catch (Exception ex)
-        {
-            // The sweep itself failing (e.g. CDN hiccup) must never lock the player out;
-            // the generation stays unmarked so the check reruns on the next launcher start.
-            SetError(ex.Message);
-        }
-        finally
-        {
-            SetIntegrityCheckState(false);
-        }
-    }
-
-    private bool ShouldRunOneTimeIntegrityCheck()
-    {
-        return _settings.VerifiedIntegrityGeneration < CurrentIntegrityGeneration &&
-               _settings.GameUpdatesEnabled &&
-               GameInfo.State == GameState.Ready;
-    }
-
-    private void SetIntegrityCheckState(bool isChecking)
-    {
-        IsIntegrityChecking = isChecking;
-        IsVerifying = isChecking;
-        UpdatePlayButton();
-        UpdateSecondAccountButton();
+        _ = SyncLinkedSecondAccountAsync();
     }
 
     private async Task ShowDelayedVerifyingIndicator(CancellationToken cancellationToken)

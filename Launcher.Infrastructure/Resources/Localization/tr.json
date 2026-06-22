@@ -50,7 +50,6 @@
   "Settings.DevelopedWith": "WPF-UI ve .NET 8 ile geliştirildi",
   "Settings.ChooseFolder": "Kurulum klasörünü seç",
   "Settings.Language": "Dil",
-  "Settings.GameLanguage": "Oyun dili",
   "Settings.Verifying": "Doğrulanıyor...",
   "Settings.Repairing": "Onarılıyor...",
   "Settings.VerifyComplete": "Doğrulama tamamlandı - Tüm dosyalar OK",
@@ -130,6 +129,5 @@
   "Main.Settings.SelectInstallDirectory": "Kurulum dizini seç",
   "Main.AccountAdd": "Hesap ekle",
   "Main.AccountDefault": "Hesap",
-  "Common.None": "yok",
-  "Warning.GameLanguage": "Not: Sunucu kuralları, istemci dilinizden bağımsız olarak genel sohbetlerde yalnızca İngilizce konuşulmasını gerektirir."
+  "Common.None": "yok"
 }

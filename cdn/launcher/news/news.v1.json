@@ -1,10 +1,10 @@
 {
   "articles": [
     {
-      "title": "Arcane is launching",
-      "summary": "The gates to Arcane are opening soon.",
-      "text": "Arcane is launching. Prepare your client, gather your party, and keep an eye on the launcher for launch timing, server notices, and the first live updates.",
-      "image": "https://cdn.arcanegn.com/launcher/news/arcane-launching.png"
+      "title": "Arcane is opening",
+      "summary": "The gates are open. Update your client, log in, and start your adventure on Arcane.",
+      "text": "Arcane is now open. Launch the client, let the update finish, and step into the server with your first character. Watch this space for launch-week notices, events, and maintenance updates.",
+      "image": "https://cdn.arcanegn.com/launcher/news/arcane-opening.png"
     }
   ]
 }

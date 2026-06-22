@@ -19,19 +19,17 @@ public sealed class LauncherSettings
     [JsonPropertyName("cachedInstalledVersion")] public string CachedInstalledVersion { get; set; } = string.Empty;
 
     /// <summary>
-    ///     Generation of the last completed one-time full integrity sweep. Compared against
-    ///     a constant in the home view model; bump that constant to force a new sweep for
-    ///     every install (e.g. after a corruption-causing launcher bug is fixed).
+    ///     Legacy setting kept for compatibility with existing settings files. The launcher no
+    ///     longer runs an automatic full integrity sweep during the normal startup/update path.
     /// </summary>
     [JsonPropertyName("verifiedIntegrityGeneration")] public int VerifiedIntegrityGeneration { get; set; }
     [JsonPropertyName("autoLoginEnabled")] public bool AutoLoginEnabled { get; set; }
     [JsonPropertyName("lastUsername")] public string? LastUsername { get; set; }
     [JsonPropertyName("selectedAccountId")] public string? SelectedAccountId { get; set; }
     [JsonPropertyName("savedAccounts")] public List<LauncherAccountProfile> SavedAccounts { get; set; } = new();
-    [JsonPropertyName("authServerUrl")] public string AuthServerUrl { get; set; } = "http://127.0.0.1:6000";
-    [JsonPropertyName("newsApiUrl")] public string NewsApiUrl { get; set; } = "http://127.0.0.1:5000";
+    [JsonPropertyName("authServerUrl")] public string AuthServerUrl { get; set; } = "http://148.251.9.172:6000";
+    [JsonPropertyName("newsApiUrl")] public string NewsApiUrl { get; set; } = "https://api.arcanegn.com";
     [JsonPropertyName("newsManifestUrl")] public string NewsManifestUrl { get; set; } = "https://cdn.arcanegn.com/launcher/news/news.v1.json";
-    [JsonPropertyName("gameLanguage")] public int GameLanguage { get; set; }
     [JsonPropertyName("fullScreen")] public bool FullScreen { get; set; }
     [JsonPropertyName("graphicsMode")] public string GraphicsMode { get; set; } = "DirectX";
     [JsonPropertyName("screenSize")] public string ScreenSize { get; set; } = "1024x768";

@@ -21,7 +21,8 @@ public sealed class AuthGatewayTests
         var result = await gateway.CreateLinkedAccountAsync("owner-token", "admin_2", CancellationToken.None);
 
         Assert.True(result.Success);
-        Assert.Equal("localhost:5000", handler.RequestedUris.Single().Authority);
+        Assert.Equal("api.arcanegn.com", handler.RequestedUris.Single().Authority);
+        Assert.Equal("https", handler.RequestedUris.Single().Scheme);
         Assert.Equal("/api/auth/linked-account", handler.RequestedUris.Single().AbsolutePath);
     }
 
@@ -37,7 +38,8 @@ public sealed class AuthGatewayTests
         var result = await gateway.GetLinkedAccountAsync("owner-token", CancellationToken.None);
 
         Assert.True(result.Success);
-        Assert.Equal("localhost:5000", handler.RequestedUris.Single().Authority);
+        Assert.Equal("api.arcanegn.com", handler.RequestedUris.Single().Authority);
+        Assert.Equal("https", handler.RequestedUris.Single().Scheme);
         Assert.Equal("/api/auth/linked-account/session", handler.RequestedUris.Single().AbsolutePath);
     }
 
@@ -98,11 +100,7 @@ public sealed class AuthGatewayTests
     {
         public Task<LauncherSettings> LoadAsync(CancellationToken cancellationToken)
         {
-            return Task.FromResult(new LauncherSettings
-            {
-                AuthServerUrl = "http://localhost:6000",
-                NewsApiUrl = "http://localhost:5000"
-            });
+            return Task.FromResult(new LauncherSettings());
         }
 
         public Task SaveAsync(LauncherSettings settings, CancellationToken cancellationToken)
@@ -136,7 +134,9 @@ public sealed class AuthGatewayTests
         {
             RequestedUris.Add(request.RequestUri!);
             var response = new HttpResponseMessage(
-                request.RequestUri?.Port == 5000 ? HttpStatusCode.OK : HttpStatusCode.NotFound)
+                string.Equals(request.RequestUri?.Host, "api.arcanegn.com", StringComparison.OrdinalIgnoreCase)
+                    ? HttpStatusCode.OK
+                    : HttpStatusCode.NotFound)
             {
                 Content = new StringContent(
                     """{"success":true,"token":"linked-token","username":"admin_2","password":"generated","user":{"accountId":8,"accountName":"admin_2"}}""",

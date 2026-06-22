@@ -18,8 +18,8 @@ public sealed class SettingsRepositoryTests : IDisposable
         Assert.Equal(@"C:\Arcane", settings.InstallPath);
         Assert.True(settings.AutoUpdate);
         Assert.True(settings.GameUpdatesEnabled);
-        Assert.Equal("http://127.0.0.1:6000", settings.AuthServerUrl);
-        Assert.Equal("http://127.0.0.1:5000", settings.NewsApiUrl);
+        Assert.Equal("http://148.251.9.172:6000", settings.AuthServerUrl);
+        Assert.Equal("https://api.arcanegn.com", settings.NewsApiUrl);
     }
 
     [Fact]
@@ -102,7 +102,7 @@ public sealed class SettingsRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task LoadNormalizesOldServerUrlsToLocalhost()
+    public async Task LoadNormalizesOldServerUrlsToProductionEndpoints()
     {
         var paths = new FakeAppDataPathProvider(_root);
         Directory.CreateDirectory(paths.ArcaneLauncherFolder);
@@ -118,8 +118,8 @@ public sealed class SettingsRepositoryTests : IDisposable
 
         var settings = await repository.LoadAsync(CancellationToken.None);
 
-        Assert.Equal("http://127.0.0.1:6000", settings.AuthServerUrl);
-        Assert.Equal("http://127.0.0.1:5000", settings.NewsApiUrl);
+        Assert.Equal("http://148.251.9.172:6000", settings.AuthServerUrl);
+        Assert.Equal("https://api.arcanegn.com", settings.NewsApiUrl);
     }
 
     [Fact]

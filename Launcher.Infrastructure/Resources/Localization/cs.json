@@ -50,7 +50,6 @@
   "Settings.DevelopedWith": "Vyvinuto s WPF-UI a .NET 8",
   "Settings.ChooseFolder": "Vybrat složku instalace",
   "Settings.Language": "Jazyk",
-  "Settings.GameLanguage": "Jazyk hry",
   "Settings.Verifying": "Ověřování...",
   "Settings.Repairing": "Oprava...",
   "Settings.VerifyComplete": "Ověření dokončeno - Všechny soubory OK",
@@ -130,6 +129,5 @@
   "Main.Settings.SelectInstallDirectory": "Vyberte instalační adresář",
   "Main.AccountAdd": "Přidat účet",
   "Main.AccountDefault": "Účet",
-  "Common.None": "žádné",
-  "Warning.GameLanguage": "Poznámka: Pravidla serveru vyžadují používání pouze angličtiny v obecných chatech, bez ohledu na jazyk vašeho klienta."
+  "Common.None": "žádné"
 }

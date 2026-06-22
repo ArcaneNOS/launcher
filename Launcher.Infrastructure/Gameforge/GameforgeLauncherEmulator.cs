@@ -11,7 +11,6 @@ namespace Launcher.Infrastructure.Gameforge;
 public sealed class GameforgeLauncherEmulator : IGameforgeLauncherEmulator
 {
     private readonly string _accountName;
-    private readonly int _gameLanguage;
     private readonly GameforgePipeServerHost _pipeServerHost;
     private readonly string _installPath;
     private readonly ILogger<GameforgeLauncherEmulator> _logger;
@@ -24,7 +23,6 @@ public sealed class GameforgeLauncherEmulator : IGameforgeLauncherEmulator
         string accountName,
         string token,
         string installPath,
-        int gameLanguage,
         GameforgeLauncherSettings settings,
         GameforgeSessionRegistry sessionRegistry,
         GameforgePipeServerHost pipeServerHost,
@@ -33,7 +31,6 @@ public sealed class GameforgeLauncherEmulator : IGameforgeLauncherEmulator
     {
         _accountName = accountName;
         _installPath = installPath;
-        _gameLanguage = gameLanguage;
         _settings = settings;
         _sessionRegistry = sessionRegistry;
         _pipeServerHost = pipeServerHost;
@@ -81,7 +78,7 @@ public sealed class GameforgeLauncherEmulator : IGameforgeLauncherEmulator
         var psi = new ProcessStartInfo
         {
             FileName = exePath,
-            Arguments = $"gf {_gameLanguage}",
+            Arguments = "gf",
             WorkingDirectory = _installPath,
             UseShellExecute = false
         };
@@ -119,7 +116,7 @@ public sealed class GameforgeLauncherEmulator : IGameforgeLauncherEmulator
     ///
     ///     gameforge_api.dll resolves the DLL load path from
     ///     HKLM\SOFTWARE\...\Uninstall\{ClientApplicationId}_is1\InstallLocation, then loads
-    ///     "&lt;InstallLocation&gt;/gameforge_client_api.dll" by ABSOLUTE path. NostaleClientX hardens its DLL
+    ///     "&lt;InstallLocation&gt;/gameforge_client_api.dll" by ABSOLUTE path. The game client hardens its DLL
     ///     search, so the bare-name fallback (empty InstallLocation) never resolves from the game folder —
     ///     hence we must supply an absolute path here. We deliberately use a custom ClientApplicationId GUID
     ///     (NOT the real Gameforge one) so this key is ours alone and the real Gameforge client keeps using

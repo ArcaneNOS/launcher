@@ -93,7 +93,7 @@ public sealed class GameServiceManifestRefreshTests : IDisposable
             throw new UnreachableException();
         }
 
-        public Task DownloadChunkAsync(
+        public Task<string?> DownloadChunkAsync(
             string remotePath,
             string localPath,
             long offset,
@@ -179,7 +179,6 @@ public sealed class GameServiceManifestRefreshTests : IDisposable
             string accountName,
             string token,
             string installPath,
-            int gameLanguage = 0,
             string? gameExecutable = null,
             string? lifetimePipeName = null)
         {

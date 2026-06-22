@@ -50,7 +50,6 @@
   "Settings.DevelopedWith": "Desarrollado con WPF-UI y .NET 8",
   "Settings.ChooseFolder": "Elegir carpeta de instalación",
   "Settings.Language": "Idioma",
-  "Settings.GameLanguage": "Idioma del juego",
   "Settings.Verifying": "Verificando...",
   "Settings.Repairing": "Reparando...",
   "Settings.VerifyComplete": "Verificación completa - Todos los archivos OK",
@@ -130,6 +129,5 @@
   "Main.Settings.SelectInstallDirectory": "Seleccionar directorio de instalación",
   "Main.AccountAdd": "Añadir cuenta",
   "Main.AccountDefault": "Cuenta",
-  "Common.None": "ninguno",
-  "Warning.GameLanguage": "Nota: Las reglas del servidor requieren hablar solo en inglés en los chats generales, independientemente del idioma de tu cliente."
+  "Common.None": "ninguno"
 }

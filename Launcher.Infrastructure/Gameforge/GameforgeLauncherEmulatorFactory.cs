@@ -28,7 +28,6 @@ public class GameforgeLauncherEmulatorFactory : IGameforgeLauncherEmulatorFactor
         string accountName,
         string token,
         string installPath,
-        int gameLanguage = 0,
         string? gameExecutable = null,
         string? lifetimePipeName = null)
     {
@@ -36,7 +35,6 @@ public class GameforgeLauncherEmulatorFactory : IGameforgeLauncherEmulatorFactor
             accountName,
             token,
             installPath,
-            gameLanguage,
             CopySettings(gameExecutable),
             _sessionRegistry,
             _pipeServerHost,

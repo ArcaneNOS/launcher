@@ -8,7 +8,7 @@ public sealed class ConfigDatSettingsServiceTests : IDisposable
     private readonly string _installPath = Path.Combine(Path.GetTempPath(), "ArcaneConfigDatTests", Guid.NewGuid().ToString("N"));
 
     [Fact]
-    public void TryLoadReadsClientBinaryConfigWithoutOverwritingLaunchLanguage()
+    public void TryLoadReadsClientBinaryConfig()
     {
         Directory.CreateDirectory(_installPath);
         var configPath = Path.Combine(_installPath, "Config.dat");
@@ -25,10 +25,7 @@ public sealed class ConfigDatSettingsServiceTests : IDisposable
         File.WriteAllBytes(configPath, bytes);
 
         var service = new ConfigDatSettingsService();
-        var settings = new LauncherSettings
-        {
-            GameLanguage = 6
-        };
+        var settings = new LauncherSettings();
 
         Assert.True(service.TryLoad(_installPath, settings, out var loadError), loadError);
 
@@ -40,7 +37,6 @@ public sealed class ConfigDatSettingsServiceTests : IDisposable
         Assert.False(settings.SoundBgmEnabled);
         Assert.True(settings.Sound3DEnabled);
         Assert.Equal(120, settings.FpsLimit);
-        Assert.Equal(6, settings.GameLanguage);
     }
 
     [Fact]
@@ -96,8 +92,7 @@ public sealed class ConfigDatSettingsServiceTests : IDisposable
             SoundFxEnabled = false,
             SoundBgmEnabled = true,
             Sound3DEnabled = false,
-            FpsLimit = 144,
-            GameLanguage = 7
+            FpsLimit = 144
         };
 
         Assert.True(service.TrySave(_installPath, settings, out var saveError), saveError);

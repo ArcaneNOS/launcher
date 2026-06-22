@@ -65,6 +65,16 @@ public sealed class UploadToB2ScriptTests
         Assert.Contains("no-cache, no-store, must-revalidate", script);
     }
 
+    [Fact]
+    public void UploadScriptPreservesCdnOnlyInstallerDuringClientSync()
+    {
+        var script = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "tools", "upload-to-b2.ps1"));
+
+        Assert.Contains("\"s3://$BucketName/client/\"", script);
+        Assert.Contains("--delete", script);
+        Assert.Contains("\"ArcaneSetup.exe\"", script);
+    }
+
     private static string FindRepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

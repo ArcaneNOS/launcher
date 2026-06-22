@@ -19,7 +19,13 @@ public interface ICloudStorageService
         IProgress<DownloadProgress>? progress = null,
         CancellationToken cancellationToken = default);
 
-    Task DownloadChunkAsync(
+    /// <summary>
+    ///     Downloads one byte range into <paramref name="localPath" /> and returns the SHA-256
+    ///     (lowercase hex) of the streamed chunk when the implementation computed it while
+    ///     downloading. A returned hash lets callers verify chunk integrity without re-reading
+    ///     the chunk from disk.
+    /// </summary>
+    Task<string?> DownloadChunkAsync(
         string remotePath,
         string localPath,
         long offset,

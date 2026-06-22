@@ -105,6 +105,33 @@ public sealed class HomePageXamlTests
     }
 
     [Fact]
+    public void HomePageLoadingOverlayCropsBackgroundFrameSoBorderDoesNotBleedThrough()
+    {
+        var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml"));
+        var overlayStart = xaml.IndexOf("x:Name=\"NewsLoadingOverlay\"", StringComparison.Ordinal);
+
+        Assert.True(overlayStart >= 0, "News loading overlay is missing.");
+
+        var openingTagStart = xaml.LastIndexOf("<Grid", overlayStart, StringComparison.Ordinal);
+        var openingTagEnd = xaml.IndexOf(">", overlayStart, StringComparison.Ordinal);
+        Assert.True(openingTagStart >= 0);
+        Assert.True(openingTagEnd > openingTagStart);
+
+        var openingTag = xaml[openingTagStart..openingTagEnd];
+        var overlayEnd = xaml.IndexOf("</Grid>", overlayStart, StringComparison.Ordinal);
+        Assert.True(overlayEnd > overlayStart);
+
+        var overlayXaml = xaml[openingTagStart..overlayEnd];
+
+        Assert.Contains("Background=\"#040B1C\"", openingTag);
+        Assert.Contains("ClipToBounds=\"True\"", openingTag);
+        Assert.Contains("Source=\"/images/launcher/bg_launcher.png\"", overlayXaml);
+        Assert.Contains("Margin=\"-14\"", overlayXaml);
+        Assert.Contains("Background=\"#66040B1C\"", overlayXaml);
+        Assert.Contains("Text=\"Loading news...\"", overlayXaml);
+    }
+
+    [Fact]
     public void HomePagePlayButtonUsesAnimatedStartHoverWithoutBlueDownloadHover()
     {
         var xaml = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "Views", "Pages", "HomePage.xaml"));

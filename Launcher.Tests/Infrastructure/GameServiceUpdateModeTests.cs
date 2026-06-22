@@ -313,7 +313,7 @@ public sealed class GameServiceUpdateModeTests : IDisposable
     public async Task LaunchUnlocksWhenProcessExitsBeforeLifetimePipeConnects()
     {
         Directory.CreateDirectory(_installPath);
-        await File.WriteAllTextAsync(Path.Combine(_installPath, "NostaleClientX.exe"), string.Empty);
+        await File.WriteAllTextAsync(Path.Combine(_installPath, "Arcane.exe"), string.Empty);
         var lifetimeMonitor = new FakeGameClientLifetimeMonitor();
         var service = new GameService(
             new ThrowingCloudStorageService(),
@@ -383,7 +383,7 @@ public sealed class GameServiceUpdateModeTests : IDisposable
             throw new UnreachableException();
         }
 
-        public Task DownloadChunkAsync(
+        public Task<string?> DownloadChunkAsync(
             string remotePath,
             string localPath,
             long offset,
@@ -428,7 +428,7 @@ public sealed class GameServiceUpdateModeTests : IDisposable
             throw new UnreachableException();
         }
 
-        public Task DownloadChunkAsync(
+        public Task<string?> DownloadChunkAsync(
             string remotePath,
             string localPath,
             long offset,
@@ -473,7 +473,7 @@ public sealed class GameServiceUpdateModeTests : IDisposable
             throw new UnreachableException();
         }
 
-        public Task DownloadChunkAsync(
+        public Task<string?> DownloadChunkAsync(
             string remotePath,
             string localPath,
             long offset,
@@ -591,7 +591,6 @@ public sealed class GameServiceUpdateModeTests : IDisposable
             string accountName,
             string token,
             string installPath,
-            int gameLanguage = 0,
             string? gameExecutable = null,
             string? lifetimePipeName = null)
         {
@@ -605,7 +604,6 @@ public sealed class GameServiceUpdateModeTests : IDisposable
             string accountName,
             string token,
             string installPath,
-            int gameLanguage = 0,
             string? gameExecutable = null,
             string? lifetimePipeName = null)
         {
@@ -665,7 +663,6 @@ public sealed class GameServiceUpdateModeTests : IDisposable
             string accountName,
             string token,
             string installPath,
-            int gameLanguage = 0,
             string? gameExecutable = null,
             string? lifetimePipeName = null)
         {

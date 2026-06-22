@@ -344,7 +344,7 @@ public class DownloadService : IDownloadService
         var verifiable = IsTrustworthyHash(chunk.Hash);
         for (var attempt = 1; ; attempt++)
         {
-            await _cloudStorage.DownloadChunkAsync(
+            var streamedChunkHash = await _cloudStorage.DownloadChunkAsync(
                 remotePath,
                 localPath,
                 chunk.Offset,
@@ -352,7 +352,9 @@ public class DownloadService : IDownloadService
                 cancellationToken,
                 progress);
 
-            if (!verifiable || await ChunkMatchesHashAsync(localPath, chunk, cancellationToken))
+            if (!verifiable ||
+                ChunkHashMatches(streamedChunkHash, chunk.Hash) ||
+                streamedChunkHash is null && await ChunkMatchesHashAsync(localPath, chunk, cancellationToken))
                 return;
 
             if (attempt >= ChunkVerifyAttempts)
@@ -367,6 +369,12 @@ public class DownloadService : IDownloadService
                 attempt,
                 ChunkVerifyAttempts);
         }
+    }
+
+    private static bool ChunkHashMatches(string? actualHash, string expectedHash)
+    {
+        return actualHash is not null &&
+               actualHash.Equals(expectedHash, StringComparison.OrdinalIgnoreCase);
     }
 
     private static async Task<bool> ChunkMatchesHashAsync(
@@ -707,11 +715,16 @@ public class DownloadService : IDownloadService
 
             FileEntry? localFile = null;
             localFiles?.TryGetValue(file.Path, out localFile);
-            if (localLength == file.Size &&
-                localFile is not null &&
-                IsSameManifestFile(localFile, file))
+            if (localLength == file.Size)
             {
-                continue;
+                if (localFile is not null &&
+                    IsSameManifestFile(localFile, file))
+                {
+                    continue;
+                }
+
+                if (await ExistingFileMatchesRemoteHashAsync(file, localPath, cancellationToken))
+                    continue;
             }
 
             if (localFile is null &&
@@ -820,6 +833,29 @@ public class DownloadService : IDownloadService
     {
         return localFile.Size == remoteFile.Size &&
                localFile.Hash.Equals(remoteFile.Hash, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task<bool> ExistingFileMatchesRemoteHashAsync(
+        FileEntry remoteFile,
+        string localPath,
+        CancellationToken cancellationToken)
+    {
+        if (!IsTrustworthyHash(remoteFile.Hash))
+            return false;
+
+        try
+        {
+            var actualHash = await ComputeFileSha256Async(localPath, cancellationToken);
+            return actualHash.Equals(remoteFile.Hash, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     private static bool HasUsableChunks(FileEntry file)
