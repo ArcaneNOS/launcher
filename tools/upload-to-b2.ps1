@@ -70,6 +70,77 @@ function New-CleanUploadStage {
     }
 }
 
+function Assert-ManifestFilesAreStaged {
+    param(
+        [Parameter(Mandatory=$true)]
+        [string]$ManifestPath,
+
+        [Parameter(Mandatory=$true)]
+        [string]$StagePath,
+
+        [switch]$IncludeConfigDat
+    )
+
+    if (-not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) {
+        return
+    }
+
+    $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
+    $missing = @()
+    foreach ($file in @($manifest.files)) {
+        $relative = ([string]$file.path).Replace('\', '/').TrimStart('/')
+        if ([string]::IsNullOrWhiteSpace($relative)) {
+            continue
+        }
+
+        if (-not $IncludeConfigDat -and $relative -ieq 'Config.dat') {
+            continue
+        }
+
+        $stageRelative = $relative.Replace('/', [System.IO.Path]::DirectorySeparatorChar)
+        $stageFile = Join-Path $StagePath $stageRelative
+        if (-not (Test-Path -LiteralPath $stageFile -PathType Leaf)) {
+            $missing += $relative
+        }
+    }
+
+    if ($missing.Count -gt 0) {
+        throw "Manifest references files that are not present in the clean upload stage: $($missing -join ', ')"
+    }
+}
+
+function Assert-FullClientManifest {
+    param(
+        [Parameter(Mandatory=$true)]
+        [string]$ManifestPath
+    )
+
+    if (-not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) {
+        return
+    }
+
+    $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
+    $files = @($manifest.files)
+    $paths = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($file in $files) {
+        $relative = ([string]$file.path).Replace('\', '/').TrimStart('/')
+        if (-not [string]::IsNullOrWhiteSpace($relative)) {
+            [void]$paths.Add($relative)
+        }
+    }
+
+    $requiredPaths = @(
+        'Arcane.exe',
+        'libcef.dll',
+        'NostaleData/NSipData.NOS'
+    )
+    $missingRequired = @($requiredPaths | Where-Object { -not $paths.Contains($_) })
+
+    if ($files.Count -lt 100 -or $missingRequired.Count -gt 0) {
+        throw "Manifest does not look like the full Arcane client. Refusing to publish a partial data-folder manifest. File count: $($files.Count). Missing required paths: $($missingRequired -join ', '). Use -GameFolder C:\Arcane, not C:\Arcane\NostaleData or client-files."
+    }
+}
+
 function Write-Utf8NoBomFile {
     param(
         [Parameter(Mandatory=$true)]
@@ -348,6 +419,7 @@ if (-not (Test-Path $manifestPath)) {
         exit 0
     }
 }
+Assert-FullClientManifest -ManifestPath $manifestPath
 
 $stage = New-CleanUploadStage -SourceFolder $GameFolder -IncludeConfigDat:$IncludeConfigDat
 Write-Host "Staged clean client payload: $($stage.Path)"
@@ -358,6 +430,7 @@ if ($IncludeConfigDat) {
 } else {
     Write-Host "Config.dat upload: left untouched on CDN"
 }
+Assert-ManifestFilesAreStaged -ManifestPath $manifestPath -StagePath $stage.Path -IncludeConfigDat:$IncludeConfigDat
 Write-Host ""
 
 # Build the sync command

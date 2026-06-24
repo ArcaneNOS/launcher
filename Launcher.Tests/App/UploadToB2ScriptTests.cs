@@ -75,6 +75,29 @@ public sealed class UploadToB2ScriptTests
         Assert.Contains("\"ArcaneSetup.exe\"", script);
     }
 
+    [Fact]
+    public void UploadScriptFailsWhenManifestReferencesFilesMissingFromCleanStage()
+    {
+        var script = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "tools", "upload-to-b2.ps1"));
+
+        Assert.Contains("Assert-ManifestFilesAreStaged", script);
+        Assert.Contains("Manifest references files that are not present in the clean upload stage", script);
+        Assert.Contains("Assert-ManifestFilesAreStaged -ManifestPath $manifestPath -StagePath $stage.Path", script);
+    }
+
+    [Fact]
+    public void UploadScriptRejectsPartialDataFolderManifests()
+    {
+        var script = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "tools", "upload-to-b2.ps1"));
+
+        Assert.Contains("Assert-FullClientManifest", script);
+        Assert.Contains("Manifest does not look like the full Arcane client", script);
+        Assert.Contains("Arcane.exe", script);
+        Assert.Contains("libcef.dll", script);
+        Assert.Contains("NostaleData/NSipData.NOS", script);
+        Assert.Contains("Assert-FullClientManifest -ManifestPath $manifestPath", script);
+    }
+
     private static string FindRepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);
