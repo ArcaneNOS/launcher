@@ -76,6 +76,16 @@ public sealed class UploadToB2ScriptTests
     }
 
     [Fact]
+    public void UploadScriptPreservesLauncherCdnAssetsDuringClientSync()
+    {
+        var script = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "tools", "upload-to-b2.ps1"));
+
+        Assert.Contains("\"s3://$BucketName/client/\"", script);
+        Assert.Contains("--delete", script);
+        Assert.Contains("\"launcher/*\"", script);
+    }
+
+    [Fact]
     public void UploadScriptFailsWhenManifestReferencesFilesMissingFromCleanStage()
     {
         var script = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "tools", "upload-to-b2.ps1"));

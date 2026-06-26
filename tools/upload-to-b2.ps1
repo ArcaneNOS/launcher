@@ -450,6 +450,10 @@ if (-not $IncludeConfigDat) {
 # but the installer must remain CDN-only and outside manifest-driven game updates.
 $syncArgs += @("--exclude", "ArcaneSetup.exe")
 
+# Launcher-owned CDN assets, such as launcher/news, are published separately.
+# Preserve them when the game-client sync runs with --delete.
+$syncArgs += @("--exclude", "launcher/*")
+
 if ($DryRun) {
     $syncArgs += "--dryrun"
     Write-Host "DRY RUN MODE - No files will be uploaded" -ForegroundColor Yellow
