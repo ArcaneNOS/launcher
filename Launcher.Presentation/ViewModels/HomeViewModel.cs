@@ -810,6 +810,12 @@ public partial class HomeViewModel : ViewModelBase
 
     private async Task SaveCachedStateAsync()
     {
+        // Only stable states belong in the cache. Persisting a transient one (Downloading/
+        // Installing/Repairing) would strand the next launch on a fake "busy" screen with no
+        // download actually running. This mirrors the filter in OnGameStateChanged.
+        if (GameInfo.State is not (GameState.Ready or GameState.NotInstalled or GameState.UpdateAvailable))
+            return;
+
         var settings = await _settingsRepository.LoadAsync(CancellationToken.None);
         settings.CachedGameState = GameInfo.State;
         settings.CachedInstalledVersion = GameInfo.InstalledVersion;

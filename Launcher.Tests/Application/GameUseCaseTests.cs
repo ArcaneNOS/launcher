@@ -3,6 +3,7 @@ using Launcher.Application.Auth;
 using Launcher.Application.Game;
 using Launcher.Domain.Downloads;
 using Launcher.Domain.Game;
+using Launcher.Domain.Settings;
 
 namespace Launcher.Tests.Application;
 
@@ -24,6 +25,47 @@ public sealed class GameUseCaseTests
         Assert.True(result.Success);
         Assert.Equal(gameService.GameInfo, result.Value.GameInfo);
         Assert.True(gameService.InstallCalled);
+    }
+
+    [Fact]
+    public async Task InitializeHomePreservesInProgressDownloadInsteadOfRestoringCachedState()
+    {
+        // Repro: the player presses Download before home initialization finishes. The download
+        // is already running (state Downloading, lock held) when the use case runs. Restoring the
+        // cached "NotInstalled" here would strand a dead Install button over a live download.
+        var gameService = new FakeGameService(GameState.Downloading);
+        var settings = new LauncherSettings
+        {
+            CachedGameState = GameState.NotInstalled,
+            CachedInstalledVersion = string.Empty,
+            InstallPath = @"C:\Arcane"
+        };
+        var useCase = new InitializeHomeUseCase(new FakeSettingsRepository(settings), gameService);
+
+        var result = await useCase.ExecuteAsync(CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal(GameState.Downloading, gameService.GameInfo.State);
+    }
+
+    [Fact]
+    public async Task InitializeHomeRestoresCachedStateWhenNoFileOperationIsRunning()
+    {
+        var gameService = new FakeGameService(GameState.NotInstalled);
+        var settings = new LauncherSettings
+        {
+            CachedGameState = GameState.Ready,
+            CachedInstalledVersion = "1.2.3",
+            InstallPath = @"C:\Arcane"
+        };
+        var useCase = new InitializeHomeUseCase(new FakeSettingsRepository(settings), gameService);
+
+        var result = await useCase.ExecuteAsync(CancellationToken.None);
+
+        Assert.True(result.Success);
+        Assert.Equal("1.2.3", gameService.GameInfo.InstalledVersion);
+        Assert.Equal(@"C:\Arcane", gameService.GameInfo.InstallPath);
+        Assert.True(gameService.CheckForUpdatesCalled);
     }
 
     [Fact]
@@ -310,6 +352,10 @@ public sealed class GameUseCaseTests
         public Task<bool> CheckForUpdatesAsync(CancellationToken cancellationToken = default)
         {
             CheckForUpdatesCalled = true;
+            // Mirror the real service: an in-progress file operation is left untouched.
+            if (GameInfo.State is GameState.Downloading or GameState.Installing or GameState.Repairing)
+                return Task.FromResult(false);
+
             GameInfo.State = UpdateAvailableResult ? GameState.UpdateAvailable : GameState.Ready;
             return Task.FromResult(UpdateAvailableResult);
         }
@@ -334,6 +380,27 @@ public sealed class GameUseCaseTests
             return Task.CompletedTask;
         }
         public Task UninstallGameAsync() => Task.CompletedTask;
+    }
+
+    private sealed class FakeSettingsRepository : ISettingsRepository
+    {
+        private LauncherSettings _settings;
+
+        public FakeSettingsRepository(LauncherSettings settings)
+        {
+            _settings = settings;
+        }
+
+        public Task<LauncherSettings> LoadAsync(CancellationToken cancellationToken)
+        {
+            return Task.FromResult(_settings);
+        }
+
+        public Task SaveAsync(LauncherSettings settings, CancellationToken cancellationToken)
+        {
+            _settings = settings;
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class FakeTokenValidator : IAuthTokenValidator

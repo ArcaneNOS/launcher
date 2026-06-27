@@ -69,6 +69,12 @@ public class GameService : IGameService
             _currentInstallPath = settings.InstallPath;
             GameInfo.InstallPath = settings.InstallPath;
 
+            if (IsGameFileOperationInProgress())
+            {
+                _logger.LogInformation("Skipping game update check while a game file operation is already active.");
+                return false;
+            }
+
             if (!settings.GameUpdatesEnabled)
             {
                 ClearGameError();
@@ -124,6 +130,12 @@ public class GameService : IGameService
         }
     }
 
+    private bool IsGameFileOperationInProgress()
+    {
+        return _downloadService.IsDownloading ||
+               GameInfo.State is GameState.Downloading or GameState.Installing or GameState.Repairing;
+    }
+
     public async Task InstallGameAsync(
         IProgress<DownloadProgress>? progress = null,
         CancellationToken cancellationToken = default)
@@ -141,13 +153,13 @@ public class GameService : IGameService
             return;
         }
 
-        var remoteManifest = await RefreshRemoteManifestForDownloadAsync(cancellationToken);
-
         _currentInstallPath = settings.InstallPath;
         GameInfo.InstallPath = settings.InstallPath;
         ClearGameError();
         GameInfo.State = GameState.Downloading;
         GameStateChanged?.Invoke(this, GameInfo.State);
+
+        var remoteManifest = await RefreshRemoteManifestForDownloadAsync(cancellationToken);
 
         await _downloadService.StartDownloadAsync(
             remoteManifest,

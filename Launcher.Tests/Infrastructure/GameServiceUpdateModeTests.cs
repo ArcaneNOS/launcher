@@ -155,6 +155,79 @@ public sealed class GameServiceUpdateModeTests : IDisposable
     }
 
     [Fact]
+    public async Task InstallGamePublishesDownloadingStateBeforeWaitingForManifest()
+    {
+        var manifest = new GameManifest
+        {
+            Version = "1.0.0",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "data/game.bin",
+                    Hash = "f2ca1bb6c7e907d06dafe4687e579fce75b125df5c76ed69839225b14d75cbc5",
+                    Size = 4
+                }
+            ]
+        };
+        var cloudStorage = new BlockingManifestCloudStorageService(manifest);
+        var downloadService = new CompletingDownloadService();
+        var service = new GameService(
+            cloudStorage,
+            downloadService,
+            new FakeSettingsRepository(new LauncherSettings
+            {
+                InstallPath = _installPath,
+                GameUpdatesEnabled = true
+            }),
+            new FakeGameforgeLauncherEmulatorFactory(),
+            new FakeGameClientLifetimeMonitor());
+        var observedStates = new List<GameState>();
+        service.GameStateChanged += (_, state) => observedStates.Add(state);
+
+        var installTask = service.InstallGameAsync(null, CancellationToken.None);
+        await cloudStorage.ManifestRequested.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.Equal(GameState.Downloading, service.GameInfo.State);
+        Assert.Contains(GameState.Downloading, observedStates);
+        Assert.Equal(_installPath, service.GameInfo.InstallPath);
+        Assert.False(downloadService.Started);
+
+        cloudStorage.CompleteManifest();
+        await installTask.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(downloadService.Started);
+    }
+
+    [Fact]
+    public async Task CheckForUpdatesKeepsDownloadStateWhenDownloadIsAlreadyActive()
+    {
+        var cloudStorage = new ThrowingCloudStorageService();
+        var service = new GameService(
+            cloudStorage,
+            new ActiveDownloadService(),
+            new FakeSettingsRepository(new LauncherSettings
+            {
+                InstallPath = _installPath,
+                GameUpdatesEnabled = true
+            }),
+            new FakeGameforgeLauncherEmulatorFactory(),
+            new FakeGameClientLifetimeMonitor());
+        service.GameInfo.State = GameState.Downloading;
+        service.GameInfo.InstallPath = _installPath;
+        var observedStates = new List<GameState>();
+        service.GameStateChanged += (_, state) => observedStates.Add(state);
+
+        var updateAvailable = await service.CheckForUpdatesAsync(CancellationToken.None);
+
+        Assert.False(updateAvailable);
+        Assert.False(cloudStorage.GetManifestCalled);
+        Assert.Equal(GameState.Downloading, service.GameInfo.State);
+        Assert.DoesNotContain(GameState.NotInstalled, observedStates);
+        Assert.DoesNotContain(GameState.UpdateAvailable, observedStates);
+        Assert.DoesNotContain(GameState.Ready, observedStates);
+    }
+
+    [Fact]
     public async Task CheckForUpdatesTrustsCurrentManifestWithoutHashingExistingPayloads()
     {
         Directory.CreateDirectory(_installPath);
@@ -495,9 +568,135 @@ public sealed class GameServiceUpdateModeTests : IDisposable
         }
     }
 
+    private sealed class BlockingManifestCloudStorageService : ICloudStorageService
+    {
+        private readonly GameManifest _manifest;
+        private readonly TaskCompletionSource _manifestRequested =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource _releaseManifest =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public BlockingManifestCloudStorageService(GameManifest manifest)
+        {
+            _manifest = manifest;
+        }
+
+        public Task ManifestRequested => _manifestRequested.Task;
+
+        public async Task<GameManifest?> GetManifestAsync(CancellationToken cancellationToken = default)
+        {
+            _manifestRequested.TrySetResult();
+            await _releaseManifest.Task.WaitAsync(cancellationToken);
+            return _manifest;
+        }
+
+        public void CompleteManifest()
+        {
+            _releaseManifest.TrySetResult();
+        }
+
+        public Task<string?> DownloadFileAsync(
+            string remotePath,
+            string localPath,
+            IProgress<DownloadProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            throw new UnreachableException();
+        }
+
+        public Task<string?> DownloadChunkAsync(
+            string remotePath,
+            string localPath,
+            long offset,
+            long length,
+            CancellationToken cancellationToken = default,
+            IProgress<long>? progress = null)
+        {
+            throw new UnreachableException();
+        }
+
+        public Task<bool> FileExistsAsync(string remotePath, CancellationToken cancellationToken = default)
+        {
+            throw new UnreachableException();
+        }
+
+        public Task<string> GetFileHashAsync(string remotePath, CancellationToken cancellationToken = default)
+        {
+            throw new UnreachableException();
+        }
+    }
+
     private sealed class FakeDownloadService : IDownloadService
     {
         public bool IsDownloading => false;
+        public DownloadProgress? CurrentProgress => null;
+        public event EventHandler<DownloadProgress>? ProgressChanged
+        {
+            add { }
+            remove { }
+        }
+        public event EventHandler<string>? DownloadCompleted
+        {
+            add { }
+            remove { }
+        }
+        public event EventHandler<Exception>? DownloadFailed
+        {
+            add { }
+            remove { }
+        }
+
+        public Task StartDownloadAsync(
+            GameManifest manifest,
+            string destinationPath,
+            CancellationToken cancellationToken = default)
+        {
+            throw new UnreachableException();
+        }
+
+        public Task PauseDownloadAsync() => Task.CompletedTask;
+        public Task ResumeDownloadAsync() => Task.CompletedTask;
+        public Task CancelDownloadAsync() => Task.CompletedTask;
+    }
+
+    private sealed class CompletingDownloadService : IDownloadService
+    {
+        public bool Started { get; private set; }
+        public bool IsDownloading => false;
+        public DownloadProgress? CurrentProgress => null;
+        public event EventHandler<DownloadProgress>? ProgressChanged
+        {
+            add { }
+            remove { }
+        }
+        public event EventHandler<string>? DownloadCompleted
+        {
+            add { }
+            remove { }
+        }
+        public event EventHandler<Exception>? DownloadFailed
+        {
+            add { }
+            remove { }
+        }
+
+        public Task StartDownloadAsync(
+            GameManifest manifest,
+            string destinationPath,
+            CancellationToken cancellationToken = default)
+        {
+            Started = true;
+            return Task.CompletedTask;
+        }
+
+        public Task PauseDownloadAsync() => Task.CompletedTask;
+        public Task ResumeDownloadAsync() => Task.CompletedTask;
+        public Task CancelDownloadAsync() => Task.CompletedTask;
+    }
+
+    private sealed class ActiveDownloadService : IDownloadService
+    {
+        public bool IsDownloading => true;
         public DownloadProgress? CurrentProgress => null;
         public event EventHandler<DownloadProgress>? ProgressChanged
         {
