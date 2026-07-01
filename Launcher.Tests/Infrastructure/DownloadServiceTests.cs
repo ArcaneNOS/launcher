@@ -306,6 +306,95 @@ public sealed class DownloadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StartDownloadAsyncLimitsChunkTempsToActiveOperationsBeforeTransfersFinish()
+    {
+        Directory.CreateDirectory(_installPath);
+        var contents = Encoding.ASCII.GetBytes("chunked payload");
+        var parallelism = Math.Clamp(Environment.ProcessorCount * 2, 8, 32);
+        var fileCount = parallelism + 5;
+        var manifest = new GameManifest
+        {
+            Version = "new",
+            Files = Enumerable.Range(0, fileCount)
+                .Select(index => CreateChunkedFileEntry($"data/file-{index:00}.bin", contents, contents.Length))
+                .ToList(),
+            TotalSize = contents.Length * fileCount
+        };
+        var storage = new BlockingChunkCloudStorageService(parallelism);
+        var service = new DownloadService(storage);
+        using var cancellation = new CancellationTokenSource();
+
+        var download = service.StartDownloadAsync(manifest, _installPath, cancellation.Token);
+        await storage.WaitForStartedTransfersAsync(TimeSpan.FromSeconds(5));
+
+        var tempFiles = await WaitForChunkTempCountAsync(parallelism, TimeSpan.FromSeconds(5));
+        Assert.InRange(tempFiles.Count, 1, parallelism);
+
+        cancellation.Cancel();
+        await download;
+    }
+
+    [Fact]
+    public async Task StartDownloadAsyncUsesConfiguredParallelDownloadsForChunkTransfers()
+    {
+        Directory.CreateDirectory(_installPath);
+        var contents = Encoding.ASCII.GetBytes("chunked payload");
+        const int configuredParallelism = 3;
+        var fileCount = configuredParallelism + 5;
+        var manifest = new GameManifest
+        {
+            Version = "new",
+            Files = Enumerable.Range(0, fileCount)
+                .Select(index => CreateChunkedFileEntry($"data/file-{index:00}.bin", contents, contents.Length))
+                .ToList(),
+            TotalSize = contents.Length * fileCount
+        };
+        var storage = new BlockingChunkCloudStorageService(configuredParallelism);
+        var service = new DownloadService(
+            storage,
+            settingsRepository: new FakeSettingsRepository(_installPath, configuredParallelism));
+        using var cancellation = new CancellationTokenSource();
+
+        var download = service.StartDownloadAsync(manifest, _installPath, cancellation.Token);
+        await storage.WaitForStartedTransfersAsync(TimeSpan.FromSeconds(5));
+
+        var tempFiles = await WaitForChunkTempCountAsync(configuredParallelism, TimeSpan.FromSeconds(5));
+        Assert.InRange(tempFiles.Count, 1, configuredParallelism);
+
+        cancellation.Cancel();
+        await download;
+    }
+
+    [Fact]
+    public async Task StartDownloadAsyncDeletesStaleChunkTempsBeforePlanningOperations()
+    {
+        var staleDirectory = Path.Combine(_installPath, "data");
+        Directory.CreateDirectory(staleDirectory);
+        var staleTemp = Path.Combine(staleDirectory, "old.bin.chunks-deadbeef.tmp");
+        await File.WriteAllTextAsync(staleTemp, "stale");
+        var contents = Encoding.ASCII.GetBytes("ok");
+        var manifest = new GameManifest
+        {
+            Version = "new",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "data/current.bin",
+                    Hash = Sha256Hex(contents),
+                    Size = contents.Length
+                }
+            ],
+            TotalSize = contents.Length
+        };
+        var service = new DownloadService(new RecordingCloudStorageService(contents));
+
+        await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
+
+        Assert.False(File.Exists(staleTemp));
+    }
+
+    [Fact]
     public async Task StartDownloadAsyncSmoothsSpeedAcrossTinyTailProgressUpdates()
     {
         Directory.CreateDirectory(_installPath);
@@ -642,6 +731,25 @@ public sealed class DownloadServiceTests : IDisposable
         }
     }
 
+    private async Task<IReadOnlyList<string>> WaitForChunkTempCountAsync(int expectedCount, TimeSpan timeout)
+    {
+        var stopwatch = Stopwatch.StartNew();
+        while (stopwatch.Elapsed < timeout)
+        {
+            var tempFiles = Directory.Exists(_installPath)
+                ? Directory.EnumerateFiles(_installPath, "*.chunks-*.tmp", SearchOption.AllDirectories).ToArray()
+                : [];
+            if (tempFiles.Length >= expectedCount)
+                return tempFiles;
+
+            await Task.Delay(25);
+        }
+
+        return Directory.Exists(_installPath)
+            ? Directory.EnumerateFiles(_installPath, "*.chunks-*.tmp", SearchOption.AllDirectories).ToArray()
+            : [];
+    }
+
     private class FakeCloudStorageService : ICloudStorageService
     {
         public virtual Task<GameManifest?> GetManifestAsync(CancellationToken cancellationToken = default)
@@ -801,6 +909,38 @@ public sealed class DownloadServiceTests : IDisposable
                 _remoteContents.AsMemory((int)offset, (int)length),
                 cancellationToken);
             progress?.Report(length);
+            return null;
+        }
+    }
+
+    private sealed class BlockingChunkCloudStorageService : FakeCloudStorageService
+    {
+        private readonly int _startedTransferThreshold;
+        private readonly TaskCompletionSource _startedTransfers = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _startedTransfersCount;
+
+        public BlockingChunkCloudStorageService(int startedTransferThreshold)
+        {
+            _startedTransferThreshold = startedTransferThreshold;
+        }
+
+        public async Task WaitForStartedTransfersAsync(TimeSpan timeout)
+        {
+            await _startedTransfers.Task.WaitAsync(timeout);
+        }
+
+        public override async Task<string?> DownloadChunkAsync(
+            string remotePath,
+            string localPath,
+            long offset,
+            long length,
+            CancellationToken cancellationToken = default,
+            IProgress<long>? progress = null)
+        {
+            if (Interlocked.Increment(ref _startedTransfersCount) >= _startedTransferThreshold)
+                _startedTransfers.TrySetResult();
+
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return null;
         }
     }
@@ -1211,12 +1351,13 @@ public sealed class DownloadServiceTests : IDisposable
     {
         private readonly LauncherSettings _settings;
 
-        public FakeSettingsRepository(string installPath)
+        public FakeSettingsRepository(string installPath, int parallelDownloads = 4)
         {
             _settings = new LauncherSettings
             {
                 InstallPath = installPath,
-                GameUpdatesEnabled = true
+                GameUpdatesEnabled = true,
+                ParallelDownloads = parallelDownloads
             };
         }
 

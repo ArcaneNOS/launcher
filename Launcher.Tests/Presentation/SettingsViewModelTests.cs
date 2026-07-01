@@ -14,7 +14,8 @@ public sealed class SettingsViewModelTests
     [Theory]
     [InlineData(GameState.Downloading)]
     [InlineData(GameState.Installing)]
-    public void SaveSettingsCommandIsDisabledWhileGameIsDownloadingOrInstalling(GameState state)
+    [InlineData(GameState.Repairing)]
+    public void SaveSettingsCommandIsDisabledWhileGameFileOperationIsActive(GameState state)
     {
         var viewModel = new SettingsViewModel(
             new FakeSettingsRepository(),
@@ -23,6 +24,21 @@ public sealed class SettingsViewModelTests
             new FakeLocalizationService());
 
         Assert.False(viewModel.SaveSettingsCommand.CanExecute(null));
+    }
+
+    [Theory]
+    [InlineData(GameState.Downloading)]
+    [InlineData(GameState.Installing)]
+    [InlineData(GameState.Repairing)]
+    public void VerifyGameFilesCommandIsDisabledWhileGameFileOperationIsActive(GameState state)
+    {
+        var viewModel = new SettingsViewModel(
+            new FakeSettingsRepository(),
+            new FakeSaveSettingsUseCase(),
+            new FakeGameService(state),
+            new FakeLocalizationService());
+
+        Assert.False(viewModel.VerifyGameFilesCommand.CanExecute(null));
     }
 
     [Fact]

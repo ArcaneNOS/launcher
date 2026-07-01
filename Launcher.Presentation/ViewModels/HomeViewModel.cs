@@ -39,6 +39,7 @@ public partial class HomeViewModel : ViewModelBase
     private string? _currentToken;
     private LauncherAccountProfile? _linkedSecondAccount;
     private string? _activeGameErrorMessage;
+    private bool _downloadProgressWasVisibleForCurrentOperation;
 
     [ObservableProperty] private bool _canPlay;
     [ObservableProperty] private bool _canUseSecondAccount;
@@ -183,10 +184,13 @@ public partial class HomeViewModel : ViewModelBase
             ? DownloadProgress.FormattedSpeed
             : ShowDownloadProgress ? _localization["Download.Calculating"] : _localization["Common.None"];
 
-    public bool ShowDownloadProgress => GameInfo.State is GameState.Downloading or GameState.Installing;
+    public bool ShowDownloadProgress => IsDownloadProgressState(GameInfo.State) ||
+                                        GameInfo.State == GameState.Error &&
+                                        (DownloadProgress is not null || _downloadProgressWasVisibleForCurrentOperation);
 
     partial void OnGameInfoChanged(GameInfo value)
     {
+        TrackDownloadProgressVisibility(value.State);
         NotifyDownloadDisplayChanged();
         UpdatePlayButton();
         UpdateSecondAccountButton();
@@ -295,6 +299,7 @@ public partial class HomeViewModel : ViewModelBase
         {
             var sameGameInfoInstance = ReferenceEquals(GameInfo, _gameService.GameInfo);
             GameInfo = _gameService.GameInfo;
+            TrackDownloadProgressVisibility(state);
             if (sameGameInfoInstance)
             {
                 OnPropertyChanged(nameof(GameInfo));
@@ -318,8 +323,26 @@ public partial class HomeViewModel : ViewModelBase
 
     partial void OnDownloadProgressChanged(DownloadProgress? value)
     {
+        if (value is not null)
+            _downloadProgressWasVisibleForCurrentOperation = true;
+
         NotifyDownloadDisplayChanged();
     }
+
+    private void TrackDownloadProgressVisibility(GameState state)
+    {
+        if (IsDownloadProgressState(state))
+        {
+            _downloadProgressWasVisibleForCurrentOperation = true;
+            return;
+        }
+
+        if (state != GameState.Error)
+            _downloadProgressWasVisibleForCurrentOperation = false;
+    }
+
+    private static bool IsDownloadProgressState(GameState state) =>
+        state is GameState.Downloading or GameState.Installing or GameState.Repairing;
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
@@ -744,9 +767,22 @@ public partial class HomeViewModel : ViewModelBase
         _isInitialized = true;
         _settings = await _settingsRepository.LoadAsync(CancellationToken.None);
         RefreshLinkedSecondAccount();
-        GameInfo.State = _settings.CachedGameState;
-        GameInfo.InstalledVersion = _settings.CachedInstalledVersion;
-        GameInfo.InstallPath = _settings.InstallPath;
+        if (HasLiveGameFileOperation())
+        {
+            var liveGameInfo = _gameService.GameInfo;
+            if (string.IsNullOrWhiteSpace(liveGameInfo.InstalledVersion))
+                liveGameInfo.InstalledVersion = _settings.CachedInstalledVersion;
+            if (string.IsNullOrWhiteSpace(liveGameInfo.InstallPath))
+                liveGameInfo.InstallPath = _settings.InstallPath;
+
+            GameInfo = liveGameInfo;
+        }
+        else
+        {
+            GameInfo.State = _settings.CachedGameState;
+            GameInfo.InstalledVersion = _settings.CachedInstalledVersion;
+            GameInfo.InstallPath = _settings.InstallPath;
+        }
 
         if (!IsLoggedIn && string.IsNullOrWhiteSpace(_currentToken) && _settings.AutoLoginEnabled)
         {
@@ -789,6 +825,12 @@ public partial class HomeViewModel : ViewModelBase
         SaveCachedState();
         await AutoUpdateGameIfNeededAsync();
         _ = SyncLinkedSecondAccountAsync();
+    }
+
+    private bool HasLiveGameFileOperation()
+    {
+        return _downloadService.IsDownloading ||
+               _gameService.GameInfo.State is GameState.Downloading or GameState.Installing or GameState.Repairing;
     }
 
     private async Task ShowDelayedVerifyingIndicator(CancellationToken cancellationToken)

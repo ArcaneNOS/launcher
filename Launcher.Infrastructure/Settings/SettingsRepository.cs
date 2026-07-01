@@ -11,7 +11,13 @@ namespace Launcher.Infrastructure.Settings;
 public sealed class SettingsRepository : ISettingsRepository
 {
     private const bool ForceLauncherUpdatesEnabled = true;
+#if LOCALHOST
+    // Localhost build runs entirely from local files: never force the CDN-backed game
+    // update path on, so GameUpdatesEnabled stays false and no manifest/download is fetched.
+    private const bool ForceGameUpdatesEnabled = false;
+#else
     private const bool ForceGameUpdatesEnabled = true;
+#endif
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {

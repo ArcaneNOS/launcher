@@ -228,6 +228,51 @@ public sealed class GameServiceUpdateModeTests : IDisposable
     }
 
     [Fact]
+    public async Task CheckForUpdatesDoesNotOverwriteDownloadStateWhenDownloadStartsWhileManifestIsPending()
+    {
+        var manifest = new GameManifest
+        {
+            Version = "1.0.0",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "data/game.bin",
+                    Hash = "f2ca1bb6c7e907d06dafe4687e579fce75b125df5c76ed69839225b14d75cbc5",
+                    Size = 4
+                }
+            ]
+        };
+        var cloudStorage = new BlockingManifestCloudStorageService(manifest);
+        var service = new GameService(
+            cloudStorage,
+            new FakeDownloadService(),
+            new FakeSettingsRepository(new LauncherSettings
+            {
+                InstallPath = _installPath,
+                GameUpdatesEnabled = true
+            }),
+            new FakeGameforgeLauncherEmulatorFactory(),
+            new FakeGameClientLifetimeMonitor());
+        var observedStates = new List<GameState>();
+        service.GameStateChanged += (_, state) => observedStates.Add(state);
+
+        var updateCheck = service.CheckForUpdatesAsync(CancellationToken.None);
+        await cloudStorage.ManifestRequested.WaitAsync(TimeSpan.FromSeconds(5));
+
+        service.GameInfo.State = GameState.Downloading;
+        cloudStorage.CompleteManifest();
+
+        var updateAvailable = await updateCheck.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(updateAvailable);
+        Assert.Equal(GameState.Downloading, service.GameInfo.State);
+        Assert.DoesNotContain(GameState.NotInstalled, observedStates);
+        Assert.DoesNotContain(GameState.UpdateAvailable, observedStates);
+        Assert.DoesNotContain(GameState.Ready, observedStates);
+    }
+
+    [Fact]
     public async Task CheckForUpdatesTrustsCurrentManifestWithoutHashingExistingPayloads()
     {
         Directory.CreateDirectory(_installPath);
@@ -404,6 +449,35 @@ public sealed class GameServiceUpdateModeTests : IDisposable
         Assert.Equal(GameState.Ready, service.GameInfo.State);
         Assert.Equal(0, service.RunningInstanceCount);
         Assert.False(service.IsAccountRunning("account:1"));
+    }
+
+    [Fact]
+    public async Task ClientLifetimeCloseDoesNotOverwriteActiveDownloadState()
+    {
+        Directory.CreateDirectory(_installPath);
+        await File.WriteAllTextAsync(Path.Combine(_installPath, "Arcane.exe"), string.Empty);
+        using var factory = new RecordingGameforgeLauncherEmulatorFactory();
+        var lifetimeMonitor = new FakeGameClientLifetimeMonitor();
+        var service = new GameService(
+            new ThrowingCloudStorageService(),
+            new ActiveDownloadService(),
+            new FakeSettingsRepository(new LauncherSettings
+            {
+                InstallPath = _installPath,
+                GameUpdatesEnabled = true
+            }),
+            factory,
+            lifetimeMonitor);
+        var observedStates = new List<GameState>();
+        service.GameStateChanged += (_, state) => observedStates.Add(state);
+
+        await service.LaunchGameAsync("token", "account", "account:1", 1);
+        service.GameInfo.State = GameState.Downloading;
+
+        lifetimeMonitor.CloseLastPipe();
+
+        Assert.Equal(GameState.Downloading, service.GameInfo.State);
+        Assert.DoesNotContain(GameState.Ready, observedStates);
     }
 
     [Fact]

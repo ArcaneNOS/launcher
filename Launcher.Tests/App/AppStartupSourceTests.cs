@@ -12,6 +12,31 @@ public sealed class AppStartupSourceTests
         Assert.Contains("settingsState.Current.AutoLoginEnabled || hasSavedCredentials", appSource);
     }
 
+    [Fact]
+    public void StartupLogsLauncherBinaryIdentityForFieldDiagnostics()
+    {
+        var appSource = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "App.xaml.cs"));
+
+        Assert.Contains("LogLauncherIdentity", appSource);
+        Assert.Contains("Launcher binary identity", appSource);
+        Assert.Contains("Launcher infrastructure identity", appSource);
+        Assert.Contains("Environment.ProcessPath", appSource);
+        Assert.Contains("FileVersionInfo.GetVersionInfo", appSource);
+        Assert.Contains("typeof(CdnCloudStorage).Assembly.Location", appSource);
+    }
+
+    [Fact]
+    public void StartupRegistersUnhandledExceptionLoggingForFieldDiagnostics()
+    {
+        var appSource = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "App.xaml.cs"));
+
+        Assert.Contains("RegisterUnhandledExceptionLogging", appSource);
+        Assert.Contains("DispatcherUnhandledException", appSource);
+        Assert.Contains("AppDomain.CurrentDomain.UnhandledException", appSource);
+        Assert.Contains("TaskScheduler.UnobservedTaskException", appSource);
+        Assert.Contains("Unhandled dispatcher exception", appSource);
+    }
+
     private static string FindRepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

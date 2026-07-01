@@ -161,6 +161,16 @@ public sealed class SettingsOverlayXamlTests
         Assert.Contains("if (IsSettingsLocked())", handler);
     }
 
+    [Fact]
+    public void SettingsLockIncludesRepairingState()
+    {
+        var codeBehind = File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Launcher.App", "MainWindow.xaml.cs"));
+
+        var method = ExtractMethod(codeBehind, "IsSettingsLocked");
+
+        Assert.Contains("GameState.Repairing", method);
+    }
+
     private static string FindRepositoryRoot()
     {
         var directory = new DirectoryInfo(AppContext.BaseDirectory);

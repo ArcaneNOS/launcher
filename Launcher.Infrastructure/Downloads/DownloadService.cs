@@ -20,6 +20,7 @@ public class DownloadService : IDownloadService
 
     private readonly ICloudStorageService _cloudStorage;
     private readonly ILogger<DownloadService> _logger;
+    private readonly ISettingsRepository? _settingsRepository;
 
     private volatile CancellationTokenSource? _cancellationTokenSource;
     private volatile TaskCompletionSource? _pauseGate;
@@ -27,10 +28,12 @@ public class DownloadService : IDownloadService
 
     public DownloadService(
         ICloudStorageService cloudStorage,
-        ILogger<DownloadService>? logger = null)
+        ILogger<DownloadService>? logger = null,
+        ISettingsRepository? settingsRepository = null)
     {
         _cloudStorage = cloudStorage;
         _logger = logger ?? NullLogger<DownloadService>.Instance;
+        _settingsRepository = settingsRepository;
     }
 
     public event EventHandler<DownloadProgress>? ProgressChanged;
@@ -90,9 +93,11 @@ public class DownloadService : IDownloadService
             TotalBytes = manifest.TotalSize > 0 ? manifest.TotalSize : manifest.Files.Sum(file => file.Size)
         });
 
+        CleanupStaleChunkTempFiles(destinationPath);
         var operations = await GetDownloadOperationsAsync(manifest, destinationPath, downloadToken);
 
-        var parallelDownloads = ResolveParallelDownloads();
+        var parallelDownloads = await ResolveParallelDownloadsAsync(downloadToken);
+        using var operationLimiter = new SemaphoreSlim(parallelDownloads);
         using var downloadLimiter = new SemaphoreSlim(parallelDownloads);
         var progress = new DownloadProgressAggregator(operations, ReportProgress);
         _logger.LogInformation(
@@ -102,11 +107,12 @@ public class DownloadService : IDownloadService
             parallelDownloads);
 
         var downloadTasks = operations
-            .Select((operation, index) => ProcessOperationAsync(
+            .Select((operation, index) => ProcessOperationWithLimiterAsync(
                 operation,
                 index,
                 destinationPath,
                 progress,
+                operationLimiter,
                 downloadLimiter,
                 downloadToken))
             .ToArray();
@@ -114,6 +120,39 @@ public class DownloadService : IDownloadService
         downloadToken.ThrowIfCancellationRequested();
         _logger.LogInformation("All download operations finished");
         progress.ReportFinalizing();
+    }
+
+    private void CleanupStaleChunkTempFiles(string destinationPath)
+    {
+        if (!Directory.Exists(destinationPath))
+            return;
+
+        var deletedCount = 0;
+        long deletedBytes = 0;
+        foreach (var tempPath in Directory.EnumerateFiles(
+                     destinationPath,
+                     "*.chunks-*.tmp",
+                     SearchOption.AllDirectories))
+        {
+            try
+            {
+                deletedBytes += new FileInfo(tempPath).Length;
+                File.Delete(tempPath);
+                deletedCount++;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(ex, "Could not delete stale chunk temp file {Path}", tempPath);
+            }
+        }
+
+        if (deletedCount > 0)
+        {
+            _logger.LogInformation(
+                "Deleted {Count} stale chunk temp files ({Bytes} bytes) before download planning",
+                deletedCount,
+                deletedBytes);
+        }
     }
 
     private void ReportProgress(DownloadProgress progress)
@@ -199,6 +238,32 @@ public class DownloadService : IDownloadService
         {
             cancellationToken.ThrowIfCancellationRequested();
             await gate.Task.WaitAsync(cancellationToken);
+        }
+    }
+
+    private async Task ProcessOperationWithLimiterAsync(
+        DownloadOperation operation,
+        int operationIndex,
+        string destinationPath,
+        DownloadProgressAggregator progress,
+        SemaphoreSlim operationLimiter,
+        SemaphoreSlim downloadLimiter,
+        CancellationToken cancellationToken)
+    {
+        await operationLimiter.WaitAsync(cancellationToken);
+        try
+        {
+            await ProcessOperationAsync(
+                operation,
+                operationIndex,
+                destinationPath,
+                progress,
+                downloadLimiter,
+                cancellationToken);
+        }
+        finally
+        {
+            operationLimiter.Release();
         }
     }
 
@@ -550,7 +615,30 @@ public class DownloadService : IDownloadService
         }
     }
 
-    private static int ResolveParallelDownloads()
+    private async Task<int> ResolveParallelDownloadsAsync(CancellationToken cancellationToken)
+    {
+        if (_settingsRepository is not null)
+        {
+            try
+            {
+                var settings = await _settingsRepository.LoadAsync(cancellationToken);
+                if (settings.ParallelDownloads > 0)
+                    return Math.Clamp(settings.ParallelDownloads, 1, MaximumParallelDownloads);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Could not load launcher download settings; using automatic parallelism");
+            }
+        }
+
+        return ResolveAutomaticParallelDownloads();
+    }
+
+    private static int ResolveAutomaticParallelDownloads()
     {
         return Math.Clamp(Environment.ProcessorCount * 2, MinimumParallelDownloads, MaximumParallelDownloads);
     }

@@ -19,7 +19,8 @@ public partial class MainViewModel : ViewModelBase
 
     [ObservableProperty] private string _title = "Arcane Launcher";
 
-    public bool CanOpenSettings => GameInfo.State is not GameState.Downloading and not GameState.Installing;
+    public bool CanOpenSettings =>
+        GameInfo.State is not GameState.Downloading and not GameState.Installing and not GameState.Repairing;
 
     public MainViewModel(
         IGameService gameService,

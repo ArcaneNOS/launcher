@@ -32,7 +32,8 @@ public sealed class MainViewModelTests
     [Theory]
     [InlineData(GameState.Downloading)]
     [InlineData(GameState.Installing)]
-    public void CanOpenSettingsIsFalseWhileGameIsDownloadingOrInstalling(GameState state)
+    [InlineData(GameState.Repairing)]
+    public void CanOpenSettingsIsFalseWhileGameFileOperationIsActive(GameState state)
     {
         var viewModel = new MainViewModel(
             new FakeGameService(state),

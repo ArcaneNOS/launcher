@@ -9,6 +9,9 @@ using Launcher.Domain.Game;
 using Launcher.Domain.Manifests;
 using Launcher.Domain.News;
 using Launcher.Domain.Settings;
+using Launcher.Infrastructure.Downloads;
+using Launcher.Infrastructure.Game;
+using Launcher.Infrastructure.Gameforge;
 using Launcher.Presentation.Abstractions;
 using Launcher.Presentation.ViewModels;
 
@@ -136,6 +139,44 @@ public sealed class HomeViewModelTests
         Assert.False(gameService.VerifyIntegrityCalled);
         Assert.False(viewModel.IsIntegrityChecking);
         Assert.True(viewModel.CanPlay);
+    }
+
+    [Fact]
+    public async Task InitializeKeepsLiveDownloadStateWhileStartupCheckIsPending()
+    {
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = @"D:\Arcane",
+            CachedGameState = GameState.NotInstalled
+        });
+        var gameService = new FakeGameService(GameState.Downloading);
+        var initializeHomeUseCase = new BlockingInitializeHomeUseCase(gameService.GameInfo);
+        var viewModel = new HomeViewModel(
+            gameService,
+            new FakeDownloadService(),
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeCreateLinkedAccountUseCase(),
+            initializeHomeUseCase);
+
+        var initialize = viewModel.InitializeAsync();
+        await initializeHomeUseCase.Started.Task;
+
+        Assert.True(viewModel.IsHomeReady);
+        Assert.Equal(GameState.Downloading, viewModel.GameInfo.State);
+        Assert.Equal("Downloading", viewModel.PlayButtonText);
+        Assert.False(viewModel.CanPlay);
+        Assert.True(viewModel.ShowDownloadProgress);
+
+        initializeHomeUseCase.Complete();
+        await initialize;
     }
 
     [Fact]
@@ -552,6 +593,140 @@ public sealed class HomeViewModelTests
             viewModel.ErrorMessage);
         Assert.Equal("Repair", viewModel.PlayButtonText);
         Assert.True(viewModel.CanPlay);
+    }
+
+    [Fact]
+    public void DownloadProgressStaysVisibleWhenDownloadFailsBeforeFirstProgressEvent()
+    {
+        var gameService = new FakeGameService(GameState.UpdateAvailable);
+        var viewModel = CreateViewModel(gameService);
+
+        gameService.RaiseGameStateChanged(GameState.Downloading);
+
+        Assert.True(viewModel.ShowDownloadProgress);
+        Assert.Null(viewModel.DownloadProgress);
+
+        gameService.GameInfo.LastErrorMessage = "Download failed: unable to fetch manifest.";
+        gameService.RaiseGameStateChanged(GameState.Error);
+
+        Assert.True(viewModel.ShowDownloadProgress);
+        Assert.Equal("Download failed: unable to fetch manifest.", viewModel.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task ControlledDownloadFailureReproductionKeepsProgressVisibleAndShowsError()
+    {
+        var installPath = Path.Combine(Path.GetTempPath(), "ArcaneHomeVmRepro", Guid.NewGuid().ToString("N"));
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = installPath,
+            GameUpdatesEnabled = true,
+            ParallelDownloads = 1
+        });
+        var cloudStorage = new ControlledFailingCloudStorageService();
+        var downloadService = new DownloadService(cloudStorage, settingsRepository: settings);
+        var gameService = new GameService(
+            cloudStorage,
+            downloadService,
+            settings,
+            new ReproGameforgeLauncherEmulatorFactory(),
+            new ReproGameClientLifetimeMonitor());
+        var viewModel = new HomeViewModel(
+            gameService,
+            downloadService,
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeCreateLinkedAccountUseCase(),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        try
+        {
+            var install = gameService.InstallGameAsync(null, CancellationToken.None);
+            await cloudStorage.ProgressWasReported.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(GameState.Downloading, viewModel.GameInfo.State);
+            Assert.True(viewModel.ShowDownloadProgress);
+            Assert.NotNull(viewModel.DownloadProgress);
+
+            cloudStorage.ReleaseFailure();
+            await install.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(GameState.Error, viewModel.GameInfo.State);
+            Assert.True(viewModel.ShowDownloadProgress);
+            Assert.Contains("controlled repro fallback failure", viewModel.ErrorMessage);
+        }
+        finally
+        {
+            if (Directory.Exists(installPath))
+                Directory.Delete(installPath, true);
+        }
+    }
+
+    [Fact]
+    public async Task ControlledManifestFailureBeforeFirstProgressReproductionKeepsProgressVisibleAndShowsError()
+    {
+        var installPath = Path.Combine(Path.GetTempPath(), "ArcaneHomeVmManifestRepro", Guid.NewGuid().ToString("N"));
+        var settings = new FakeSettingsRepository(new LauncherSettings
+        {
+            InstallPath = installPath,
+            GameUpdatesEnabled = true,
+            ParallelDownloads = 1
+        });
+        var cloudStorage = new ControlledManifestFailureCloudStorageService();
+        var downloadService = new DownloadService(cloudStorage, settingsRepository: settings);
+        var gameService = new GameService(
+            cloudStorage,
+            downloadService,
+            settings,
+            new ReproGameforgeLauncherEmulatorFactory(),
+            new ReproGameClientLifetimeMonitor());
+        var viewModel = new HomeViewModel(
+            gameService,
+            downloadService,
+            new FakeLocalizationService(),
+            new FakeNewsService(),
+            settings,
+            new FakeSignInUseCase(),
+            new FakeAutoSignInUseCase(),
+            new FakeSignOutUseCase(),
+            new FakeHeartbeatClient(),
+            new ImmediateUiDispatcher(),
+            new FakePlayGameUseCase(gameService.GameInfo),
+            new FakeCreateLinkedAccountUseCase(),
+            new FakeInitializeHomeUseCase(gameService.GameInfo));
+
+        try
+        {
+            var install = gameService.InstallGameAsync(null, CancellationToken.None);
+            await cloudStorage.ManifestRequested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.Equal(GameState.Downloading, viewModel.GameInfo.State);
+            Assert.True(viewModel.ShowDownloadProgress);
+            Assert.Null(viewModel.DownloadProgress);
+            Assert.Equal("Calculating...", viewModel.DisplayDownloadFileName);
+
+            cloudStorage.ReleaseFailure();
+            await Assert.ThrowsAsync<HttpRequestException>(
+                async () => await install.WaitAsync(TimeSpan.FromSeconds(5)));
+
+            Assert.Equal(GameState.Error, viewModel.GameInfo.State);
+            Assert.True(viewModel.ShowDownloadProgress);
+            Assert.Null(viewModel.DownloadProgress);
+            Assert.Contains("Unable to fetch manifest", viewModel.ErrorMessage);
+            Assert.Contains("controlled manifest failure after startup delay", viewModel.ErrorMessage);
+        }
+        finally
+        {
+            if (Directory.Exists(installPath))
+                Directory.Delete(installPath, true);
+        }
     }
 
     [Fact]
@@ -1174,6 +1349,155 @@ public sealed class HomeViewModelTests
             new FakePlayGameUseCase(gameService.GameInfo),
             new FakeCreateLinkedAccountUseCase(),
             new FakeInitializeHomeUseCase(gameService.GameInfo));
+    }
+
+    private sealed class ControlledFailingCloudStorageService : ICloudStorageService
+    {
+        private readonly TaskCompletionSource _releaseFailure = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly byte[] _contents = "controlled payload"u8.ToArray();
+
+        public TaskCompletionSource ProgressWasReported { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void ReleaseFailure()
+        {
+            _releaseFailure.TrySetResult();
+        }
+
+        public Task<GameManifest?> GetManifestAsync(CancellationToken cancellationToken = default)
+        {
+            var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(_contents)).ToLowerInvariant();
+            return Task.FromResult<GameManifest?>(new GameManifest
+            {
+                Version = "controlled-repro",
+                TotalSize = _contents.Length,
+                Files =
+                [
+                    new FileEntry
+                    {
+                        Path = "data/repro.bin",
+                        Hash = hash,
+                        Size = _contents.Length,
+                        Chunks =
+                        [
+                            new ChunkInfo
+                            {
+                                Index = 0,
+                                Offset = 0,
+                                Size = _contents.Length,
+                                Hash = hash
+                            }
+                        ]
+                    }
+                ]
+            });
+        }
+
+        public async Task<string?> DownloadFileAsync(
+            string remotePath,
+            string localPath,
+            IProgress<DownloadProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            await _releaseFailure.Task.WaitAsync(cancellationToken);
+            throw new IOException("controlled repro fallback failure");
+        }
+
+        public async Task<string?> DownloadChunkAsync(
+            string remotePath,
+            string localPath,
+            long offset,
+            long length,
+            CancellationToken cancellationToken = default,
+            IProgress<long>? progress = null)
+        {
+            progress?.Report(1);
+            ProgressWasReported.TrySetResult();
+            await _releaseFailure.Task.WaitAsync(cancellationToken);
+            throw new IOException("controlled repro chunk failure");
+        }
+
+        public Task<bool> FileExistsAsync(string remotePath, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(true);
+        }
+
+        public Task<string> GetFileHashAsync(string remotePath, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(string.Empty);
+        }
+    }
+
+    private sealed class ControlledManifestFailureCloudStorageService : ICloudStorageService
+    {
+        private readonly TaskCompletionSource _releaseFailure = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public TaskCompletionSource ManifestRequested { get; } =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public void ReleaseFailure()
+        {
+            _releaseFailure.TrySetResult();
+        }
+
+        public async Task<GameManifest?> GetManifestAsync(CancellationToken cancellationToken = default)
+        {
+            ManifestRequested.TrySetResult();
+            await _releaseFailure.Task.WaitAsync(cancellationToken);
+            throw new HttpRequestException("controlled manifest failure after startup delay");
+        }
+
+        public Task<string?> DownloadFileAsync(
+            string remotePath,
+            string localPath,
+            IProgress<DownloadProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            throw new NotSupportedException("The manifest-failure repro never starts file downloads.");
+        }
+
+        public Task<string?> DownloadChunkAsync(
+            string remotePath,
+            string localPath,
+            long offset,
+            long length,
+            CancellationToken cancellationToken = default,
+            IProgress<long>? progress = null)
+        {
+            throw new NotSupportedException("The manifest-failure repro never starts chunk downloads.");
+        }
+
+        public Task<bool> FileExistsAsync(string remotePath, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(false);
+        }
+
+        public Task<string> GetFileHashAsync(string remotePath, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(string.Empty);
+        }
+    }
+
+    private sealed class ReproGameforgeLauncherEmulatorFactory : IGameforgeLauncherEmulatorFactory
+    {
+        public IGameforgeLauncherEmulator Create(
+            string accountName,
+            string token,
+            string installPath,
+            string? gameExecutable = null,
+            string? lifetimePipeName = null)
+        {
+            throw new NotSupportedException("The controlled install-failure repro never launches the game.");
+        }
+    }
+
+    private sealed class ReproGameClientLifetimeMonitor : IGameClientLifetimeMonitor
+    {
+        public string CreatePipeName(string? accountId) => "controlled-repro";
+        public IGameClientLifetimeLease Watch(string pipeName, Action<string> onClosed)
+        {
+            throw new NotSupportedException("The controlled install-failure repro never launches the game.");
+        }
     }
 
     private sealed class FakeGameService : IGameService

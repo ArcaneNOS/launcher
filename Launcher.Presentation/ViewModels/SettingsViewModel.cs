@@ -52,11 +52,12 @@ public partial class SettingsViewModel : ViewModelBase
 
     public IReadOnlyList<LauncherLanguageInfo> AvailableLanguages { get; }
 
-    public bool IsSettingsLocked => _gameService.GameInfo.State is GameState.Downloading or GameState.Installing;
+    public bool IsSettingsLocked =>
+        _gameService.GameInfo.State is GameState.Downloading or GameState.Installing or GameState.Repairing;
 
     private bool CanUpdateSettings()
     {
-        return !IsSettingsLocked;
+        return !IsSettingsLocked && !IsVerifying;
     }
 
     protected override void Dispose(bool disposing)
@@ -72,6 +73,7 @@ public partial class SettingsViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsSettingsLocked));
         SaveSettingsCommand.NotifyCanExecuteChanged();
         BrowseInstallPathCommand.NotifyCanExecuteChanged();
+        VerifyGameFilesCommand.NotifyCanExecuteChanged();
     }
 
     public async Task InitializeAsync()
@@ -145,7 +147,14 @@ public partial class SettingsViewModel : ViewModelBase
         return Task.CompletedTask;
     }
 
-    [RelayCommand]
+    partial void OnIsVerifyingChanged(bool value)
+    {
+        SaveSettingsCommand.NotifyCanExecuteChanged();
+        BrowseInstallPathCommand.NotifyCanExecuteChanged();
+        VerifyGameFilesCommand.NotifyCanExecuteChanged();
+    }
+
+    [RelayCommand(CanExecute = nameof(CanUpdateSettings))]
     private async Task VerifyGameFilesAsync()
     {
         IsLoading = true;

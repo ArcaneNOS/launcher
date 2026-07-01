@@ -42,6 +42,10 @@ public sealed class InstallerScriptTests
         Assert.Contains(@"Type: files; Name: ""{app}\coreclr.dll""", script);
         Assert.Contains(@"Type: files; Name: ""{app}\hostfxr.dll""", script);
         Assert.Contains(@"Type: files; Name: ""{app}\hostpolicy.dll""", script);
+        Assert.Contains("[Code]", script);
+        Assert.Contains("PrepareToInstall", script);
+        Assert.Contains("taskkill.exe", script);
+        Assert.Contains(@"/F /IM ""{#MyAppExeName}"" /T", script);
         Assert.DoesNotContain("powershell", script, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("upx", script, StringComparison.OrdinalIgnoreCase);
     }

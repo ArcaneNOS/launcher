@@ -518,7 +518,7 @@ public partial class MainWindow : Window
 
     private bool IsSettingsLocked()
     {
-        return _gameService.GameInfo.State is GameState.Downloading or GameState.Installing;
+        return _gameService.GameInfo.State is GameState.Downloading or GameState.Installing or GameState.Repairing;
     }
 
     private void HideToTray()

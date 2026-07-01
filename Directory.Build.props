@@ -17,4 +17,12 @@
     <AssemblyVersion>1.0.0.0</AssemblyVersion>
     <NeutralLanguage>en</NeutralLanguage>
   </PropertyGroup>
+
+  <!-- Localhost build switch. Building with `-p:Localhost=true` defines the LOCALHOST
+       compile symbol across every project, which retargets the backend URLs, the game
+       install path, and the update/CDN behaviour to the local 127.0.0.1 dev stack.
+       Production builds (without the property) are completely unaffected. -->
+  <PropertyGroup Condition="'$(Localhost)' == 'true'">
+    <DefineConstants>$(DefineConstants);LOCALHOST</DefineConstants>
+  </PropertyGroup>
 </Project>

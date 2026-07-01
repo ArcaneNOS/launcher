@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
 using Launcher.App.Core;
 using Launcher.Application.Abstractions;
@@ -38,6 +40,9 @@ public partial class App : System.Windows.Application
         var services = new ServiceCollection();
         ConfigureServices(services);
         Services = services.BuildServiceProvider();
+        var startupLogger = Services.GetRequiredService<ILogger<App>>();
+        RegisterUnhandledExceptionLogging(startupLogger);
+        LogLauncherIdentity(startupLogger);
 
         var settingsState = Services.GetRequiredService<LauncherSettingsState>();
         await settingsState.LoadAsync();
@@ -165,5 +170,65 @@ public partial class App : System.Windows.Application
         services.AddSingleton<HomePage>();
         services.AddSingleton<SettingsPage>();
         services.AddTransient<LoginWindow>();
+    }
+
+    private static void LogLauncherIdentity(ILogger logger)
+    {
+        var processPath = Environment.ProcessPath ?? typeof(App).Assembly.Location;
+        var infrastructurePath = typeof(CdnCloudStorage).Assembly.Location;
+
+        LogFileIdentity(logger, "Launcher binary identity", processPath);
+        LogFileIdentity(logger, "Launcher infrastructure identity", infrastructurePath);
+    }
+
+    private static void RegisterUnhandledExceptionLogging(ILogger logger)
+    {
+        Current.DispatcherUnhandledException += (_, args) =>
+        {
+            logger.LogCritical(args.Exception, "Unhandled dispatcher exception");
+        };
+
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception exception)
+            {
+                logger.LogCritical(
+                    exception,
+                    "Unhandled application domain exception; terminating: {IsTerminating}",
+                    args.IsTerminating);
+            }
+            else
+            {
+                logger.LogCritical(
+                    "Unhandled application domain exception object: {ExceptionObject}; terminating: {IsTerminating}",
+                    args.ExceptionObject,
+                    args.IsTerminating);
+            }
+        };
+
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            logger.LogError(args.Exception, "Unobserved task exception");
+        };
+    }
+
+    private static void LogFileIdentity(ILogger logger, string label, string? path)
+    {
+        FileVersionInfo? versionInfo = null;
+        DateTime? lastWriteUtc = null;
+
+        if (!string.IsNullOrWhiteSpace(path) && File.Exists(path))
+        {
+            versionInfo = FileVersionInfo.GetVersionInfo(path);
+            lastWriteUtc = File.GetLastWriteTimeUtc(path);
+        }
+
+        logger.LogInformation(
+            "{Label}: path {Path}; product version {ProductVersion}; file version {FileVersion}; last write UTC {LastWriteUtc:O}",
+            label,
+            path ?? "unknown",
+            versionInfo?.ProductVersion ?? "unknown",
+            versionInfo?.FileVersion ?? "unknown",
+            lastWriteUtc);
     }
 }

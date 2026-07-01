@@ -62,12 +62,14 @@ public class GameService : IGameService
 
     public async Task<bool> CheckForUpdatesAsync(CancellationToken cancellationToken = default)
     {
+        var stateAtStart = GameInfo.State;
         try
         {
             var settings = await _settingsRepository.LoadAsync(cancellationToken);
             NormalizeInstallPath(settings);
             _currentInstallPath = settings.InstallPath;
             GameInfo.InstallPath = settings.InstallPath;
+            stateAtStart = GameInfo.State;
 
             if (IsGameFileOperationInProgress())
             {
@@ -78,17 +80,22 @@ public class GameService : IGameService
             if (!settings.GameUpdatesEnabled)
             {
                 ClearGameError();
-                GameInfo.State = GameState.Ready;
-                GameStateChanged?.Invoke(this, GameInfo.State);
+                SetGameState(GameState.Ready, "game updates disabled during update check");
                 return false;
             }
 
             _remoteManifest = await _cloudStorage.GetManifestAsync(cancellationToken);
             if (_remoteManifest == null)
             {
+                if (ShouldSkipStaleUpdateCheckResult(stateAtStart))
+                    return false;
+
                 SetGameError("Update check failed: CDN manifest response was empty.");
                 return false;
             }
+
+            if (ShouldSkipStaleUpdateCheckResult(stateAtStart))
+                return false;
 
             ClearGameError();
             GameInfo.LatestVersion = _remoteManifest.Version;
@@ -98,25 +105,33 @@ public class GameService : IGameService
             {
                 var localJson = await File.ReadAllTextAsync(localManifestPath, cancellationToken);
                 var localManifest = JsonSerializer.Deserialize<GameManifest>(localJson);
-                GameInfo.InstalledVersion = localManifest?.Version ?? string.Empty;
 
                 var installPath = GameInfo.InstallPath;
                 var remoteManifest = _remoteManifest;
-                var hasChangedFiles = GameInfo.InstalledVersion == GameInfo.LatestVersion &&
+                var installedVersion = localManifest?.Version ?? string.Empty;
+                var hasChangedFiles = installedVersion == GameInfo.LatestVersion &&
                                       await Task.Run(
                                           () => HasMissingOrSizeChangedFiles(installPath, remoteManifest),
                                           cancellationToken);
 
-                GameInfo.State = GameInfo.InstalledVersion != GameInfo.LatestVersion || hasChangedFiles
-                    ? GameState.UpdateAvailable
-                    : GameState.Ready;
+                if (ShouldSkipStaleUpdateCheckResult(stateAtStart))
+                    return false;
+
+                GameInfo.InstalledVersion = installedVersion;
+                SetGameState(
+                    GameInfo.InstalledVersion != GameInfo.LatestVersion || hasChangedFiles
+                        ? GameState.UpdateAvailable
+                        : GameState.Ready,
+                    "update check completed with local manifest");
             }
             else
             {
-                GameInfo.State = GameState.NotInstalled;
+                if (ShouldSkipStaleUpdateCheckResult(stateAtStart))
+                    return false;
+
+                SetGameState(GameState.NotInstalled, "update check found no local manifest");
             }
 
-            GameStateChanged?.Invoke(this, GameInfo.State);
             return GameInfo.State == GameState.UpdateAvailable;
         }
         catch (OperationCanceledException)
@@ -125,9 +140,30 @@ public class GameService : IGameService
         }
         catch (Exception ex)
         {
+            if (ShouldSkipStaleUpdateCheckResult(stateAtStart))
+                return false;
+
             SetGameError($"Update check failed: {DescribeException(ex)}", ex);
             return false;
         }
+    }
+
+    private bool ShouldSkipStaleUpdateCheckResult(GameState stateAtStart)
+    {
+        if (IsGameFileOperationInProgress())
+        {
+            _logger.LogInformation("Discarding stale game update check result because a game file operation is active.");
+            return true;
+        }
+
+        if (GameInfo.State == stateAtStart)
+            return false;
+
+        _logger.LogInformation(
+            "Discarding stale game update check result because game state changed from {StartState} to {CurrentState}.",
+            stateAtStart,
+            GameInfo.State);
+        return true;
     }
 
     private bool IsGameFileOperationInProgress()
@@ -148,16 +184,14 @@ public class GameService : IGameService
             _currentInstallPath = settings.InstallPath;
             GameInfo.InstallPath = settings.InstallPath;
             ClearGameError();
-            GameInfo.State = GameState.Ready;
-            GameStateChanged?.Invoke(this, GameInfo.State);
+            SetGameState(GameState.Ready, "game updates disabled during install");
             return;
         }
 
         _currentInstallPath = settings.InstallPath;
         GameInfo.InstallPath = settings.InstallPath;
         ClearGameError();
-        GameInfo.State = GameState.Downloading;
-        GameStateChanged?.Invoke(this, GameInfo.State);
+        SetGameState(GameState.Downloading, "install/update started");
 
         var remoteManifest = await RefreshRemoteManifestForDownloadAsync(cancellationToken);
 
@@ -274,8 +308,7 @@ public class GameService : IGameService
         IProgress<DownloadProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        GameInfo.State = GameState.Repairing;
-        GameStateChanged?.Invoke(this, GameInfo.State);
+        SetGameState(GameState.Repairing, "repair started");
 
         await InstallGameAsync(progress, cancellationToken);
     }
@@ -340,7 +373,11 @@ public class GameService : IGameService
                 var processStartInfo = new ProcessStartInfo
                 {
                     FileName = exePath,
+#if LOCALHOST
+                    Arguments = ArcaneProduct.DefaultGameLaunchArgument,
+#else
                     Arguments = settings.GameUpdatesEnabled ? ArcaneProduct.DefaultGameLaunchArgument : string.Empty,
+#endif
                     WorkingDirectory = installPath,
                     UseShellExecute = false
                 };
@@ -383,9 +420,8 @@ public class GameService : IGameService
             }
 
             ClearGameError();
-            GameInfo.State = GameState.Running;
             GameInfo.LastPlayed = DateTime.Now;
-            GameStateChanged?.Invoke(this, GameInfo.State);
+            SetGameState(GameState.Running, "game process launched");
 
             return;
         }
@@ -405,9 +441,8 @@ public class GameService : IGameService
             Directory.Delete(installPath, true);
 
         ClearGameError();
-        GameInfo.State = GameState.NotInstalled;
         GameInfo.InstalledVersion = string.Empty;
-        GameStateChanged?.Invoke(this, GameInfo.State);
+        SetGameState(GameState.NotInstalled, "game uninstalled");
     }
 
     private void OnDownloadCompleted(object? sender, string path)
@@ -433,9 +468,8 @@ public class GameService : IGameService
         }
 
         ClearGameError();
-        GameInfo.State = GameState.Ready;
         GameInfo.InstalledVersion = _remoteManifest?.Version ?? string.Empty;
-        GameStateChanged?.Invoke(this, GameInfo.State);
+        SetGameState(GameState.Ready, "download completed");
     }
 
     private void OnDownloadFailed(object? sender, Exception ex)
@@ -447,11 +481,22 @@ public class GameService : IGameService
     {
         GameInfo.LastErrorMessage = message;
         GameInfo.LastErrorDetails = exception?.ToString() ?? message;
-        GameInfo.State = GameState.Error;
         if (exception is null)
             _logger.LogError("{Message}", message);
         else
             _logger.LogError(exception, "{Message}", message);
+        SetGameState(GameState.Error, message);
+    }
+
+    private void SetGameState(GameState state, string reason)
+    {
+        var previousState = GameInfo.State;
+        GameInfo.State = state;
+        _logger.LogInformation(
+            "Game state changed from {PreviousState} to {CurrentState}: {Reason}",
+            previousState,
+            state,
+            reason);
         GameStateChanged?.Invoke(this, GameInfo.State);
     }
 
@@ -599,9 +644,15 @@ public class GameService : IGameService
 
     private static string ResolveGameExecutableName(LauncherSettings settings)
     {
+#if LOCALHOST
+        // Localhost build keeps updates disabled (no CDN) but still launches the real,
+        // IP-patched loader rather than a separate localhost.exe.
+        return ArcaneProduct.DefaultGameExecutableName;
+#else
         return settings.GameUpdatesEnabled
             ? ArcaneProduct.DefaultGameExecutableName
             : ArcaneProduct.LocalGameExecutableName;
+#endif
     }
 
     private void DisposeEmulator(string pipeName)
@@ -684,8 +735,18 @@ public class GameService : IGameService
         DisposeClientLifetimeLease(pipeName);
         DisposeEmulator(pipeName);
         DisposeGameProcess(pipeName);
-        GameInfo.State = RunningInstanceCount > 0 ? GameState.Running : GameState.Ready;
-        GameStateChanged?.Invoke(this, GameInfo.State);
+        if (IsGameFileOperationInProgress())
+        {
+            _logger.LogInformation(
+                "Preserving game state {State} after client lifetime closed because a game file operation is active.",
+                GameInfo.State);
+            GameStateChanged?.Invoke(this, GameInfo.State);
+            return;
+        }
+
+        SetGameState(
+            RunningInstanceCount > 0 ? GameState.Running : GameState.Ready,
+            "client lifetime closed");
     }
 
     private sealed record GameProcessRegistration(Process Process, EventHandler ExitedHandler);
