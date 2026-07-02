@@ -336,7 +336,7 @@ public class DownloadService : IDownloadService
         try
         {
             return await _cloudStorage.DownloadFileAsync(
-                $"client/{file.Path}",
+                BuildRemotePath(file),
                 localPath,
                 progress,
                 cancellationToken);
@@ -469,6 +469,19 @@ public class DownloadService : IDownloadService
                hash.All(Uri.IsHexDigit);
     }
 
+    /// <summary>
+    ///     Appends the manifest content hash as a version query param. The CDN worker forwards
+    ///     it into the B2 subrequest URL so each content revision gets its own edge-cache entry
+    ///     (and signals that the object is immutable and safe to cache aggressively); without
+    ///     it, long-TTL edge caching would keep serving old bytes after an update republishes
+    ///     the same path.
+    /// </summary>
+    private static string BuildRemotePath(FileEntry file)
+    {
+        var path = $"client/{file.Path}";
+        return IsTrustworthyHash(file.Hash) ? $"{path}?v={file.Hash.ToLowerInvariant()}" : path;
+    }
+
     private static async Task<string> ComputeFileSha256Async(
         string path,
         CancellationToken cancellationToken,
@@ -566,7 +579,7 @@ public class DownloadService : IDownloadService
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     await DownloadChunkWithVerificationAsync(
-                        $"client/{file.Path}",
+                        BuildRemotePath(file),
                         tempPath,
                         chunk,
                         file.Path,
@@ -720,7 +733,7 @@ public class DownloadService : IDownloadService
                 try
                 {
                     await DownloadChunkWithVerificationAsync(
-                        $"client/{remoteFile.Path}",
+                        BuildRemotePath(remoteFile),
                         localPath,
                         chunk,
                         remoteFile.Path,

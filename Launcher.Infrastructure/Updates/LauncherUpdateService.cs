@@ -10,8 +10,9 @@ namespace Launcher.Infrastructure.Updates;
 /// </summary>
 public class LauncherUpdateService : ILauncherUpdateService
 {
-    // Velopack releases URL - Replace with your own
-    private const string UpdateUrl = "https://cdn.arcane.to/launcher/releases";
+    // Served by the arcane-client-cdn worker from B2 client/launcher/releases; the previous
+    // host (cdn.arcane.to) no longer resolves, which left self-update silently dead.
+    private const string UpdateUrl = "https://cdn.arcanegn.com/launcher/releases";
     private readonly UpdateManager _updateManager;
     private UpdateInfo? _updateInfo;
 

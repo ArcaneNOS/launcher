@@ -21,6 +21,14 @@ public sealed class CdnCloudStorage : ICloudStorageService
     private const int MaxDownloadAttempts = 5;
 
     /// <summary>
+    ///     The manifest is the gate for every launch: a single slow CDN response used to fail
+    ///     the whole update check, so it gets several attempts with a short per-attempt
+    ///     headers budget instead of one attempt with the full budget.
+    /// </summary>
+    private const int MaxManifestAttempts = 4;
+    private static readonly TimeSpan ManifestResponseHeadersTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
     ///     How many times a transfer crawling below the minimum rate is abandoned for a fresh
     ///     connection before the watchdog gives up and lets the transfer crawl to completion.
     ///     Giving up (instead of failing) protects genuinely slow connections.
@@ -67,38 +75,64 @@ public sealed class CdnCloudStorage : ICloudStorageService
 
     public async Task<GameManifest?> GetManifestAsync(CancellationToken cancellationToken = default)
     {
-        try
+        var attempt = 1;
+        while (true)
         {
-            const string manifestPath = "manifest.json";
-            using var request = new HttpRequestMessage(HttpMethod.Get, manifestPath);
-            using var response = await SendWithHeadersTimeoutAsync(
-                request,
-                HttpCompletionOption.ResponseHeadersRead,
-                cancellationToken);
-            ThrowIfCdnRequestFailed("CDN manifest request failed", response, ResolveUri(manifestPath));
+            try
+            {
+                return await FetchManifestOnceAsync(cancellationToken);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (JsonException ex)
+            {
+                var wrapped = new InvalidDataException(
+                    $"CDN manifest response is invalid JSON at {ResolveUri("manifest.json")}: {ex.Message}",
+                    ex);
+                _logger.LogError(wrapped, "CDN manifest JSON parse failed");
+                throw wrapped;
+            }
+            catch (Exception ex) when (
+                attempt < MaxManifestAttempts &&
+                !cancellationToken.IsCancellationRequested &&
+                IsPrematureResponseException(ex))
+            {
+                _logger.LogWarning(
+                    ex,
+                    "CDN manifest fetch failed; retrying ({Attempt}/{MaxAttempts})",
+                    attempt + 1,
+                    MaxManifestAttempts);
+                attempt++;
+                await DelayBeforeRetryAsync(cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "CDN manifest fetch failed");
+                throw;
+            }
+        }
+    }
 
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var manifest = await JsonSerializer.DeserializeAsync<GameManifest>(stream, cancellationToken: cancellationToken);
-            return manifest ?? throw new InvalidDataException(
-                $"CDN manifest response was empty at {GetRequestUri(response)}");
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (JsonException ex)
-        {
-            var wrapped = new InvalidDataException(
-                $"CDN manifest response is invalid JSON at {ResolveUri("manifest.json")}: {ex.Message}",
-                ex);
-            _logger.LogError(wrapped, "CDN manifest JSON parse failed");
-            throw wrapped;
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "CDN manifest fetch failed");
-            throw;
-        }
+    private async Task<GameManifest?> FetchManifestOnceAsync(CancellationToken cancellationToken)
+    {
+        const string manifestPath = "manifest.json";
+        var headersTimeout = _responseHeadersTimeout < ManifestResponseHeadersTimeout
+            ? _responseHeadersTimeout
+            : ManifestResponseHeadersTimeout;
+        using var request = new HttpRequestMessage(HttpMethod.Get, manifestPath);
+        using var response = await SendWithHeadersTimeoutAsync(
+            request,
+            HttpCompletionOption.ResponseHeadersRead,
+            cancellationToken,
+            headersTimeout);
+        ThrowIfCdnRequestFailed("CDN manifest request failed", response, ResolveUri(manifestPath));
+
+        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        var manifest = await JsonSerializer.DeserializeAsync<GameManifest>(stream, cancellationToken: cancellationToken);
+        return manifest ?? throw new InvalidDataException(
+            $"CDN manifest response was empty at {GetRequestUri(response)}");
     }
 
     public async Task<string?> DownloadFileAsync(
@@ -218,10 +252,12 @@ public sealed class CdnCloudStorage : ICloudStorageService
     private async Task<HttpResponseMessage> SendWithHeadersTimeoutAsync(
         HttpRequestMessage request,
         HttpCompletionOption completionOption,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        TimeSpan? headersTimeout = null)
     {
+        var timeout = headersTimeout ?? _responseHeadersTimeout;
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutCts.CancelAfter(_responseHeadersTimeout);
+        timeoutCts.CancelAfter(timeout);
         try
         {
             return await _httpClient.SendAsync(request, completionOption, timeoutCts.Token);
@@ -229,7 +265,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             throw new TimeoutException(
-                $"CDN did not return response headers within {_responseHeadersTimeout.TotalSeconds:0} seconds at {request.RequestUri}.",
+                $"CDN did not return response headers within {timeout.TotalSeconds:0} seconds at {request.RequestUri}.",
                 ex);
         }
     }

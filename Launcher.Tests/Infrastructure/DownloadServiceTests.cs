@@ -230,7 +230,9 @@ public sealed class DownloadServiceTests : IDisposable
         Assert.Null(failed);
         Assert.False(storage.DownloadFileCalled);
         var chunk = Assert.Single(storage.DownloadedChunks);
-        Assert.Equal("client/data.bin", chunk.RemotePath);
+        // The manifest file hash rides along as a version param so the CDN edge cache key
+        // changes whenever the content does.
+        Assert.Equal($"client/data.bin?v={newManifest.Files[0].Hash}", chunk.RemotePath);
         Assert.Equal(3, chunk.Offset);
         Assert.Equal(3, chunk.Length);
         Assert.Equal(newContents, await File.ReadAllBytesAsync(localPath));

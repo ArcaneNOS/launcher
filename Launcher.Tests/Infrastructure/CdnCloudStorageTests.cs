@@ -62,6 +62,52 @@ public sealed class CdnCloudStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task GetManifestAsyncRetriesTransientCdnFailuresBeforeSucceeding()
+    {
+        ClearStorageEnvironment();
+        var attempts = 0;
+        using var handler = new RecordingHandler(_ => ++attempts <= 2
+            ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+            : JsonResponse(
+                """
+                {
+                  "version": "2026.05.24.2",
+                  "releaseDate": "2026-05-24T12:00:00+02:00",
+                  "patchNotes": "cdn",
+                  "totalSize": 3,
+                  "files": [
+                    { "path": "game.dat", "hash": "abc", "size": 3, "chunks": [] }
+                  ]
+                }
+                """));
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(httpClient);
+
+        var manifest = await storage.GetManifestAsync(CancellationToken.None);
+
+        Assert.NotNull(manifest);
+        Assert.Equal("2026.05.24.2", manifest.Version);
+        Assert.Equal(3, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task GetManifestAsyncDoesNotRetryNonTransientFailures()
+    {
+        ClearStorageEnvironment();
+        using var handler = new RecordingHandler(_ => new HttpResponseMessage(HttpStatusCode.NotFound)
+        {
+            ReasonPhrase = "Not Found"
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(httpClient);
+
+        await Assert.ThrowsAsync<HttpRequestException>(
+            () => storage.GetManifestAsync(CancellationToken.None));
+
+        Assert.Single(handler.Requests);
+    }
+
+    [Fact]
     public async Task DownloadFileAsyncStreamsFileFromCdnPathWithoutStorageCredentials()
     {
         ClearStorageEnvironment();

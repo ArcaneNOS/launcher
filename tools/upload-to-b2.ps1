@@ -439,7 +439,14 @@ $syncArgs = @(
     $stage.Path,
     "s3://$BucketName/client/",
     "--endpoint-url", $Endpoint,
-    "--delete"
+    "--delete",
+    # Stored as B2 object metadata and echoed back on every download. Cloudflare refuses to
+    # edge-cache responses to Authorization-signed requests unless the origin marks them
+    # public (RFC 7234), so without this the CDN worker cannot cache game files and every
+    # chunk request falls through to B2. Game content is content-addressed via the ?v=
+    # launcher param, so an immutable year-long TTL is safe. manifest.json is excluded:
+    # Publish-ManifestObjects re-uploads it with no-cache + must-revalidate.
+    "--cache-control", "public, max-age=31536000, immutable"
 )
 
 if (-not $IncludeConfigDat) {
