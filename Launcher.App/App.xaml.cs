@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Net.Http;
 using System.Windows;
 using Launcher.App.Core;
 using Launcher.Application.Abstractions;
@@ -133,12 +134,23 @@ public partial class App : System.Windows.Application
         services.AddSingleton<IConfigDatSettingsService, ConfigDatSettingsService>();
         services.AddSingleton<ISocialLinksService, SocialLinksService>();
         services.AddHttpClient<ICloudStorageService, CdnCloudStorage>(client =>
-        {
-            client.BaseAddress = CdnCloudStorage.ResolveBaseUri();
-            // Game payloads routinely take longer than HttpClient's default 100-second
-            // overall timeout; CdnCloudStorage applies its own headers/stall timeouts.
-            client.Timeout = Timeout.InfiniteTimeSpan;
-        });
+            {
+                client.BaseAddress = CdnCloudStorage.ResolveBaseUri();
+                // Game payloads routinely take longer than HttpClient's default 100-second
+                // overall timeout; CdnCloudStorage applies its own headers/stall timeouts.
+                client.Timeout = Timeout.InfiniteTimeSpan;
+            })
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+            {
+                // CdnCloudStorage requests HTTP/2, so all parallel chunk transfers multiplex
+                // over a couple of connections. The caps below only bite on the HTTP/1.1
+                // fallback (e.g. an antivirus TLS proxy without h2): without them, 32 workers
+                // churning through stall/watchdog retries have exhausted players' NAT tables
+                // and ephemeral ports badly enough that only a reboot recovered.
+                EnableMultipleHttp2Connections = true,
+                MaxConnectionsPerServer = 32,
+                ConnectTimeout = TimeSpan.FromSeconds(15),
+            });
         services.AddSingleton<IDownloadService, DownloadService>();
         services.AddSingleton<GameforgeLauncherSettings>();
         services.AddSingleton<GameforgeSessionRegistry>();

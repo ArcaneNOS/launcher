@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http.Headers;
@@ -121,7 +121,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
         var headersTimeout = _responseHeadersTimeout < ManifestResponseHeadersTimeout
             ? _responseHeadersTimeout
             : ManifestResponseHeadersTimeout;
-        using var request = new HttpRequestMessage(HttpMethod.Get, manifestPath);
+        using var request = CreateRequest(HttpMethod.Get, manifestPath);
         using var response = await SendWithHeadersTimeoutAsync(
             request,
             HttpCompletionOption.ResponseHeadersRead,
@@ -234,7 +234,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
         long existingLength,
         CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, normalizedRemotePath);
+        using var request = CreateRequest(HttpMethod.Get, normalizedRemotePath);
         if (existingLength > 0)
             request.Headers.Range = new RangeHeaderValue(existingLength, null);
 
@@ -439,7 +439,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
         IProgress<long>? progress,
         CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, normalizedRemotePath);
+        using var request = CreateRequest(HttpMethod.Get, normalizedRemotePath);
         request.Headers.Range = new RangeHeaderValue(offset, offset + length - 1);
 
         using var response = await SendWithHeadersTimeoutAsync(
@@ -519,7 +519,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
 
     public async Task<bool> FileExistsAsync(string remotePath, CancellationToken cancellationToken = default)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Head, NormalizeRemotePath(remotePath));
+        using var request = CreateRequest(HttpMethod.Head, NormalizeRemotePath(remotePath));
         using var response = await SendWithHeadersTimeoutAsync(
             request,
             HttpCompletionOption.ResponseContentRead,
@@ -529,7 +529,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
 
     public async Task<string> GetFileHashAsync(string remotePath, CancellationToken cancellationToken = default)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Head, NormalizeRemotePath(remotePath));
+        using var request = CreateRequest(HttpMethod.Head, NormalizeRemotePath(remotePath));
         using var response = await SendWithHeadersTimeoutAsync(
             request,
             HttpCompletionOption.ResponseContentRead,
@@ -686,6 +686,22 @@ public sealed class CdnCloudStorage : ICloudStorageService
         {
             return 0;
         }
+    }
+
+    /// <summary>
+    ///     All CDN requests prefer HTTP/2: up to 32 parallel chunk transfers multiplex over a
+    ///     couple of connections instead of 32+ HTTP/1.1 sockets, and an abandoned transfer
+    ///     (stall/throughput watchdog) costs a stream reset instead of a killed TCP connection.
+    ///     The connection churn of the 1.1 path has wedged players' NAT/AV network stacks hard
+    ///     enough that only a reboot recovered. Falls back to 1.1 when a middlebox can't do h2.
+    /// </summary>
+    private static HttpRequestMessage CreateRequest(HttpMethod method, string path)
+    {
+        return new HttpRequestMessage(method, path)
+        {
+            Version = HttpVersion.Version20,
+            VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+        };
     }
 
     private static string NormalizeRemotePath(string remotePath)

@@ -14,7 +14,7 @@
 [Setup]
 AppId={{6549EFAF-79F5-4F43-AF9C-16F29C82D109}
 AppName={#MyAppName}
-AppVersion=1.1.0
+AppVersion=1.1.1
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
