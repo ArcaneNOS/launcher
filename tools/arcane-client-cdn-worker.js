@@ -12,6 +12,10 @@ const SERVICE = "s3";
 const ORIGIN_HOST = "s3.eu-central-003.backblazeb2.com";
 const ORIGIN_BASE = `https://${ORIGIN_HOST}`;
 const CACHE_SECONDS = 31536000;
+// Legacy launchers did not always append ?v=<manifest hash> for file downloads.
+// Keep their unversioned requests on a deploy-scoped cache key so an immutable
+// edge entry from a previous manifest cannot be served with the new manifest.
+const LEGACY_UNVERSIONED_VERSION = "legacy-20260708-nsgtd-bca5762a";
 // The manifest changes on every publish, so it only gets a short edge TTL: players may see a
 // manifest up to a minute stale, but the edge absorbs the read traffic instead of B2.
 const MANIFEST_CACHE_SECONDS = 60;
@@ -45,7 +49,7 @@ async function handleRequest(event) {
   // B2 subrequest URL (B2 ignores unknown query params) so every content revision gets its
   // own edge-cache entry; without it, long-TTL caching would serve stale bytes after a
   // client update publishes new content at the same path.
-  const version = isManifest ? "" : url.searchParams.get("v") || "";
+  const version = isManifest ? "" : url.searchParams.get("v") || LEGACY_UNVERSIONED_VERSION;
   // The worker-level cache only holds full-body 200 responses; ranged requests and the
   // short-lived manifest are served through the subrequest edge cache instead.
   const useWorkerCache = !isManifest && !hasRange;
