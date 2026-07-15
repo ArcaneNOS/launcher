@@ -17,6 +17,7 @@ $buildInstaller = Join-Path $PSScriptRoot "build-installer.ps1"
 $launcherPublishDir = Join-Path $repoRoot "artifacts\installer\launcher-publish"
 $installerPath = Join-Path $repoRoot "artifacts\installer\output\ArcaneSetup.exe"
 $releaseRoot = Join-Path $repoRoot "artifacts\launcher-release"
+$vpkToolRoot = Join-Path $repoRoot "artifacts\vpk-tool"
 
 if ([string]::IsNullOrWhiteSpace($Version)) {
     [xml]$project = Get-Content -LiteralPath $launcherProject -Raw
@@ -33,6 +34,7 @@ $packageName = "ArcaneLauncher-$Version-win-x64.zip"
 $packagePath = Join-Path $versionRoot $packageName
 $feedPath = Join-Path $versionRoot "latest.json"
 $releaseManifestPath = Join-Path $packageStage "launcher-release.json"
+$legacyBridgeDir = Join-Path $versionRoot "velopack-bridge"
 
 function Reset-Directory {
     param([Parameter(Mandatory=$true)][string]$Path)
@@ -87,7 +89,7 @@ $releaseManifest = [ordered]@{
     version = $Version
     entryPoint = 'Arcane.App.exe'
     files = $releaseFiles
-    delete = @('Velopack.dll', 'NuGet.Versioning.dll')
+    delete = @()
 }
 $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
 [System.IO.File]::WriteAllText(
@@ -108,9 +110,56 @@ $feed = [ordered]@{
 }
 [System.IO.File]::WriteAllText($feedPath, ($feed | ConvertTo-Json), $utf8NoBom)
 
+# Publish a legacy Velopack feed as a one-release bridge for launchers that were
+# actually installed through Velopack 1.1.x. Raw Inno installs have no Update.exe
+# or sq.version and therefore cannot discover any Velopack feed retroactively.
+$vpk = Get-Command vpk.exe -ErrorAction SilentlyContinue
+if ($null -eq $vpk) {
+    $vpkPath = Join-Path $vpkToolRoot 'vpk.exe'
+    if (-not (Test-Path -LiteralPath $vpkPath -PathType Leaf)) {
+        New-Item -ItemType Directory -Path $vpkToolRoot -Force | Out-Null
+        & dotnet tool install vpk --version 0.0.1298 --tool-path $vpkToolRoot
+        if ($LASTEXITCODE -ne 0) {
+            throw 'Failed to install the pinned Velopack packaging tool.'
+        }
+    }
+}
+else {
+    $vpkPath = $vpk.Source
+}
+
+Reset-Directory -Path $legacyBridgeDir
+& $vpkPath pack `
+    --outputDir $legacyBridgeDir `
+    --channel win `
+    --runtime win-x64 `
+    --packId Arcane `
+    --packVersion $Version `
+    --packDir $launcherPublishDir `
+    --packAuthors ArcaneGN `
+    --packTitle 'Arcane Launcher' `
+    --mainExe Arcane.App.exe `
+    --icon (Join-Path $repoRoot 'Launcher.App\app.ico') `
+    --delta None `
+    --shortcuts None `
+    --noPortable `
+    --yes
+if ($LASTEXITCODE -ne 0) {
+    throw 'Legacy Velopack bridge packaging failed.'
+}
+
+$legacyPackagePath = Join-Path $legacyBridgeDir "Arcane-$Version-full.nupkg"
+$legacyFeedPath = Join-Path $legacyBridgeDir 'releases.win.json'
+foreach ($required in @($legacyPackagePath, $legacyFeedPath)) {
+    if (-not (Test-Path -LiteralPath $required -PathType Leaf)) {
+        throw "Legacy Velopack bridge artifact is missing: $required"
+    }
+}
+
 Write-Host "Launcher package: $packagePath"
 Write-Host "Package SHA-256: $packageHash"
 Write-Host "Launcher feed: $feedPath"
+Write-Host "Legacy Velopack feed: $legacyFeedPath"
 
 if ($SkipUpload) {
     Write-Host "Skipping CDN upload."
@@ -135,8 +184,19 @@ try {
         @($packagePath, "s3://$bucket/client/launcher/releases/$packageName", 'public, max-age=31536000, immutable'),
         @($installerPath, "s3://$bucket/client/ArcaneSetup.exe", 'public, max-age=300'),
         @($installerPath, "s3://$bucket/client/launcher/releases/ArcaneSetup-$Version.exe", 'public, max-age=31536000, immutable'),
-        @($feedPath, "s3://$bucket/client/launcher/releases/latest.json", 'no-store, no-cache, must-revalidate')
+        @($feedPath, "s3://$bucket/client/launcher/releases/latest.json", 'no-store, no-cache, must-revalidate'),
+        @($legacyPackagePath, "s3://$bucket/client/launcher/releases/$(Split-Path -Leaf $legacyPackagePath)", 'public, max-age=31536000, immutable'),
+        @($legacyFeedPath, "s3://$bucket/client/launcher/releases/releases.win.json", 'no-store, no-cache, must-revalidate')
     )
+    foreach ($legacyMetadataName in @('assets.win.json', 'RELEASES')) {
+        $legacyMetadataPath = Join-Path $legacyBridgeDir $legacyMetadataName
+        if (Test-Path -LiteralPath $legacyMetadataPath -PathType Leaf) {
+            $uploads += ,@(
+                $legacyMetadataPath,
+                "s3://$bucket/client/launcher/releases/$legacyMetadataName",
+                'no-store, no-cache, must-revalidate')
+        }
+    }
     foreach ($upload in $uploads) {
         & aws s3 cp $upload[0] $upload[1] --endpoint-url $endpoint --cache-control $upload[2] --only-show-errors
         if ($LASTEXITCODE -ne 0) {

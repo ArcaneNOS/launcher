@@ -167,7 +167,10 @@ function isManifestKey(key) {
   const normalized = key.toLowerCase();
   return normalized === "manifest.json" ||
     normalized === `${PREFIX}/manifest.json` ||
-    normalized === `${PREFIX}/launcher/releases/latest.json`;
+    normalized === `${PREFIX}/launcher/releases/latest.json` ||
+    normalized === `${PREFIX}/launcher/releases/releases.win.json` ||
+    normalized === `${PREFIX}/launcher/releases/assets.win.json` ||
+    normalized === `${PREFIX}/launcher/releases/releases`;
 }
 
 async function fetchFromB2(method, key, range, version, cacheTtl) {

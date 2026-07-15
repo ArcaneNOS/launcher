@@ -21,7 +21,7 @@ A modern game launcher built with WPF and .NET 8 for downloading, updating, and 
 | UI | WPF-UI (Fluent Design) |
 | MVVM | CommunityToolkit.Mvvm |
 | Cloud Storage | Backblaze B2 (AWS S3-compatible) |
-| Auto-Update | Velopack |
+| Auto-Update | External Arcane updater with a legacy Velopack bridge |
 | DI | Microsoft.Extensions.DependencyInjection |
 | Authentication | JWT + Named Pipe JSON-RPC |
 
@@ -123,7 +123,7 @@ Do **not** work around SmartScreen by disabling it system-wide via Group Policy 
 ### Not Completed / Requires Follow-Up
 
 - `Forgot password` and `Registration` are present in the login UI but are not wired to any action yet.
-- Launcher self-update service exists, but there is no completed user-facing flow to download and apply launcher updates.
+- Launcher self-updates use an external helper with resumable, hash-verified packages and rollback; a legacy Velopack feed bridges compatible 1.1.x installations.
 - Social links still default to generic platform homepages; the website link points to `https://arcanegn.com`.
 - Default backend endpoints still point to localhost values until production configuration is supplied.
 - Backblaze B2 credentials must be supplied through environment or CI secrets and are no longer intended to live in source.
@@ -135,7 +135,7 @@ Do **not** work around SmartScreen by disabling it system-wide via Group Policy 
 
 - Move storage credentials, production endpoints, and social URLs out of source code and into secure deployment configuration.
 - Finish the login-side actions for registration and password recovery.
-- Complete the launcher self-update UX and make it respect the saved auto-update preference.
+- Make launcher self-updates respect the saved auto-update preference.
 - Standardize product naming and default paths so the launcher ships under one final brand only.
 - Either implement real parallel/throttled downloads or remove those settings from the UI until they are truly supported.
 - Add direct article actions for news so launcher content can open the full post or website article.

@@ -1,6 +1,7 @@
 using Launcher.Domain;
 using Launcher.Application.Settings;
 using Launcher.Infrastructure.Settings;
+using Velopack;
 
 namespace Launcher.App;
 
@@ -26,6 +27,11 @@ public static class Program
 
             return;
         }
+
+        // Keep the Velopack lifecycle hooks so launchers installed by the legacy
+        // 1.1.x updater can apply this release. Launcher updates after 1.2 use the
+        // external Arcane updater instead.
+        VelopackApp.Build().Run();
 
         System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2);
 
