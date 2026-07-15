@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Launcher.Application.Abstractions;
 using Launcher.Domain.Downloads;
@@ -96,6 +97,46 @@ public sealed class GameServiceUpdateModeTests : IDisposable
 
         Assert.True(updateAvailable);
         Assert.Equal(GameState.UpdateAvailable, service.GameInfo.State);
+    }
+
+    [Fact]
+    public async Task CheckForUpdatesMarksUpdateAvailableWhenCriticalFileHashDoesNotMatchCurrentManifest()
+    {
+        Directory.CreateDirectory(_installPath);
+        var expectedContents = "current!"u8.ToArray();
+        await File.WriteAllBytesAsync(Path.Combine(_installPath, "Arcane.exe"), "stale!!!"u8.ToArray());
+        var manifest = new GameManifest
+        {
+            Version = "1.0.0",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "Arcane.exe",
+                    Hash = Convert.ToHexString(SHA256.HashData(expectedContents)).ToLowerInvariant(),
+                    Size = expectedContents.Length
+                }
+            ]
+        };
+        await File.WriteAllTextAsync(
+            Path.Combine(_installPath, "manifest.json"),
+            JsonSerializer.Serialize(manifest));
+        var service = new GameService(
+            new ReturningCloudStorageService(manifest),
+            new FakeDownloadService(),
+            new FakeSettingsRepository(new LauncherSettings
+            {
+                InstallPath = _installPath,
+                GameUpdatesEnabled = true
+            }),
+            new FakeGameforgeLauncherEmulatorFactory(),
+            new FakeGameClientLifetimeMonitor());
+
+        var updateAvailable = await service.CheckForUpdatesAsync(CancellationToken.None);
+
+        Assert.True(updateAvailable);
+        Assert.Equal(GameState.UpdateAvailable, service.GameInfo.State);
+        Assert.False(File.Exists(Path.Combine(_installPath, "Arcane.exe")));
     }
 
     [Fact]

@@ -11,10 +11,14 @@
 #define OutputDir "..\artifacts\installer\output"
 #endif
 
+#ifndef AppVersion
+#define AppVersion "1.2.0"
+#endif
+
 [Setup]
 AppId={{6549EFAF-79F5-4F43-AF9C-16F29C82D109}
 AppName={#MyAppName}
-AppVersion=1.1.1
+AppVersion={#AppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}

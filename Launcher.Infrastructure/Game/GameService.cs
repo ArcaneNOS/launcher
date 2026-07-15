@@ -110,8 +110,9 @@ public class GameService : IGameService
                 var remoteManifest = _remoteManifest;
                 var installedVersion = localManifest?.Version ?? string.Empty;
                 var hasChangedFiles = installedVersion == GameInfo.LatestVersion &&
-                                      await Task.Run(
-                                          () => HasMissingOrSizeChangedFiles(installPath, remoteManifest),
+                                      await HasMissingSizeOrCriticalHashChangedFilesAsync(
+                                          installPath,
+                                          remoteManifest,
                                           cancellationToken);
 
                 if (ShouldSkipStaleUpdateCheckResult(stateAtStart))
@@ -550,12 +551,14 @@ public class GameService : IGameService
         JsonSerializer.Serialize(stream, _remoteManifest);
     }
 
-    private static bool HasMissingOrSizeChangedFiles(
+    private static async Task<bool> HasMissingSizeOrCriticalHashChangedFilesAsync(
         string installPath,
-        GameManifest manifest)
+        GameManifest manifest,
+        CancellationToken cancellationToken)
     {
         foreach (var file in manifest.Files)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var localPath = Path.Combine(installPath, file.Path);
             if (IsClientConfigFile(file.Path) && File.Exists(localPath))
                 continue;
@@ -565,6 +568,14 @@ public class GameService : IGameService
 
             if (localLength != file.Size)
                 return true;
+
+            if (RequiresContentValidation(file.Path) && IsTrustworthyHash(file.Hash) &&
+                !(await ComputeFileSha256Async(localPath, cancellationToken))
+                .Equals(file.Hash, StringComparison.OrdinalIgnoreCase))
+            {
+                TryDeleteFile(localPath);
+                return true;
+            }
         }
 
         return false;
@@ -747,6 +758,19 @@ public class GameService : IGameService
         SetGameState(
             RunningInstanceCount > 0 ? GameState.Running : GameState.Ready,
             "client lifetime closed");
+    }
+
+    private static bool RequiresContentValidation(string relativePath)
+    {
+        return relativePath.Replace('\\', '/') switch
+        {
+            var path when path.Equals("Arcane.exe", StringComparison.OrdinalIgnoreCase) => true,
+            var path when path.Equals("EWSF.EWS", StringComparison.OrdinalIgnoreCase) => true,
+            var path when path.Equals("arcane_sdk_dll.dll", StringComparison.OrdinalIgnoreCase) => true,
+            var path when path.Equals("arcane-sdk-host.exe", StringComparison.OrdinalIgnoreCase) => true,
+            var path when path.Equals("arcane-crash-reporter.exe", StringComparison.OrdinalIgnoreCase) => true,
+            _ => false
+        };
     }
 
     private sealed record GameProcessRegistration(Process Process, EventHandler ExitedHandler);

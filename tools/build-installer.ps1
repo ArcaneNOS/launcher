@@ -2,6 +2,7 @@
 param(
     [string]$ArcaneRoot = "C:\Arcane",
     [string]$Configuration = "Release",
+    [string]$Version,
     [string]$InnoSetupCompilerPath,
     [switch]$SkipLauncherBuild,
     [switch]$SkipCompile,
@@ -16,9 +17,29 @@ $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
 $artifactRoot = Join-Path $repoRoot "artifacts\installer"
 $launcherPublishDir = Join-Path $artifactRoot "launcher-publish"
+$updaterPublishDir = Join-Path $artifactRoot "updater-publish"
 $payloadDir = Join-Path $artifactRoot "payload"
 $outputDir = Join-Path $artifactRoot "output"
 $installerScript = Join-Path $repoRoot "installer\ArcaneInstaller.iss"
+$launcherProject = Join-Path $repoRoot "Launcher.App\Launcher.App.csproj"
+$updaterProject = Join-Path $repoRoot "Launcher.Updater\Launcher.Updater.csproj"
+
+[xml]$launcherProjectXml = Get-Content -LiteralPath $launcherProject -Raw
+$versionNode = $launcherProjectXml.SelectSingleNode('/Project/PropertyGroup/Version')
+$projectVersion = if ($versionNode) { $versionNode.InnerText } else { $null }
+if ([string]::IsNullOrWhiteSpace($Version)) { $Version = $projectVersion }
+if ([string]::IsNullOrWhiteSpace($Version) -or $Version -notmatch '^\d+\.\d+\.\d+$') {
+    throw "Launcher version must be a numeric semantic version such as 1.2.0."
+}
+if ($Version -ne $projectVersion) {
+    throw "Requested launcher version $Version does not match Launcher.App project version $projectVersion. Update the project version first."
+}
+[xml]$updaterProjectXml = Get-Content -LiteralPath $updaterProject -Raw
+$updaterVersionNode = $updaterProjectXml.SelectSingleNode('/Project/PropertyGroup/Version')
+$updaterVersion = if ($updaterVersionNode) { $updaterVersionNode.InnerText } else { $null }
+if ($Version -ne $updaterVersion) {
+    throw "Launcher.Updater project version $updaterVersion does not match launcher version $Version."
+}
 
 function Resolve-InnoSetupCompiler {
     param([string]$RequestedPath)
@@ -95,9 +116,10 @@ New-Item -ItemType Directory -Path $artifactRoot, $outputDir -Force | Out-Null
 
 if (-not $SkipLauncherBuild) {
     Reset-Directory -Path $launcherPublishDir
+    Reset-Directory -Path $updaterPublishDir
     $publishArgs = @(
         "publish",
-        (Join-Path $repoRoot "Launcher.App\Launcher.App.csproj"),
+        $launcherProject,
         "-c",
         $Configuration,
         "-r",
@@ -128,10 +150,43 @@ if (-not $SkipLauncherBuild) {
     if ($LASTEXITCODE -ne 0) {
         throw "Launcher publish failed."
     }
+
+    $updaterPublishArgs = @(
+        "publish",
+        $updaterProject,
+        "-c",
+        $Configuration,
+        "-r",
+        "win-x64",
+        "--self-contained",
+        "true",
+        "-o",
+        $updaterPublishDir,
+        "-v",
+        "minimal",
+        "-p:PublishSingleFile=true",
+        "-p:SelfContained=true",
+        "-p:PublishTrimmed=true",
+        "-p:DebugType=none",
+        "-p:DebugSymbols=false"
+    )
+    & dotnet @updaterPublishArgs
+    if ($LASTEXITCODE -ne 0) {
+        throw "Launcher updater publish failed."
+    }
+
+    $updaterPath = Join-Path $updaterPublishDir "Arcane.Updater.exe"
+    if (-not (Test-Path -LiteralPath $updaterPath -PathType Leaf)) {
+        throw "Published launcher updater was not found: $updaterPath"
+    }
+    Copy-Item -LiteralPath $updaterPath -Destination $launcherPublishDir -Force
 }
 
 if (-not (Test-Path -LiteralPath (Join-Path $launcherPublishDir "Arcane.App.exe") -PathType Leaf)) {
     throw "Published launcher was not found: $(Join-Path $launcherPublishDir "Arcane.App.exe")"
+}
+if (-not (Test-Path -LiteralPath (Join-Path $launcherPublishDir "Arcane.Updater.exe") -PathType Leaf)) {
+    throw "Published launcher updater was not found in the launcher payload."
 }
 
 $requiredSelfContainedFiles = @(
@@ -158,6 +213,7 @@ Get-ChildItem -LiteralPath $launcherPublishDir -Force | ForEach-Object {
 }
 
 Invoke-CodeSign -Path (Join-Path $payloadDir "Arcane.App.exe")
+Invoke-CodeSign -Path (Join-Path $payloadDir "Arcane.Updater.exe")
 
 if ($SkipCompile) {
     Write-Host "Installer payload prepared. Skipping Inno Setup compilation."
@@ -174,6 +230,7 @@ if (-not $iscc) {
 & $iscc `
     "/DPayloadDir=$payloadDir" `
     "/DOutputDir=$outputDir" `
+    "/DAppVersion=$Version" `
     $installerScript
 if ($LASTEXITCODE -ne 0) {
     throw "Inno Setup compilation failed."

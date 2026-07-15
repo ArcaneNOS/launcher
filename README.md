@@ -7,8 +7,8 @@ A modern game launcher built with WPF and .NET 8 for downloading, updating, and 
 - **Gameforge Authentication** - NoS0577 authentication via named pipe JSON-RPC emulation
 - **Auto-Login** - Secure credential storage with optional auto-login
 - **Game Downloads** - Download game files from Backblaze B2 cloud storage
-- **Auto-Updates** - Automatic game patching with SHA256 integrity verification
-- **Launcher Updates** - Self-updating launcher via Velopack
+- **Fast Auto-Updates** - Metadata-based planning, resumable full streams, and delta patching without automatic disk-wide hashing
+- **Launcher Updates** - Hash-verified self-updates through the external Arcane updater
 - **Modern UI** - Fluent Design with WPF-UI
 - **Multi-language** - i18n support (EN, FR, DE, ES, and more)
 - **Themes** - Light/Dark/System theme support
@@ -112,7 +112,8 @@ Do **not** work around SmartScreen by disabling it system-wide via Group Policy 
 - Authentication is connected to the backend login endpoint and passes launcher-specific device data such as HWID and VM detection.
 - Remember me and optional auto-login are implemented with Windows DPAPI-protected local credential storage.
 - Game install, update, repair, and launch flows are implemented through the remote manifest and game client launcher integration.
-- Downloaded files are integrity-checked after transfer, and local manifest state is cached for faster startup.
+- Normal updates compare the cached manifest and file sizes without reading every installed file. Full downloads use revision-keyed partial files, exact byte counts, and an atomic replace; the explicit Repair action performs the exhaustive SHA-256 integrity sweep.
+- The legacy `manifest.json` and `/client/*` CDN layout remain the publishing contract, so older launcher builds continue to install and update normally.
 - Latest news is loaded from a static CDN manifest, cached locally, and rendered inside the launcher with thumbnail-based article switching.
 - CDN news source files live under `cdn/launcher/news/` and should be uploaded to the same path on the public CDN.
 - Launcher settings are persisted locally, including install path, language, theme, minimize-to-tray, and game preferences.

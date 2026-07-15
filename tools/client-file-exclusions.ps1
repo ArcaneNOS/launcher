@@ -74,9 +74,11 @@ function Test-ExcludedClientFile {
     if ($relative -match '(?i)^\.git(ignore|attributes)$') { return $true }
     if ($relative -match '(?i)(^|/)\.(github|idea|claude|worktrees)($|/)') { return $true }
     if ($name -match '(?i)\.chunks-[^.]+\.tmp$') { return $true }
+    if ($name -match '(?i)\.arcane-[0-9a-f]+\.part$') { return $true }
     if ($name -match '(?i)^ArcaneSetup\.exe$') { return $true }
     if ($name -match '(?i)^unins\d{3}\.(dat|exe)$') { return $true }
     if ($relative -match '(?i)^(dat|lang|maps)/') { return $true }
+    if ($relative -match '(?i)^manifests($|/)') { return $true }
     if ($relative -notmatch '/' -and $name -match '(?i)\.NOS$' -and $name -notmatch '(?i)^NSipData\.NOS$' -and $Context.NostaleDataArchives.Contains($name)) { return $true }
     if ($ExcludeManifest -and $relative -ieq "manifest.json") { return $true }
     if ($relative -ieq "NostaleEU.ini") { return $true }
@@ -85,14 +87,16 @@ function Test-ExcludedClientFile {
     if ($name -match '(?i)\.dmp$') { return $true }
     if ($name -match '(?i)_nofammissions\.exe$') { return $true }
     if ($name -match '(?i)\.bak($|[._-])') { return $true }
-    if ($name -match '(?i)\.before-') { return $true }
+    if ($name -match '(?i)\.before($|[._-])') { return $true }
     if ($name -match '(?i)\.log($|[._-])') { return $true }
     if ($name -match '(?i)\.prev($|[._-]|\d)') { return $true }
+    if ($name -match '(?i)\.lnk$') { return $true }
     if ($name -match '(?i)^Unblock-Launcher\.cmd$') { return $true }
     if ($name -match '(?i)\.pdb$') { return $true }
     if ($name -match '(?i)\.resources\.dll$') { return $true }
     if ($name -match '(?i)^Launcher\.') { return $true }
     if ($name -match '(?i)^Arcane\.(App|Application|Domain|Infrastructure|Presentation)(\.|$)') { return $true }
+    if ($name -match '(?i)^Arcane\.Updater\.exe$') { return $true }
     if ($name -match '(?i)^ArcaneLauncher') { return $true }
     if ($name -match '(?i)^NostaleLauncher\.exe$') { return $true }
 

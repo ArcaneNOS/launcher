@@ -109,6 +109,56 @@ function Assert-ManifestFilesAreStaged {
     }
 }
 
+function Assert-ExcludedConfigMatchesB2Origin {
+    param(
+        [Parameter(Mandatory=$true)]
+        [string]$ManifestPath,
+
+        [Parameter(Mandatory=$true)]
+        [string]$BucketName,
+
+        [Parameter(Mandatory=$true)]
+        [string]$Endpoint,
+
+        [switch]$IncludeConfigDat
+    )
+
+    if ($IncludeConfigDat -or -not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) {
+        return
+    }
+
+    $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
+    $configEntry = @($manifest.files | Where-Object { ([string]$_.path).Replace('\', '/') -ieq 'Config.dat' }) | Select-Object -First 1
+    if ($null -eq $configEntry) {
+        return
+    }
+
+    $originConfig = Join-Path $env:TEMP ("arcane-origin-config-" + [Guid]::NewGuid().ToString("N") + ".dat")
+    try {
+        & aws s3 cp `
+            "s3://$BucketName/client/Config.dat" `
+            $originConfig `
+            --endpoint-url $Endpoint `
+            --only-show-errors | Out-Host
+        if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $originConfig -PathType Leaf)) {
+            throw "Could not download the current B2 client/Config.dat for manifest consistency validation."
+        }
+
+        $originFile = Get-Item -LiteralPath $originConfig
+        $originHash = (Get-FileHash -LiteralPath $originConfig -Algorithm SHA256).Hash.ToLowerInvariant()
+        $manifestHash = ([string]$configEntry.hash).ToLowerInvariant()
+        $manifestSize = [int64]$configEntry.size
+        if ($originFile.Length -ne $manifestSize -or $originHash -ne $manifestHash) {
+            throw "manifest.json references Config.dat size=$manifestSize hash=$manifestHash, but the excluded B2 object is size=$($originFile.Length) hash=$originHash. Refusing to publish a manifest/CDN mismatch. Rerun with -IncludeConfigDat only if the local Config.dat is the intended public default."
+        }
+
+        Write-Host "Verified excluded Config.dat matches the manifest and current B2 origin."
+    }
+    finally {
+        Remove-Item -LiteralPath $originConfig -Force -ErrorAction SilentlyContinue
+    }
+}
+
 function Assert-FullClientManifest {
     param(
         [Parameter(Mandatory=$true)]
@@ -204,6 +254,58 @@ function Publish-ManifestObjects {
 
         if ($LASTEXITCODE -ne 0) {
             throw "Failed to publish $manifestKey."
+        }
+    }
+}
+
+function Publish-IntegrityCriticalObjects {
+    param(
+        [Parameter(Mandatory=$true)]
+        [string]$StagePath,
+
+        [Parameter(Mandatory=$true)]
+        [string]$BucketName,
+
+        [Parameter(Mandatory=$true)]
+        [string]$Endpoint,
+
+        [switch]$IncludeConfigDat,
+        [switch]$DryRun
+    )
+
+    $criticalFiles = @(
+        'Arcane.exe',
+        'EWSF.EWS',
+        'arcane_sdk_dll.dll',
+        'arcane-sdk-host.exe',
+        'arcane-crash-reporter.exe'
+    )
+    if ($IncludeConfigDat) {
+        $criticalFiles += 'Config.dat'
+    }
+
+    Write-Host ""
+    Write-Host "Publishing integrity-critical objects explicitly..." -ForegroundColor Green
+    foreach ($relativePath in $criticalFiles) {
+        $localPath = Join-Path $StagePath $relativePath
+        if (-not (Test-Path -LiteralPath $localPath -PathType Leaf)) {
+            throw "Integrity-critical staged file is missing: $relativePath"
+        }
+
+        $arguments = @(
+            's3', 'cp',
+            $localPath,
+            "s3://$BucketName/client/$relativePath",
+            '--endpoint-url', $Endpoint,
+            '--cache-control', 'public, max-age=31536000, immutable'
+        )
+        if ($DryRun) {
+            $arguments += '--dryrun'
+        }
+
+        & aws @arguments | Out-Host
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to publish integrity-critical object client/$relativePath."
         }
     }
 }
@@ -420,6 +522,11 @@ if (-not (Test-Path $manifestPath)) {
     }
 }
 Assert-FullClientManifest -ManifestPath $manifestPath
+Assert-ExcludedConfigMatchesB2Origin `
+    -ManifestPath $manifestPath `
+    -BucketName $BucketName `
+    -Endpoint $Endpoint `
+    -IncludeConfigDat:$IncludeConfigDat
 
 $stage = New-CleanUploadStage -SourceFolder $GameFolder -IncludeConfigDat:$IncludeConfigDat
 Write-Host "Staged clean client payload: $($stage.Path)"
@@ -477,6 +584,13 @@ try {
     $exitCode = $LASTEXITCODE
 
     if ($exitCode -eq 0) {
+        Publish-IntegrityCriticalObjects `
+            -StagePath $stage.Path `
+            -BucketName $BucketName `
+            -Endpoint $Endpoint `
+            -IncludeConfigDat:$IncludeConfigDat `
+            -DryRun:$DryRun
+
         if (-not $DryRun) {
             Publish-ManifestObjects -ManifestPath $manifestPath -BucketName $BucketName -Endpoint $Endpoint
             Remove-OldB2FileVersions -BucketName $BucketName -Endpoint $Endpoint

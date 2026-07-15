@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>1.1.1</Version>
+    <Version>1.2.0</Version>
+    <FileVersion>1.2.0.0</FileVersion>
     <AssemblyName>Arcane.App</AssemblyName>
     <AssemblyTitle>Arcane Launcher</AssemblyTitle>
     <FileDescription>Arcane Launcher</FileDescription>
@@ -40,7 +41,6 @@
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.0" />
     <PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="10.0.0" />
-    <PackageReference Include="Velopack" Version="0.0.1298" />
     <PackageReference Include="WPF-UI" Version="4.1.0" />
   </ItemGroup>
 

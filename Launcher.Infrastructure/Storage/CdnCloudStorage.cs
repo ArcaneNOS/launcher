@@ -2,7 +2,6 @@
 using System.IO;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Security.Cryptography;
 using System.Text.Json;
 using Launcher.Application.Abstractions;
 using Launcher.Domain.Downloads;
@@ -146,10 +145,6 @@ public sealed class CdnCloudStorage : ICloudStorageService
         if (!string.IsNullOrEmpty(directory))
             Directory.CreateDirectory(directory);
 
-        // Hashing the bytes as they stream in costs nothing next to network I/O and lets the
-        // caller verify the finished file without re-reading it from disk.
-        using var contentHasher = new ContentHasher();
-
         var throughputTrips = 0;
         var attempt = 1;
         while (attempt <= MaxDownloadAttempts)
@@ -178,11 +173,10 @@ public sealed class CdnCloudStorage : ICloudStorageService
                         remotePath,
                         localPath,
                         existingLength,
-                        contentHasher,
                         minTransferRate,
                         progress,
                         cancellationToken);
-                    return contentHasher.FinalizeHex();
+                    return null;
                 }
 
                 await WriteDownloadResponseAsync(
@@ -190,11 +184,10 @@ public sealed class CdnCloudStorage : ICloudStorageService
                     remotePath,
                     localPath,
                     existingLength,
-                    contentHasher,
                     minTransferRate,
                     progress,
                     cancellationToken);
-                return contentHasher.FinalizeHex();
+                return null;
             }
             catch (TransferTooSlowException ex) when (
                 throughputTrips < MaxThroughputRetries &&
@@ -329,7 +322,6 @@ public sealed class CdnCloudStorage : ICloudStorageService
         string remotePath,
         string localPath,
         long existingLength,
-        ContentHasher contentHasher,
         long minTransferRateBytesPerSecond,
         IProgress<DownloadProgress>? progress,
         CancellationToken cancellationToken)
@@ -343,9 +335,6 @@ public sealed class CdnCloudStorage : ICloudStorageService
         var totalBytes = isResume
             ? response.Content.Headers.ContentRange?.Length ?? existingLength + contentLength
             : contentLength;
-
-        // On resume the hash must cover the bytes already on disk before the new ones.
-        await contentHasher.EnsureHashedPrefixAsync(localPath, initialBytes, cancellationToken);
 
         await using var input = await response.Content.ReadAsStreamAsync(cancellationToken);
         await using var output = new FileStream(
@@ -362,7 +351,6 @@ public sealed class CdnCloudStorage : ICloudStorageService
             remotePath,
             totalBytes,
             initialBytes,
-            contentHasher,
             _readStallTimeout,
             minTransferRateBytesPerSecond,
             _minTransferRateGracePeriod,
@@ -387,7 +375,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
             var minTransferRate = throughputTrips < MaxThroughputRetries ? _minTransferRateBytesPerSecond : 0;
             try
             {
-                return await DownloadChunkOnceAsync(
+                await DownloadChunkOnceAsync(
                     normalizedRemotePath,
                     remotePath,
                     localPath,
@@ -396,6 +384,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
                     minTransferRate,
                     progress,
                     cancellationToken);
+                return null;
             }
             catch (TransferTooSlowException ex) when (
                 throughputTrips < MaxThroughputRetries &&
@@ -429,7 +418,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
         return null;
     }
 
-    private async Task<string> DownloadChunkOnceAsync(
+    private async Task DownloadChunkOnceAsync(
         string normalizedRemotePath,
         string remotePath,
         string localPath,
@@ -461,25 +450,21 @@ public sealed class CdnCloudStorage : ICloudStorageService
         fileStream.Seek(offset, SeekOrigin.Begin);
 
         await using var responseStream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        using var contentHasher = new ContentHasher();
         await CopyChunkWithProgressAsync(
             responseStream,
             fileStream,
             length,
-            contentHasher,
             _readStallTimeout,
             minTransferRateBytesPerSecond,
             _minTransferRateGracePeriod,
             progress,
             cancellationToken);
-        return contentHasher.FinalizeHex();
     }
 
     private static async Task CopyChunkWithProgressAsync(
         Stream input,
         Stream output,
         long length,
-        ContentHasher contentHasher,
         TimeSpan readStallTimeout,
         long minTransferRateBytesPerSecond,
         TimeSpan minTransferRateGracePeriod,
@@ -497,7 +482,6 @@ public sealed class CdnCloudStorage : ICloudStorageService
                 break;
 
             await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-            contentHasher.Append(buffer.AsSpan(0, read));
             downloaded += read;
             progress?.Report(Math.Min(downloaded, length));
 
@@ -615,7 +599,6 @@ public sealed class CdnCloudStorage : ICloudStorageService
         string remotePath,
         long totalBytes,
         long initialBytes,
-        ContentHasher contentHasher,
         TimeSpan readStallTimeout,
         long minTransferRateBytesPerSecond,
         TimeSpan minTransferRateGracePeriod,
@@ -635,7 +618,6 @@ public sealed class CdnCloudStorage : ICloudStorageService
                 break;
 
             await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-            contentHasher.Append(buffer.AsSpan(0, read));
             downloaded += read;
 
             if (totalBytes <= 0 || downloaded < totalBytes)
@@ -689,8 +671,8 @@ public sealed class CdnCloudStorage : ICloudStorageService
     }
 
     /// <summary>
-    ///     All CDN requests prefer HTTP/2: up to 32 parallel chunk transfers multiplex over a
-    ///     couple of connections instead of 32+ HTTP/1.1 sockets, and an abandoned transfer
+    ///     All CDN requests prefer HTTP/2: parallel file and delta-range transfers multiplex over
+    ///     a couple of connections instead of opening many HTTP/1.1 sockets, and an abandoned transfer
     ///     (stall/throughput watchdog) costs a stream reset instead of a killed TCP connection.
     ///     The connection churn of the 1.1 path has wedged players' NAT/AV network stacks hard
     ///     enough that only a reboot recovered. Falls back to 1.1 when a middlebox can't do h2.
@@ -747,64 +729,4 @@ public sealed class CdnCloudStorage : ICloudStorageService
         return new Uri(_httpClient.BaseAddress ?? ResolveBaseUri(), NormalizeRemotePath(remotePath));
     }
 
-    /// <summary>
-    ///     Incrementally hashes a file's content as it is downloaded. When a download resumes
-    ///     (or restarts after a retry), <see cref="EnsureHashedPrefixAsync" /> re-syncs the
-    ///     hash state with whatever prefix is already on disk, so the final digest always
-    ///     covers the complete file regardless of how many attempts it took.
-    /// </summary>
-    private sealed class ContentHasher : IDisposable
-    {
-        private IncrementalHash _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        private long _hashedBytes;
-
-        public void Append(ReadOnlySpan<byte> data)
-        {
-            _hash.AppendData(data);
-            _hashedBytes += data.Length;
-        }
-
-        public async Task EnsureHashedPrefixAsync(string path, long prefixLength, CancellationToken cancellationToken)
-        {
-            if (_hashedBytes == prefixLength)
-                return;
-
-            _hash.Dispose();
-            _hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-            _hashedBytes = 0;
-            if (prefixLength == 0)
-                return;
-
-            await using var stream = new FileStream(
-                path,
-                FileMode.Open,
-                FileAccess.Read,
-                FileShare.ReadWrite,
-                bufferSize: 1024 * 1024,
-                useAsync: true);
-            var buffer = new byte[1024 * 1024];
-            var remaining = prefixLength;
-            while (remaining > 0)
-            {
-                var toRead = (int)Math.Min(buffer.Length, remaining);
-                var read = await stream.ReadAsync(buffer.AsMemory(0, toRead), cancellationToken);
-                if (read == 0)
-                    throw new EndOfStreamException(
-                        $"Resume prefix ended prematurely: expected {prefixLength} bytes, file has {prefixLength - remaining}.");
-
-                Append(buffer.AsSpan(0, read));
-                remaining -= read;
-            }
-        }
-
-        public string FinalizeHex()
-        {
-            return Convert.ToHexString(_hash.GetCurrentHash()).ToLowerInvariant();
-        }
-
-        public void Dispose()
-        {
-            _hash.Dispose();
-        }
-    }
 }

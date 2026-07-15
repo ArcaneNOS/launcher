@@ -1,7 +1,6 @@
 using Launcher.Domain;
 using Launcher.Application.Settings;
 using Launcher.Infrastructure.Settings;
-using Velopack;
 
 namespace Launcher.App;
 
@@ -28,7 +27,6 @@ public static class Program
             return;
         }
 
-        VelopackApp.Build().Run();
         System.Windows.Forms.Application.SetHighDpiMode(System.Windows.Forms.HighDpiMode.PerMonitorV2);
 
         _singleInstanceMutex = new Mutex(true, $"Global\\{ArcaneProduct.SingleInstanceMutexName}", out var isNewInstance);

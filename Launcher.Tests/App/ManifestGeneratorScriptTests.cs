@@ -167,6 +167,7 @@ public sealed class ManifestGeneratorScriptTests : IDisposable
         await WriteFileAsync(".idea/workspace.xml", "workspace");
         await WriteFileAsync(".claude/settings.local.json", "settings");
         await WriteFileAsync(".worktrees/tmp/file.bin", "worktree");
+        await WriteFileAsync("payload.bin.arcane-0123456789abcdef.part", "partial download");
 
         var result = RunPowerShellScript(
             Path.Combine(FindRepositoryRoot(), "tools", "generate-manifest.ps1"),

@@ -73,6 +73,9 @@ public sealed class DownloadServiceTests : IDisposable
         Assert.NotEmpty(progressEvents);
         Assert.Equal("Checking files", progressEvents[0].FileName);
         Assert.Equal(fileContents.Length, progressEvents[0].TotalBytes);
+        Assert.EndsWith(".arcane-239f59ed55e737c7.part", storage.LastDownloadPath, StringComparison.Ordinal);
+        Assert.True(File.Exists(Path.Combine(_installPath, "client.exe")));
+        Assert.False(File.Exists(storage.LastDownloadPath));
     }
 
     [Fact]
@@ -116,13 +119,80 @@ public sealed class DownloadServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task StartDownloadAsyncSkipsExistingSameHashFilesWhenLocalManifestIsMissing()
+    public async Task StartDownloadAsyncReplacesCriticalFileWhenSavedManifestMatchesButPayloadDoesNot()
+    {
+        Directory.CreateDirectory(_installPath);
+        var currentContents = Encoding.UTF8.GetBytes("current!");
+        var staleContents = Encoding.UTF8.GetBytes("stale!!!");
+        var localPath = Path.Combine(_installPath, "Arcane.exe");
+        await File.WriteAllBytesAsync(localPath, staleContents);
+        var manifest = new GameManifest
+        {
+            Version = "1.0.0",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "Arcane.exe",
+                    Hash = Convert.ToHexString(SHA256.HashData(currentContents)).ToLowerInvariant(),
+                    Size = currentContents.Length
+                }
+            ],
+            TotalSize = currentContents.Length
+        };
+        await File.WriteAllTextAsync(
+            Path.Combine(_installPath, "manifest.json"),
+            JsonSerializer.Serialize(manifest));
+        var storage = new RecordingCloudStorageService(currentContents);
+        var service = new DownloadService(storage);
+
+        await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
+
+        Assert.True(storage.DownloadFileCalled);
+        Assert.Equal(currentContents, await File.ReadAllBytesAsync(localPath));
+    }
+
+    [Fact]
+    public async Task StartDownloadAsyncPromotesCompletedCriticalPartialWithoutRestartingDownload()
+    {
+        Directory.CreateDirectory(_installPath);
+        var contents = Encoding.UTF8.GetBytes("complete SDK payload");
+        var hash = Sha256Hex(contents);
+        var localPath = Path.Combine(_installPath, "arcane-sdk-host.exe");
+        var partialPath = $"{localPath}.arcane-{hash[..16]}.part";
+        await File.WriteAllBytesAsync(partialPath, contents);
+        var manifest = new GameManifest
+        {
+            Version = "1.0.0",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "arcane-sdk-host.exe",
+                    Hash = hash,
+                    Size = contents.Length
+                }
+            ],
+            TotalSize = contents.Length
+        };
+        var storage = new RecordingCloudStorageService(contents);
+        var service = new DownloadService(storage);
+
+        await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
+
+        Assert.False(storage.DownloadFileCalled);
+        Assert.Equal(contents, await File.ReadAllBytesAsync(localPath));
+        Assert.False(File.Exists(partialPath));
+    }
+
+    [Fact]
+    public async Task StartDownloadAsyncReplacesUntrustedSameSizedFileWhenLocalManifestIsMissing()
     {
         Directory.CreateDirectory(_installPath);
         var fileContents = Encoding.UTF8.GetBytes("payload");
         var localPath = Path.Combine(_installPath, "NostaleData", "ms.pak");
         Directory.CreateDirectory(Path.GetDirectoryName(localPath)!);
-        await File.WriteAllBytesAsync(localPath, fileContents);
+        await File.WriteAllBytesAsync(localPath, Encoding.UTF8.GetBytes("stale!!"));
         var manifest = new GameManifest
         {
             Version = "new",
@@ -149,7 +219,8 @@ public sealed class DownloadServiceTests : IDisposable
 
         Assert.True(completed);
         Assert.Null(failed);
-        Assert.False(storage.DownloadFileCalled);
+        Assert.True(storage.DownloadFileCalled);
+        Assert.Equal(fileContents, await File.ReadAllBytesAsync(localPath));
     }
 
     [Fact]
@@ -278,7 +349,7 @@ public sealed class DownloadServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task StartDownloadAsyncDownloadsMissingChunkedFilesWithAutomaticParallelism()
+    public async Task StartDownloadAsyncUsesOneFullStreamForMissingChunkedFile()
     {
         Directory.CreateDirectory(_installPath);
         var contents = Encoding.ASCII.GetBytes("aaaabbbbccccddddeeeeffffgggghhhh");
@@ -302,13 +373,13 @@ public sealed class DownloadServiceTests : IDisposable
 
         Assert.True(completed);
         Assert.Null(failed);
-        Assert.False(storage.DownloadFileCalled);
-        Assert.True(storage.MaxConcurrentChunks >= 8);
+        Assert.True(storage.DownloadFileCalled);
+        Assert.Equal(0, storage.MaxConcurrentChunks);
         Assert.Equal(contents, await File.ReadAllBytesAsync(Path.Combine(_installPath, "large.bin")));
     }
 
     [Fact]
-    public async Task StartDownloadAsyncLimitsChunkTempsToActiveOperationsBeforeTransfersFinish()
+    public async Task StartDownloadAsyncDoesNotCreateChunkTempsForFullDownloads()
     {
         Directory.CreateDirectory(_installPath);
         var contents = Encoding.ASCII.GetBytes("chunked payload");
@@ -329,15 +400,15 @@ public sealed class DownloadServiceTests : IDisposable
         var download = service.StartDownloadAsync(manifest, _installPath, cancellation.Token);
         await storage.WaitForStartedTransfersAsync(TimeSpan.FromSeconds(5));
 
-        var tempFiles = await WaitForChunkTempCountAsync(parallelism, TimeSpan.FromSeconds(5));
-        Assert.InRange(tempFiles.Count, 1, parallelism);
+        var tempFiles = Directory.EnumerateFiles(_installPath, "*.chunks-*.tmp", SearchOption.AllDirectories).ToArray();
+        Assert.Empty(tempFiles);
 
         cancellation.Cancel();
         await download;
     }
 
     [Fact]
-    public async Task StartDownloadAsyncUsesConfiguredParallelDownloadsForChunkTransfers()
+    public async Task StartDownloadAsyncUsesConfiguredParallelDownloadsForFullFiles()
     {
         Directory.CreateDirectory(_installPath);
         var contents = Encoding.ASCII.GetBytes("chunked payload");
@@ -360,8 +431,8 @@ public sealed class DownloadServiceTests : IDisposable
         var download = service.StartDownloadAsync(manifest, _installPath, cancellation.Token);
         await storage.WaitForStartedTransfersAsync(TimeSpan.FromSeconds(5));
 
-        var tempFiles = await WaitForChunkTempCountAsync(configuredParallelism, TimeSpan.FromSeconds(5));
-        Assert.InRange(tempFiles.Count, 1, configuredParallelism);
+        var tempFiles = Directory.EnumerateFiles(_installPath, "*.chunks-*.tmp", SearchOption.AllDirectories).ToArray();
+        Assert.Empty(tempFiles);
 
         cancellation.Cancel();
         await download;
@@ -490,7 +561,7 @@ public sealed class DownloadServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task StartDownloadAsyncRejectsAndDeletesIncompleteChunkedDownload()
+    public async Task StartDownloadAsyncRejectsWrongFullFileLength()
     {
         Directory.CreateDirectory(_installPath);
         var contents = Encoding.ASCII.GetBytes("aaaabbbbccccdddd");
@@ -503,9 +574,7 @@ public sealed class DownloadServiceTests : IDisposable
             ],
             TotalSize = contents.Length
         };
-        // Simulates a launcher that died mid-download: the file ends up at the right size
-        // (chunks are pre-allocated) but one chunk's bytes never arrived.
-        var storage = new ShortChunkCloudStorageService(contents, corruptChunkOffset: 8);
+        var storage = new RecordingCloudStorageService(contents[..^1]);
         var service = new DownloadService(storage);
         var completed = false;
         Exception? failed = null;
@@ -516,68 +585,7 @@ public sealed class DownloadServiceTests : IDisposable
 
         Assert.False(completed);
         Assert.IsType<InvalidDataException>(failed);
-        Assert.Equal(3, storage.CorruptChunkAttempts);
-        Assert.False(
-            File.Exists(Path.Combine(_installPath, "data.bin")),
-            "A corrupt download must be deleted so it is re-fetched, not left on disk.");
-    }
-
-    [Fact]
-    public async Task StartDownloadAsyncRetriesOnlyTheCorruptChunkAndHeals()
-    {
-        Directory.CreateDirectory(_installPath);
-        var contents = Encoding.ASCII.GetBytes("aaaabbbbccccdddd");
-        var manifest = new GameManifest
-        {
-            Version = "new",
-            Files =
-            [
-                CreateChunkedFileEntry("data.bin", contents, 4)
-            ],
-            TotalSize = contents.Length
-        };
-        var storage = new TransientlyCorruptChunkCloudStorageService(contents, corruptChunkOffset: 8);
-        var service = new DownloadService(storage);
-        var completed = false;
-        Exception? failed = null;
-        service.DownloadCompleted += (_, _) => completed = true;
-        service.DownloadFailed += (_, ex) => failed = ex;
-
-        await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
-
-        Assert.True(completed);
-        Assert.Null(failed);
-        Assert.Equal(2, storage.CorruptChunkAttempts);
-        Assert.Equal(contents, await File.ReadAllBytesAsync(Path.Combine(_installPath, "data.bin")));
-    }
-
-    [Fact]
-    public async Task StartDownloadAsyncTrustsStreamedChunkHashWithoutDiskReadback()
-    {
-        Directory.CreateDirectory(_installPath);
-        var contents = Encoding.ASCII.GetBytes("aaaabbbbccccdddd");
-        var manifest = new GameManifest
-        {
-            Version = "new",
-            Files =
-            [
-                CreateChunkedFileEntry("data.bin", contents, 4)
-            ],
-            TotalSize = contents.Length
-        };
-        var storage = new WrongStreamedHashChunkCloudStorageService(contents);
-        var service = new DownloadService(storage);
-        var completed = false;
-        Exception? failed = null;
-        service.DownloadCompleted += (_, _) => completed = true;
-        service.DownloadFailed += (_, ex) => failed = ex;
-
-        await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
-
-        Assert.True(completed);
-        Assert.Null(failed);
-        Assert.Equal(12, storage.ChunkAttempts);
-        Assert.True(storage.FullDownloadCalled);
+        Assert.False(File.Exists(Path.Combine(_installPath, "data.bin")));
     }
 
     [Fact]
@@ -675,7 +683,7 @@ public sealed class DownloadServiceTests : IDisposable
             Files = [remoteFile],
             TotalSize = newContents.Length
         };
-        var storage = new CorruptPatchThenFullCloudStorageService(newContents);
+        var storage = new ChunkFailingCloudStorageService(newContents, failingChunkOffset: 10);
         var service = new DownloadService(storage);
         var progressEvents = new List<DownloadProgress>();
         var progressSync = new object();
@@ -689,7 +697,7 @@ public sealed class DownloadServiceTests : IDisposable
 
         await service.StartDownloadAsync(newManifest, _installPath, CancellationToken.None);
 
-        Assert.True(storage.FullDownloadCalled);
+        Assert.True(storage.DownloadFileCalled);
         Assert.Equal(newContents, await File.ReadAllBytesAsync(localPath));
         List<DownloadProgress> snapshot;
         lock (progressSync)
@@ -731,25 +739,6 @@ public sealed class DownloadServiceTests : IDisposable
         {
             Directory.Delete(_installPath, true);
         }
-    }
-
-    private async Task<IReadOnlyList<string>> WaitForChunkTempCountAsync(int expectedCount, TimeSpan timeout)
-    {
-        var stopwatch = Stopwatch.StartNew();
-        while (stopwatch.Elapsed < timeout)
-        {
-            var tempFiles = Directory.Exists(_installPath)
-                ? Directory.EnumerateFiles(_installPath, "*.chunks-*.tmp", SearchOption.AllDirectories).ToArray()
-                : [];
-            if (tempFiles.Length >= expectedCount)
-                return tempFiles;
-
-            await Task.Delay(25);
-        }
-
-        return Directory.Exists(_installPath)
-            ? Directory.EnumerateFiles(_installPath, "*.chunks-*.tmp", SearchOption.AllDirectories).ToArray()
-            : [];
     }
 
     private class FakeCloudStorageService : ICloudStorageService
@@ -810,6 +799,7 @@ public sealed class DownloadServiceTests : IDisposable
 
         public bool ProgressWasReportedBeforeDownload { get; private set; }
         public bool DownloadFileCalled { get; private set; }
+        public string LastDownloadPath { get; private set; } = string.Empty;
 
         public void MarkProgressReported()
         {
@@ -823,6 +813,7 @@ public sealed class DownloadServiceTests : IDisposable
             CancellationToken cancellationToken = default)
         {
             DownloadFileCalled = true;
+            LastDownloadPath = localPath;
             ProgressWasReportedBeforeDownload = _progressWasReported;
             var directory = Path.GetDirectoryName(localPath);
             if (!string.IsNullOrWhiteSpace(directory))
@@ -931,6 +922,19 @@ public sealed class DownloadServiceTests : IDisposable
             await _startedTransfers.Task.WaitAsync(timeout);
         }
 
+        public override async Task<string?> DownloadFileAsync(
+            string remotePath,
+            string localPath,
+            IProgress<DownloadProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (Interlocked.Increment(ref _startedTransfersCount) >= _startedTransferThreshold)
+                _startedTransfers.TrySetResult();
+
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return null;
+        }
+
         public override async Task<string?> DownloadChunkAsync(
             string remotePath,
             string localPath,
@@ -960,14 +964,25 @@ public sealed class DownloadServiceTests : IDisposable
         public bool DownloadFileCalled { get; private set; }
         public int MaxConcurrentChunks { get; private set; }
 
-        public override Task<string?> DownloadFileAsync(
+        public override async Task<string?> DownloadFileAsync(
             string remotePath,
             string localPath,
             IProgress<DownloadProgress>? progress = null,
             CancellationToken cancellationToken = default)
         {
             DownloadFileCalled = true;
-            throw new InvalidOperationException("Full file download should not be used for chunked full downloads.");
+            var directory = Path.GetDirectoryName(localPath);
+            if (!string.IsNullOrWhiteSpace(directory))
+                Directory.CreateDirectory(directory);
+
+            await File.WriteAllBytesAsync(localPath, _remoteContents, cancellationToken);
+            progress?.Report(new DownloadProgress
+            {
+                FileName = Path.GetFileName(remotePath),
+                BytesDownloaded = _remoteContents.Length,
+                TotalBytes = _remoteContents.Length
+            });
+            return null;
         }
 
         public override async Task<string?> DownloadChunkAsync(
@@ -1000,167 +1015,6 @@ public sealed class DownloadServiceTests : IDisposable
             {
                 Interlocked.Decrement(ref _activeChunks);
             }
-        }
-    }
-
-    private sealed class ShortChunkCloudStorageService : FakeCloudStorageService
-    {
-        private readonly byte[] _remoteContents;
-        private readonly long _corruptChunkOffset;
-
-        public ShortChunkCloudStorageService(byte[] remoteContents, long corruptChunkOffset)
-        {
-            _remoteContents = remoteContents;
-            _corruptChunkOffset = corruptChunkOffset;
-        }
-
-        public int CorruptChunkAttempts { get; private set; }
-
-        public override async Task<string?> DownloadChunkAsync(
-            string remotePath,
-            string localPath,
-            long offset,
-            long length,
-            CancellationToken cancellationToken = default,
-            IProgress<long>? progress = null)
-        {
-            var directory = Path.GetDirectoryName(localPath);
-            if (!string.IsNullOrWhiteSpace(directory))
-                Directory.CreateDirectory(directory);
-
-            // The corrupt chunk writes nothing (connection dropped mid-chunk); the file was already
-            // pre-sized, so its length still matches the manifest — only the content is wrong.
-            if (offset == _corruptChunkOffset)
-            {
-                CorruptChunkAttempts++;
-                progress?.Report(length);
-                return null;
-            }
-
-            await using var stream = new FileStream(localPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite);
-            stream.Seek(offset, SeekOrigin.Begin);
-            await stream.WriteAsync(_remoteContents.AsMemory((int)offset, (int)length), cancellationToken);
-            progress?.Report(length);
-            return null;
-        }
-
-        public override async Task<string?> DownloadFileAsync(
-            string remotePath,
-            string localPath,
-            IProgress<DownloadProgress>? progress = null,
-            CancellationToken cancellationToken = default)
-        {
-            // The stream fallback delivers the same corrupt content (right size, hole in the middle),
-            // simulating a source that is persistently bad rather than transiently flaky.
-            var directory = Path.GetDirectoryName(localPath);
-            if (!string.IsNullOrWhiteSpace(directory))
-                Directory.CreateDirectory(directory);
-
-            var corrupt = (byte[])_remoteContents.Clone();
-            Array.Clear(corrupt, (int)_corruptChunkOffset, 4);
-            await File.WriteAllBytesAsync(localPath, corrupt, cancellationToken);
-            // Honest source: reports the hash of the corrupt bytes it actually delivered, so
-            // the streamed-hash verification still detects the mismatch without a re-read.
-            return Convert.ToHexString(SHA256.HashData(corrupt)).ToLowerInvariant();
-        }
-    }
-
-    private sealed class TransientlyCorruptChunkCloudStorageService : FakeCloudStorageService
-    {
-        private readonly byte[] _remoteContents;
-        private readonly long _corruptChunkOffset;
-
-        public TransientlyCorruptChunkCloudStorageService(byte[] remoteContents, long corruptChunkOffset)
-        {
-            _remoteContents = remoteContents;
-            _corruptChunkOffset = corruptChunkOffset;
-        }
-
-        public int CorruptChunkAttempts { get; private set; }
-
-        public override async Task<string?> DownloadChunkAsync(
-            string remotePath,
-            string localPath,
-            long offset,
-            long length,
-            CancellationToken cancellationToken = default,
-            IProgress<long>? progress = null)
-        {
-            var directory = Path.GetDirectoryName(localPath);
-            if (!string.IsNullOrWhiteSpace(directory))
-                Directory.CreateDirectory(directory);
-
-            await using var stream = new FileStream(localPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite);
-            stream.Seek(offset, SeekOrigin.Begin);
-
-            // First attempt at the bad offset delivers garbage; the retry delivers correct bytes.
-            if (offset == _corruptChunkOffset && ++CorruptChunkAttempts == 1)
-            {
-                var garbage = new byte[length];
-                Array.Fill(garbage, (byte)'!');
-                await stream.WriteAsync(garbage, cancellationToken);
-            }
-            else
-            {
-                await stream.WriteAsync(_remoteContents.AsMemory((int)offset, (int)length), cancellationToken);
-            }
-
-            progress?.Report(length);
-            return null;
-        }
-    }
-
-    private sealed class WrongStreamedHashChunkCloudStorageService : FakeCloudStorageService
-    {
-        private readonly byte[] _remoteContents;
-
-        public WrongStreamedHashChunkCloudStorageService(byte[] remoteContents)
-        {
-            _remoteContents = remoteContents;
-        }
-
-        public int ChunkAttempts { get; private set; }
-        public bool FullDownloadCalled { get; private set; }
-
-        public override async Task<string?> DownloadChunkAsync(
-            string remotePath,
-            string localPath,
-            long offset,
-            long length,
-            CancellationToken cancellationToken = default,
-            IProgress<long>? progress = null)
-        {
-            ChunkAttempts++;
-            var directory = Path.GetDirectoryName(localPath);
-            if (!string.IsNullOrWhiteSpace(directory))
-                Directory.CreateDirectory(directory);
-
-            await using var stream = new FileStream(localPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite);
-            stream.Seek(offset, SeekOrigin.Begin);
-            await stream.WriteAsync(_remoteContents.AsMemory((int)offset, (int)length), cancellationToken);
-            progress?.Report(length);
-            return Sha256Hex(Encoding.ASCII.GetBytes("not-the-streamed-chunk"));
-        }
-
-        public override async Task<string?> DownloadFileAsync(
-            string remotePath,
-            string localPath,
-            IProgress<DownloadProgress>? progress = null,
-            CancellationToken cancellationToken = default)
-        {
-            FullDownloadCalled = true;
-            var directory = Path.GetDirectoryName(localPath);
-            if (!string.IsNullOrWhiteSpace(directory))
-                Directory.CreateDirectory(directory);
-
-            await File.WriteAllBytesAsync(localPath, _remoteContents, cancellationToken);
-            progress?.Report(new DownloadProgress
-            {
-                FileName = Path.GetFileName(remotePath),
-                BytesDownloaded = _remoteContents.Length,
-                TotalBytes = _remoteContents.Length
-            });
-            return Sha256Hex(_remoteContents);
         }
     }
 
@@ -1221,35 +1075,13 @@ public sealed class DownloadServiceTests : IDisposable
         }
     }
 
-    private sealed class CorruptPatchThenFullCloudStorageService : FakeCloudStorageService
+    private sealed class SlowTailChunkCloudStorageService : FakeCloudStorageService
     {
         private readonly byte[] _remoteContents;
 
-        public CorruptPatchThenFullCloudStorageService(byte[] remoteContents)
+        public SlowTailChunkCloudStorageService(byte[] remoteContents)
         {
             _remoteContents = remoteContents;
-        }
-
-        public bool FullDownloadCalled { get; private set; }
-
-        public override async Task<string?> DownloadChunkAsync(
-            string remotePath,
-            string localPath,
-            long offset,
-            long length,
-            CancellationToken cancellationToken = default,
-            IProgress<long>? progress = null)
-        {
-            var directory = Path.GetDirectoryName(localPath);
-            if (!string.IsNullOrWhiteSpace(directory))
-                Directory.CreateDirectory(directory);
-
-            var corrupt = Enumerable.Repeat((byte)'X', (int)length).ToArray();
-            await using var stream = new FileStream(localPath, FileMode.OpenOrCreate, FileAccess.Write, FileShare.ReadWrite);
-            stream.Seek(offset, SeekOrigin.Begin);
-            await stream.WriteAsync(corrupt, cancellationToken);
-            progress?.Report(length);
-            return null;
         }
 
         public override async Task<string?> DownloadFileAsync(
@@ -1258,15 +1090,6 @@ public sealed class DownloadServiceTests : IDisposable
             IProgress<DownloadProgress>? progress = null,
             CancellationToken cancellationToken = default)
         {
-            FullDownloadCalled = true;
-            await Task.Delay(150, cancellationToken);
-            progress?.Report(new DownloadProgress
-            {
-                FileName = Path.GetFileName(remotePath),
-                BytesDownloaded = _remoteContents.Length / 5,
-                TotalBytes = _remoteContents.Length
-            });
-
             var directory = Path.GetDirectoryName(localPath);
             if (!string.IsNullOrWhiteSpace(directory))
                 Directory.CreateDirectory(directory);
@@ -1275,20 +1098,17 @@ public sealed class DownloadServiceTests : IDisposable
             progress?.Report(new DownloadProgress
             {
                 FileName = Path.GetFileName(remotePath),
+                BytesDownloaded = _remoteContents.Length - 1,
+                TotalBytes = _remoteContents.Length
+            });
+            await Task.Delay(600, cancellationToken);
+            progress?.Report(new DownloadProgress
+            {
+                FileName = Path.GetFileName(remotePath),
                 BytesDownloaded = _remoteContents.Length,
                 TotalBytes = _remoteContents.Length
             });
-            return Convert.ToHexString(SHA256.HashData(_remoteContents)).ToLowerInvariant();
-        }
-    }
-
-    private sealed class SlowTailChunkCloudStorageService : FakeCloudStorageService
-    {
-        private readonly byte[] _remoteContents;
-
-        public SlowTailChunkCloudStorageService(byte[] remoteContents)
-        {
-            _remoteContents = remoteContents;
+            return null;
         }
 
         public override async Task<string?> DownloadChunkAsync(

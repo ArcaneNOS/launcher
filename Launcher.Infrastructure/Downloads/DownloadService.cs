@@ -17,6 +17,14 @@ public class DownloadService : IDownloadService
     private const string ClientConfigFileName = "Config.dat";
     private const int MinimumParallelDownloads = 8;
     private const int MaximumParallelDownloads = 32;
+    private static readonly HashSet<string> IntegrityCriticalFiles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Arcane.exe",
+        "EWSF.EWS",
+        "arcane_sdk_dll.dll",
+        "arcane-sdk-host.exe",
+        "arcane-crash-reporter.exe"
+    };
 
     private readonly ICloudStorageService _cloudStorage;
     private readonly ILogger<DownloadService> _logger;
@@ -275,53 +283,39 @@ public class DownloadService : IDownloadService
         SemaphoreSlim downloadLimiter,
         CancellationToken cancellationToken)
     {
+        var partialPath = BuildPartialDownloadPath(file, localPath);
+        DeleteStalePartialDownloads(localPath, partialPath);
+        if (TryGetLocalLength(partialPath, out var completedPartialLength) &&
+            completedPartialLength == file.Size)
+        {
+            if (await DownloadedFileMatchesRequiredHashAsync(file, partialPath, cancellationToken))
+            {
+                File.Move(partialPath, localPath, true);
+                return;
+            }
+
+            TryDelete(partialPath);
+        }
+
         var progress = new Progress<DownloadProgress>(p =>
         {
             progressAggregator.Report(operationIndex, file.Path, p.BytesDownloaded);
         });
 
-        var verifiedByChunkHashes = false;
-        string? streamedContentHash = null;
-        if (HasUsableChunks(file))
+        // A full file is one resumable HTTP stream. The legacy implementation expanded every
+        // file into 1 MiB ranges, turning a full install into thousands of requests. Ranges are
+        // retained only for delta-patching a file described by a trusted local manifest.
+        await DownloadFullFileStreamAsync(file, partialPath, progress, downloadLimiter, cancellationToken);
+
+        VerifyDownloadedFileSize(file, partialPath);
+        progressAggregator.ReportVerifying(operationIndex, file.Path);
+        if (!await DownloadedFileMatchesRequiredHashAsync(file, partialPath, cancellationToken))
         {
-            try
-            {
-                await DownloadChunkedFullFileAsync(
-                    file,
-                    localPath,
-                    operationIndex,
-                    progressAggregator,
-                    downloadLimiter,
-                    cancellationToken);
-                // Each chunk was hash-verified as it arrived (from the OS page cache, so no
-                // extra disk reads); a whole-file re-read would only repeat that work.
-                verifiedByChunkHashes = file.Chunks.All(chunk => IsTrustworthyHash(chunk.Hash));
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Parallel chunk download failed for {Path}; falling back to full file download", file.Path);
-                streamedContentHash = await DownloadFullFileStreamAsync(file, localPath, progress, downloadLimiter, cancellationToken);
-            }
-        }
-        else
-        {
-            streamedContentHash = await DownloadFullFileStreamAsync(file, localPath, progress, downloadLimiter, cancellationToken);
+            TryDelete(partialPath);
+            throw new InvalidDataException($"Downloaded file hash mismatch for {file.Path}.");
         }
 
-        VerifyDownloadedFileSize(file, localPath);
-        if (!verifiedByChunkHashes)
-        {
-            await VerifyDownloadedFileHashAsync(
-                file,
-                localPath,
-                streamedContentHash,
-                cancellationToken,
-                _ => progressAggregator.ReportVerifying(operationIndex, file.Path));
-        }
+        File.Move(partialPath, localPath, true);
     }
 
     private async Task<string?> DownloadFullFileStreamAsync(
@@ -351,115 +345,42 @@ public class DownloadService : IDownloadService
     {
         var localLength = new FileInfo(localPath).Length;
         if (localLength != file.Size)
+        {
+            TryDelete(localPath);
             throw new InvalidDataException(
                 $"Downloaded file size mismatch for {file.Path}: expected {file.Size}, got {localLength}");
-    }
-
-    /// <summary>
-    ///     Verifies that the freshly downloaded bytes hash to the value recorded in the manifest.
-    ///     Size alone is not enough: an interrupted download leaves a correctly-sized file full of
-    ///     zero-filled holes, which the game client then reads as a corrupt archive (EOutOfMemory).
-    ///     A corrupt file is deleted so it is re-downloaded on the next attempt instead of persisting.
-    /// </summary>
-    private async Task VerifyDownloadedFileHashAsync(
-        FileEntry file,
-        string localPath,
-        string? streamedContentHash,
-        CancellationToken cancellationToken,
-        Action<long>? onBytesHashed = null)
-    {
-        if (!IsTrustworthyHash(file.Hash))
-            return;
-
-        // The storage layer hashed the bytes while they streamed in; comparing that digest
-        // replaces the whole-file disk re-read. The re-read remains only as a fallback for
-        // sources that cannot vouch for what landed on disk.
-        var actualHash = streamedContentHash ??
-                         await ComputeFileSha256Async(localPath, cancellationToken, onBytesHashed);
-        if (actualHash.Equals(file.Hash, StringComparison.OrdinalIgnoreCase))
-            return;
-
-        _logger.LogWarning(
-            "Downloaded file {Path} is corrupt (hash {Actual} != expected {Expected}); deleting so it is re-fetched",
-            file.Path,
-            actualHash,
-            file.Hash);
-        TryDelete(localPath);
-        throw new InvalidDataException(
-            $"Downloaded file hash mismatch for {file.Path}: expected {file.Hash}, got {actualHash} " +
-            "(file was corrupt, most likely from an interrupted download)");
-    }
-
-    private const int ChunkVerifyAttempts = 3;
-
-    /// <summary>
-    ///     Downloads one chunk and verifies its SHA-256 against the manifest before accepting it.
-    ///     The chunk was just written, so the read-back is served from the OS page cache — no
-    ///     physical disk read even on HDDs. A corrupt chunk is re-downloaded alone instead of
-    ///     failing (or re-reading) the whole file.
-    /// </summary>
-    private async Task DownloadChunkWithVerificationAsync(
-        string remotePath,
-        string localPath,
-        ChunkInfo chunk,
-        string displayPath,
-        IProgress<long>? progress,
-        CancellationToken cancellationToken)
-    {
-        var verifiable = IsTrustworthyHash(chunk.Hash);
-        for (var attempt = 1; ; attempt++)
-        {
-            var streamedChunkHash = await _cloudStorage.DownloadChunkAsync(
-                remotePath,
-                localPath,
-                chunk.Offset,
-                chunk.Size,
-                cancellationToken,
-                progress);
-
-            if (!verifiable ||
-                ChunkHashMatches(streamedChunkHash, chunk.Hash) ||
-                streamedChunkHash is null && await ChunkMatchesHashAsync(localPath, chunk, cancellationToken))
-                return;
-
-            if (attempt >= ChunkVerifyAttempts)
-                throw new InvalidDataException(
-                    $"Chunk {chunk.Index} of {displayPath} failed hash verification after {ChunkVerifyAttempts} attempts " +
-                    "(bytes on disk do not match the manifest)");
-
-            _logger.LogWarning(
-                "Chunk {Index} of {Path} failed hash verification; re-downloading ({Attempt}/{MaxAttempts})",
-                chunk.Index,
-                displayPath,
-                attempt,
-                ChunkVerifyAttempts);
         }
     }
 
-    private static bool ChunkHashMatches(string? actualHash, string expectedHash)
-    {
-        return actualHash is not null &&
-               actualHash.Equals(expectedHash, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static async Task<bool> ChunkMatchesHashAsync(
-        string path,
+    /// <summary>
+    ///     Downloads one exact byte range. HTTPS authenticates the CDN response and the storage
+    ///     layer rejects short or non-206 responses. The explicit Repair action remains the
+    ///     exhaustive SHA-256 path for users who need a full integrity check.
+    /// </summary>
+    private async Task DownloadChunkAsync(
+        string remotePath,
+        string localPath,
         ChunkInfo chunk,
+        IProgress<long>? progress,
         CancellationToken cancellationToken)
     {
-        await using var stream = new FileStream(
-            path,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.ReadWrite,
-            bufferSize: 128 * 1024,
-            useAsync: true);
-        if (stream.Length < chunk.Offset + chunk.Size)
-            return false;
+        await _cloudStorage.DownloadChunkAsync(
+            remotePath,
+            localPath,
+            chunk.Offset,
+            chunk.Size,
+            cancellationToken,
+            progress);
+    }
 
-        stream.Seek(chunk.Offset, SeekOrigin.Begin);
-        var actual = await ComputeSha256Async(stream, chunk.Size, cancellationToken);
-        return actual.Equals(chunk.Hash, StringComparison.OrdinalIgnoreCase);
+    private static Task<bool> DownloadedFileMatchesRequiredHashAsync(
+        FileEntry file,
+        string localPath,
+        CancellationToken cancellationToken)
+    {
+        return RequiresContentValidation(file.Path)
+            ? LocalFileMatchesManifestHashAsync(localPath, file.Hash, cancellationToken)
+            : Task.FromResult(true);
     }
 
     private static bool IsTrustworthyHash(string? hash)
@@ -482,149 +403,25 @@ public class DownloadService : IDownloadService
         return IsTrustworthyHash(file.Hash) ? $"{path}?v={file.Hash.ToLowerInvariant()}" : path;
     }
 
-    private static async Task<string> ComputeFileSha256Async(
-        string path,
-        CancellationToken cancellationToken,
-        Action<long>? onBytesHashed = null)
+    private static string BuildPartialDownloadPath(FileEntry file, string localPath)
     {
-        await using var stream = new FileStream(
-            path,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            bufferSize: 1024 * 1024,
-            useAsync: true);
-        return await ComputeSha256Async(stream, stream.Length, cancellationToken, onBytesHashed);
+        var revision = IsTrustworthyHash(file.Hash)
+            ? file.Hash[..16].ToLowerInvariant()
+            : file.Size.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return $"{localPath}.arcane-{revision}.part";
     }
 
-    private static async Task<string> ComputeSha256Async(
-        Stream stream,
-        long length,
-        CancellationToken cancellationToken,
-        Action<long>? onBytesHashed = null)
+    private static void DeleteStalePartialDownloads(string localPath, string currentPartialPath)
     {
-        using var sha = SHA256.Create();
-        var buffer = new byte[(int)Math.Min(1024 * 1024, Math.Max(1L, length))];
-        var remaining = length;
-        long hashed = 0;
-        while (remaining > 0)
-        {
-            var toRead = (int)Math.Min(buffer.Length, remaining);
-            var read = await stream.ReadAsync(buffer.AsMemory(0, toRead), cancellationToken);
-            if (read == 0)
-                break;
-
-            sha.TransformBlock(buffer, 0, read, null, 0);
-            remaining -= read;
-            hashed += read;
-            onBytesHashed?.Invoke(hashed);
-        }
-
-        sha.TransformFinalBlock([], 0, 0);
-        return Convert.ToHexString(sha.Hash!).ToLowerInvariant();
-    }
-
-    private async Task DownloadChunkedFullFileAsync(
-        FileEntry file,
-        string localPath,
-        int operationIndex,
-        DownloadProgressAggregator progress,
-        SemaphoreSlim downloadLimiter,
-        CancellationToken cancellationToken)
-    {
-        var tempPath = $"{localPath}.chunks-{Guid.NewGuid():N}.tmp";
         var directory = Path.GetDirectoryName(localPath);
-        if (!string.IsNullOrWhiteSpace(directory))
-            Directory.CreateDirectory(directory);
+        if (string.IsNullOrWhiteSpace(directory) || !Directory.Exists(directory))
+            return;
 
-        try
+        var pattern = $"{Path.GetFileName(localPath)}.arcane-*.part";
+        foreach (var path in Directory.EnumerateFiles(directory, pattern, SearchOption.TopDirectoryOnly))
         {
-            await using (var initializer = new FileStream(
-                             tempPath,
-                             FileMode.Create,
-                             FileAccess.Write,
-                             FileShare.ReadWrite))
-            {
-                initializer.SetLength(file.Size);
-            }
-            long chunkDownloaded = 0;
-            long chunkTotalDownloaded = 0;
-            var chunkProgressBytes = new long[file.Chunks.Count];
-            var chunkProgressSync = new object();
-
-            void ReportChunkProgress(int chunkProgressIndex, long bytesDownloaded)
-            {
-                long currentDownloaded;
-                lock (chunkProgressSync)
-                {
-                    var previous = chunkProgressBytes[chunkProgressIndex];
-                    if (bytesDownloaded <= previous)
-                        return;
-
-                    chunkProgressBytes[chunkProgressIndex] = bytesDownloaded;
-                    chunkTotalDownloaded += bytesDownloaded - previous;
-                    currentDownloaded = chunkTotalDownloaded;
-                }
-
-                progress.Report(operationIndex, file.Path, currentDownloaded);
-            }
-
-            async Task DownloadChunkAsync(ChunkInfo chunk, int chunkProgressIndex)
-            {
-                // Pause takes effect between chunks: transfers already in flight finish,
-                // no new chunk starts until the download is resumed.
-                await WaitWhilePausedAsync(cancellationToken);
-                await downloadLimiter.WaitAsync(cancellationToken);
-                try
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    await DownloadChunkWithVerificationAsync(
-                        BuildRemotePath(file),
-                        tempPath,
-                        chunk,
-                        file.Path,
-                        new InlineProgress<long>(bytesDownloaded =>
-                            ReportChunkProgress(chunkProgressIndex, bytesDownloaded)),
-                        cancellationToken);
-
-                    var currentDownloaded = Interlocked.Add(ref chunkDownloaded, chunk.Size);
-                    progress.Report(operationIndex, file.Path, currentDownloaded);
-                }
-                finally
-                {
-                    downloadLimiter.Release();
-                }
-            }
-
-            var tasks = file.Chunks
-                .OrderBy(chunk => chunk.Offset)
-                .Select(DownloadChunkAsync)
-                .ToArray();
-            await Task.WhenAll(tasks);
-
-            // The size check and temp->final move (plus any antivirus scan the rename
-            // triggers) can take a while on big archives; keep the UI in finalizing state.
-            progress.ReportVerifying(operationIndex, file.Path);
-
-            var finalizeStopwatch = Stopwatch.StartNew();
-            var downloadedLength = new FileInfo(tempPath).Length;
-            if (downloadedLength != file.Size)
-                throw new InvalidDataException(
-                    $"Downloaded file size mismatch for {file.Path}: expected {file.Size}, got {downloadedLength}");
-
-            File.Move(tempPath, localPath, true);
-            if (finalizeStopwatch.ElapsedMilliseconds > 1000)
-            {
-                _logger.LogInformation(
-                    "Finalizing {Path} took {Seconds:0.0}s (size check + rename; antivirus scanning is the usual cause)",
-                    file.Path,
-                    finalizeStopwatch.Elapsed.TotalSeconds);
-            }
-        }
-        catch
-        {
-            TryDelete(tempPath);
-            throw;
+            if (!path.Equals(currentPartialPath, StringComparison.OrdinalIgnoreCase))
+                TryDelete(path);
         }
     }
 
@@ -732,11 +529,10 @@ public class DownloadService : IDownloadService
                 await downloadLimiter.WaitAsync(cancellationToken);
                 try
                 {
-                    await DownloadChunkWithVerificationAsync(
+                    await DownloadChunkAsync(
                         BuildRemotePath(remoteFile),
                         localPath,
                         chunk,
-                        remoteFile.Path,
                         new InlineProgress<long>(bytesDownloaded =>
                             ReportPatchProgress(chunkProgressIndex, bytesDownloaded)),
                         cancellationToken);
@@ -759,22 +555,8 @@ public class DownloadService : IDownloadService
                 throw new InvalidDataException(
                     $"Patched file size mismatch for {remoteFile.Path}: expected {remoteFile.Size}, got {patchedLength}");
 
-            // Changed chunks were already hash-verified as they arrived; a whole-file re-read is
-            // only needed when the manifest lacks per-chunk hashes (HDD users would feel it).
-            var changedChunksVerified = orderedChunks.All(chunk => IsTrustworthyHash(chunk.Hash));
-            if (!changedChunksVerified && IsTrustworthyHash(remoteFile.Hash))
-            {
-                var patchedHash = await ComputeFileSha256Async(localPath, cancellationToken);
-                if (!patchedHash.Equals(remoteFile.Hash, StringComparison.OrdinalIgnoreCase))
-                {
-                    _logger.LogWarning(
-                        "Patched file {Path} hash {Actual} != expected {Expected}; falling back to full download",
-                        remoteFile.Path,
-                        patchedHash,
-                        remoteFile.Hash);
-                    return false;
-                }
-            }
+            if (!await DownloadedFileMatchesRequiredHashAsync(remoteFile, localPath, cancellationToken))
+                throw new InvalidDataException($"Patched file hash mismatch for {remoteFile.Path}.");
 
             return true;
         }
@@ -816,22 +598,25 @@ public class DownloadService : IDownloadService
 
             FileEntry? localFile = null;
             localFiles?.TryGetValue(file.Path, out localFile);
-            if (localLength == file.Size)
+            if (localFile is null)
             {
-                if (localFile is not null &&
-                    IsSameManifestFile(localFile, file))
+                // Size cannot identify content. Without a trusted local manifest entry there is
+                // no safe way to reuse this file without hashing it, so fetch it through the fast
+                // full-stream path. Legacy launcher installs already persist manifest.json and
+                // therefore retain the zero-hash reuse path below.
+                operations.Add(DownloadOperation.Full(file));
+                continue;
+            }
+
+            if (localLength == file.Size && IsSameManifestFile(localFile, file))
+            {
+                if (!RequiresContentValidation(file.Path) ||
+                    await LocalFileMatchesManifestHashAsync(localPath, file.Hash, cancellationToken))
                 {
                     continue;
                 }
 
-                if (await ExistingFileMatchesRemoteHashAsync(file, localPath, cancellationToken))
-                    continue;
-            }
-
-            if (localFile is null &&
-                localLength == file.Size &&
-                await LocalFileMatchesRemoteHashAsync(localPath, file, cancellationToken))
-            {
+                operations.Add(DownloadOperation.Full(file));
                 continue;
             }
 
@@ -847,18 +632,33 @@ public class DownloadService : IDownloadService
         return operations;
     }
 
-    private static async Task<bool> LocalFileMatchesRemoteHashAsync(
-        string localPath,
-        FileEntry remoteFile,
+    private static bool IsClientConfigFile(string relativePath)
+    {
+        return relativePath.Replace('\\', '/').Equals(ClientConfigFileName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool RequiresContentValidation(string relativePath) =>
+        IntegrityCriticalFiles.Contains(relativePath.Replace('\\', '/'));
+
+    private static async Task<bool> LocalFileMatchesManifestHashAsync(
+        string path,
+        string expectedHash,
         CancellationToken cancellationToken)
     {
-        if (!IsTrustworthyHash(remoteFile.Hash))
+        if (expectedHash.Length != 64 || !expectedHash.All(Uri.IsHexDigit))
             return false;
 
         try
         {
-            var localHash = await ComputeFileSha256Async(localPath, cancellationToken);
-            return localHash.Equals(remoteFile.Hash, StringComparison.OrdinalIgnoreCase);
+            await using var stream = new FileStream(
+                path,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 1024 * 1024,
+                useAsync: true);
+            var hash = await SHA256.HashDataAsync(stream, cancellationToken);
+            return Convert.ToHexString(hash).Equals(expectedHash, StringComparison.OrdinalIgnoreCase);
         }
         catch (IOException)
         {
@@ -868,11 +668,6 @@ public class DownloadService : IDownloadService
         {
             return false;
         }
-    }
-
-    private static bool IsClientConfigFile(string relativePath)
-    {
-        return relativePath.Replace('\\', '/').Equals(ClientConfigFileName, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool TryCreatePatchOperation(
@@ -934,29 +729,6 @@ public class DownloadService : IDownloadService
     {
         return localFile.Size == remoteFile.Size &&
                localFile.Hash.Equals(remoteFile.Hash, StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static async Task<bool> ExistingFileMatchesRemoteHashAsync(
-        FileEntry remoteFile,
-        string localPath,
-        CancellationToken cancellationToken)
-    {
-        if (!IsTrustworthyHash(remoteFile.Hash))
-            return false;
-
-        try
-        {
-            var actualHash = await ComputeFileSha256Async(localPath, cancellationToken);
-            return actualHash.Equals(remoteFile.Hash, StringComparison.OrdinalIgnoreCase);
-        }
-        catch (IOException)
-        {
-            return false;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return false;
-        }
     }
 
     private static bool HasUsableChunks(FileEntry file)
@@ -1055,9 +827,8 @@ public class DownloadService : IDownloadService
         }
 
         /// <summary>
-        ///     Keep-alive while a downloaded file is being hash-verified: all of its bytes are
-        ///     on disk but the disk re-read takes time. Reported as finalizing so the UI shows
-        ///     activity instead of a stale file name and speed.
+        ///     Marks the short atomic-replace phase after all network bytes have arrived so the
+        ///     UI does not display a stale transfer speed while the filesystem finalizes the file.
         /// </summary>
         public void ReportVerifying(int operationIndex, string fileName)
         {

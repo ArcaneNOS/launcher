@@ -142,8 +142,8 @@ public partial class App : System.Windows.Application
             })
             .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
             {
-                // CdnCloudStorage requests HTTP/2, so all parallel chunk transfers multiplex
-                // over a couple of connections. The caps below only bite on the HTTP/1.1
+                // CdnCloudStorage requests HTTP/2, so parallel full-file and delta-range transfers
+                // multiplex over a couple of connections. The caps below only bite on the HTTP/1.1
                 // fallback (e.g. an antivirus TLS proxy without h2): without them, 32 workers
                 // churning through stall/watchdog retries have exhausted players' NAT tables
                 // and ephemeral ports badly enough that only a reboot recovered.

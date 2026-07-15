@@ -1399,6 +1399,13 @@ public sealed class HomeViewModelTests
             IProgress<DownloadProgress>? progress = null,
             CancellationToken cancellationToken = default)
         {
+            progress?.Report(new DownloadProgress
+            {
+                FileName = Path.GetFileName(remotePath),
+                BytesDownloaded = 1,
+                TotalBytes = _contents.Length
+            });
+            ProgressWasReported.TrySetResult();
             await _releaseFailure.Task.WaitAsync(cancellationToken);
             throw new IOException("controlled repro fallback failure");
         }

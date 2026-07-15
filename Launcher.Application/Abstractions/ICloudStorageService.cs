@@ -8,10 +8,9 @@ public interface ICloudStorageService
     Task<GameManifest?> GetManifestAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
-    ///     Downloads a remote file to <paramref name="localPath" /> and returns the SHA-256
-    ///     (lowercase hex) of the resulting file content when the implementation computed it
-    ///     while streaming, or null when it cannot vouch for the bytes on disk. A returned
-    ///     hash lets callers verify integrity without re-reading the file.
+    ///     Downloads a remote file to <paramref name="localPath" />. The optional return value
+    ///     is retained for third-party storage adapters that already expose a digest; the Arcane
+    ///     CDN adapter returns null so the normal update path never hashes payload bytes.
     /// </summary>
     Task<string?> DownloadFileAsync(
         string remotePath,
@@ -20,10 +19,8 @@ public interface ICloudStorageService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    ///     Downloads one byte range into <paramref name="localPath" /> and returns the SHA-256
-    ///     (lowercase hex) of the streamed chunk when the implementation computed it while
-    ///     downloading. A returned hash lets callers verify chunk integrity without re-reading
-    ///     the chunk from disk.
+    ///     Downloads one exact byte range into <paramref name="localPath" />. The optional digest
+    ///     return is kept for adapter compatibility and is not required by the fast update path.
     /// </summary>
     Task<string?> DownloadChunkAsync(
         string remotePath,
