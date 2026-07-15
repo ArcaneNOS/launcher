@@ -15,7 +15,7 @@ const CACHE_SECONDS = 31536000;
 // Legacy launchers did not always append ?v=<manifest hash> for file downloads.
 // Keep their unversioned requests on a deploy-scoped cache key so an immutable
 // edge entry from a previous manifest cannot be served with the new manifest.
-const LEGACY_UNVERSIONED_VERSION = "legacy-20260708-nsgtd-bca5762a";
+const LEGACY_UNVERSIONED_VERSION = "legacy-20260715-sdk-6313c4bf";
 // The manifest changes on every publish, so it only gets a short edge TTL: players may see a
 // manifest up to a minute stale, but the edge absorbs the read traffic instead of B2.
 const MANIFEST_CACHE_SECONDS = 60;
