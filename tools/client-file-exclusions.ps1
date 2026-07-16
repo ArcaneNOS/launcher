@@ -81,6 +81,7 @@ function Test-ExcludedClientFile {
     if ($relative -match '(?i)^manifests($|/)') { return $true }
     if ($relative -notmatch '/' -and $name -match '(?i)\.NOS$' -and $name -notmatch '(?i)^NSipData\.NOS$' -and $Context.NostaleDataArchives.Contains($name)) { return $true }
     if ($ExcludeManifest -and $relative -ieq "manifest.json") { return $true }
+    if ($ExcludeManifest -and $relative -ieq "Config.dat") { return $true }
     if ($relative -ieq "NostaleEU.ini") { return $true }
     if ($relative -match '(?i)^runtimes/') { return $true }
     if ($relative -match '(?i)^CrashDumps/') { return $true }

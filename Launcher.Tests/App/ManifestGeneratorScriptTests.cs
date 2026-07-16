@@ -100,11 +100,14 @@ public sealed class ManifestGeneratorScriptTests : IDisposable
     }
 
     [Fact]
-    public async Task GenerateManifestScriptIncludesConfigDatForFirstInstall()
+    public async Task GenerateManifestScriptUsesPublicDefaultInsteadOfMutableLocalConfigDat()
     {
         Directory.CreateDirectory(_tempPath);
-        var payload = Encoding.ASCII.GetBytes("default config");
-        await File.WriteAllBytesAsync(Path.Combine(_tempPath, "Config.dat"), payload);
+        var localPayload = Encoding.ASCII.GetBytes("player config");
+        var defaultPayload = Encoding.ASCII.GetBytes("public default config");
+        var defaultConfigPath = Path.Combine(_tempPath, "default-config.dat");
+        await File.WriteAllBytesAsync(Path.Combine(_tempPath, "Config.dat"), localPayload);
+        await File.WriteAllBytesAsync(defaultConfigPath, defaultPayload);
 
         var result = RunPowerShellScript(
             Path.Combine(FindRepositoryRoot(), "tools", "generate-manifest.ps1"),
@@ -113,16 +116,19 @@ public sealed class ManifestGeneratorScriptTests : IDisposable
             "-Version",
             "test",
             "-ChunkSizeBytes",
-            "1048576");
+            "1048576",
+            "-DefaultConfigDatSource",
+            defaultConfigPath);
 
         Assert.Equal(0, result.ExitCode);
         var manifest = JsonSerializer.Deserialize<GameManifest>(
             await File.ReadAllTextAsync(Path.Combine(_tempPath, "manifest.json")));
 
-        var file = Assert.Single(manifest?.Files ?? []);
+        var file = Assert.Single(manifest?.Files ?? [], file => file.Path == "Config.dat");
         Assert.Equal("Config.dat", file.Path);
-        Assert.Equal(payload.Length, file.Size);
-        Assert.Equal(Sha256Hex(payload), file.Hash);
+        Assert.Equal(defaultPayload.Length, file.Size);
+        Assert.Equal(Sha256Hex(defaultPayload), file.Hash);
+        Assert.NotEqual(Sha256Hex(localPayload), file.Hash);
     }
 
     [Fact]
