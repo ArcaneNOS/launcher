@@ -600,10 +600,15 @@ public class DownloadService : IDownloadService
             localFiles?.TryGetValue(file.Path, out localFile);
             if (localFile is null)
             {
-                // Size cannot identify content. Without a trusted local manifest entry there is
-                // no safe way to reuse this file without hashing it, so fetch it through the fast
-                // full-stream path. Legacy launcher installs already persist manifest.json and
-                // therefore retain the zero-hash reuse path below.
+                // A failed initial install never reaches DownloadCompleted, so manifest.json is
+                // not saved even though many files may already be complete. Repair must hash and
+                // reuse those files; otherwise every click starts the whole install over.
+                if (localLength == file.Size &&
+                    await LocalFileMatchesManifestHashAsync(localPath, file.Hash, cancellationToken))
+                {
+                    continue;
+                }
+
                 operations.Add(DownloadOperation.Full(file));
                 continue;
             }
@@ -645,7 +650,7 @@ public class DownloadService : IDownloadService
         string expectedHash,
         CancellationToken cancellationToken)
     {
-        if (expectedHash.Length != 64 || !expectedHash.All(Uri.IsHexDigit))
+        if (!IsTrustworthyHash(expectedHash))
             return false;
 
         try

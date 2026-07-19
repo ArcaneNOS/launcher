@@ -224,6 +224,70 @@ public sealed class DownloadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StartDownloadAsyncSkipsVerifiedExistingFileWhenLocalManifestIsMissing()
+    {
+        Directory.CreateDirectory(_installPath);
+        var fileContents = Encoding.UTF8.GetBytes("payload");
+        var localPath = Path.Combine(_installPath, "NostaleData", "ms.pak");
+        Directory.CreateDirectory(Path.GetDirectoryName(localPath)!);
+        await File.WriteAllBytesAsync(localPath, fileContents);
+        var manifest = new GameManifest
+        {
+            Version = "new",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "NostaleData/ms.pak",
+                    Hash = Sha256Hex(fileContents),
+                    Size = fileContents.Length
+                }
+            ],
+            TotalSize = fileContents.Length
+        };
+        var storage = new RecordingCloudStorageService(fileContents);
+        var service = new DownloadService(storage);
+
+        await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
+
+        Assert.False(storage.DownloadFileCalled);
+        Assert.Equal(fileContents, await File.ReadAllBytesAsync(localPath));
+    }
+
+    [Fact]
+    public async Task StartDownloadAsyncContinuesRevisionPartialWhenLocalManifestIsMissing()
+    {
+        Directory.CreateDirectory(_installPath);
+        var contents = Encoding.UTF8.GetBytes("complete SDK payload");
+        var hash = Sha256Hex(contents);
+        var localPath = Path.Combine(_installPath, "arcane-sdk-host.exe");
+        var partialPath = $"{localPath}.arcane-{hash[..16]}.part";
+        await File.WriteAllBytesAsync(partialPath, contents[..5]);
+        var manifest = new GameManifest
+        {
+            Version = "new",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "arcane-sdk-host.exe",
+                    Hash = hash,
+                    Size = contents.Length
+                }
+            ],
+            TotalSize = contents.Length
+        };
+        var storage = new ResumingCloudStorageService(contents);
+        var service = new DownloadService(storage);
+
+        await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
+
+        Assert.Equal(5, storage.ExistingLengthAtDownload);
+        Assert.Equal(contents, await File.ReadAllBytesAsync(localPath));
+        Assert.False(File.Exists(partialPath));
+    }
+
+    [Fact]
     public async Task StartDownloadAsyncDoesNotOverwriteExistingConfigDat()
     {
         Directory.CreateDirectory(_installPath);
@@ -820,6 +884,49 @@ public sealed class DownloadServiceTests : IDisposable
                 Directory.CreateDirectory(directory);
 
             await File.WriteAllBytesAsync(localPath, _fileContents, cancellationToken);
+            return null;
+        }
+    }
+
+    private sealed class ResumingCloudStorageService : FakeCloudStorageService
+    {
+        private readonly byte[] _fileContents;
+
+        public ResumingCloudStorageService(byte[] fileContents)
+        {
+            _fileContents = fileContents;
+        }
+
+        public long ExistingLengthAtDownload { get; private set; }
+
+        public override async Task<string?> DownloadFileAsync(
+            string remotePath,
+            string localPath,
+            IProgress<DownloadProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            ExistingLengthAtDownload = File.Exists(localPath)
+                ? new FileInfo(localPath).Length
+                : 0;
+            var directory = Path.GetDirectoryName(localPath);
+            if (!string.IsNullOrWhiteSpace(directory))
+                Directory.CreateDirectory(directory);
+
+            await using var stream = new FileStream(
+                localPath,
+                FileMode.OpenOrCreate,
+                FileAccess.Write,
+                FileShare.None);
+            stream.Seek(ExistingLengthAtDownload, SeekOrigin.Begin);
+            await stream.WriteAsync(
+                _fileContents.AsMemory((int)ExistingLengthAtDownload),
+                cancellationToken);
+            progress?.Report(new DownloadProgress
+            {
+                FileName = Path.GetFileName(remotePath),
+                BytesDownloaded = _fileContents.Length,
+                TotalBytes = _fileContents.Length
+            });
             return null;
         }
     }

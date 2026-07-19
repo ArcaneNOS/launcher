@@ -208,6 +208,50 @@ public sealed class CdnCloudStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task DownloadFileAsyncDowngradesToHttp11AfterHttp2ProtocolResetAndResumesPartialBytes()
+    {
+        ClearStorageEnvironment();
+        Directory.CreateDirectory(_tempPath);
+        var destination = Path.Combine(_tempPath, "file.dat");
+        var requestCount = 0;
+        using var handler = new RecordingHandler(request =>
+        {
+            requestCount++;
+            if (requestCount == 1)
+            {
+                Assert.Equal(HttpVersion.Version20, request.Version);
+                Assert.Equal(HttpVersionPolicy.RequestVersionOrLower, request.VersionPolicy);
+                Assert.Null(request.Headers.Range);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new HttpProtocolResetContent(
+                        Encoding.UTF8.GetBytes("ab"),
+                        declaredLength: 5)
+                };
+            }
+
+            Assert.Equal(HttpVersion.Version11, request.Version);
+            Assert.Equal(HttpVersionPolicy.RequestVersionExact, request.VersionPolicy);
+            var range = Assert.Single(request.Headers.Range?.Ranges ?? []);
+            Assert.Equal(2, range.From);
+            Assert.Null(range.To);
+            var response = new HttpResponseMessage(HttpStatusCode.PartialContent)
+            {
+                Content = new ByteArrayContent(Encoding.UTF8.GetBytes("cde"))
+            };
+            response.Content.Headers.ContentRange = new ContentRangeHeaderValue(2, 4, 5);
+            return response;
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(httpClient);
+
+        await storage.DownloadFileAsync("client/file.dat", destination, cancellationToken: CancellationToken.None);
+
+        Assert.Equal("abcde", await File.ReadAllTextAsync(destination));
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
     public async Task DownloadFileAsyncRetriesAndResumesWhenResponseStreamStalls()
     {
         ClearStorageEnvironment();
@@ -881,6 +925,105 @@ public sealed class CdnCloudStorageTests : IDisposable
 
             await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
             return 0;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void SetLength(long value)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
+    }
+
+    private sealed class HttpProtocolResetContent : HttpContent
+    {
+        private readonly byte[] _bytesBeforeFailure;
+        private readonly long _declaredLength;
+
+        public HttpProtocolResetContent(byte[] bytesBeforeFailure, long declaredLength)
+        {
+            _bytesBeforeFailure = bytesBeforeFailure;
+            _declaredLength = declaredLength;
+            Headers.ContentLength = declaredLength;
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+        {
+            throw new NotSupportedException();
+        }
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = _declaredLength;
+            return true;
+        }
+
+        protected override Task<Stream> CreateContentReadStreamAsync()
+        {
+            return Task.FromResult<Stream>(new HttpProtocolResetStream(_bytesBeforeFailure));
+        }
+    }
+
+    private sealed class HttpProtocolResetStream : Stream
+    {
+        private readonly byte[] _bytesBeforeFailure;
+        private int _position;
+        private bool _failed;
+
+        public HttpProtocolResetStream(byte[] bytesBeforeFailure)
+        {
+            _bytesBeforeFailure = bytesBeforeFailure;
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => _bytesBeforeFailure.Length;
+
+        public override long Position
+        {
+            get => _position;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            throw new NotSupportedException();
+        }
+
+        public override ValueTask<int> ReadAsync(
+            Memory<byte> buffer,
+            CancellationToken cancellationToken = default)
+        {
+            if (_position < _bytesBeforeFailure.Length)
+            {
+                var read = Math.Min(buffer.Length, _bytesBeforeFailure.Length - _position);
+                _bytesBeforeFailure.AsMemory(_position, read).CopyTo(buffer);
+                _position += read;
+                return ValueTask.FromResult(read);
+            }
+
+            if (!_failed)
+            {
+                _failed = true;
+                throw new HttpIOException(
+                    HttpRequestError.HttpProtocolError,
+                    "The HTTP/2 server reset the stream. HTTP/2 error code 'INTERNAL_ERROR' (0x2). (HttpProtocolError)");
+            }
+
+            return ValueTask.FromResult(0);
         }
 
         public override long Seek(long offset, SeekOrigin origin)

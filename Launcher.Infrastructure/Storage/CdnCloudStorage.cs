@@ -75,11 +75,12 @@ public sealed class CdnCloudStorage : ICloudStorageService
     public async Task<GameManifest?> GetManifestAsync(CancellationToken cancellationToken = default)
     {
         var attempt = 1;
+        var preferHttp2 = true;
         while (true)
         {
             try
             {
-                return await FetchManifestOnceAsync(cancellationToken);
+                return await FetchManifestOnceAsync(preferHttp2, cancellationToken);
             }
             catch (OperationCanceledException)
             {
@@ -98,6 +99,13 @@ public sealed class CdnCloudStorage : ICloudStorageService
                 !cancellationToken.IsCancellationRequested &&
                 IsPrematureResponseException(ex))
             {
+                if (preferHttp2 && IsHttpProtocolException(ex))
+                {
+                    preferHttp2 = false;
+                    _logger.LogWarning(
+                        "CDN manifest request hit an HTTP/2 protocol error; retrying over HTTP/1.1.");
+                }
+
                 _logger.LogWarning(
                     ex,
                     "CDN manifest fetch failed; retrying ({Attempt}/{MaxAttempts})",
@@ -114,13 +122,15 @@ public sealed class CdnCloudStorage : ICloudStorageService
         }
     }
 
-    private async Task<GameManifest?> FetchManifestOnceAsync(CancellationToken cancellationToken)
+    private async Task<GameManifest?> FetchManifestOnceAsync(
+        bool preferHttp2,
+        CancellationToken cancellationToken)
     {
         const string manifestPath = "manifest.json";
         var headersTimeout = _responseHeadersTimeout < ManifestResponseHeadersTimeout
             ? _responseHeadersTimeout
             : ManifestResponseHeadersTimeout;
-        using var request = CreateRequest(HttpMethod.Get, manifestPath);
+        using var request = CreateRequest(HttpMethod.Get, manifestPath, preferHttp2);
         using var response = await SendWithHeadersTimeoutAsync(
             request,
             HttpCompletionOption.ResponseHeadersRead,
@@ -147,6 +157,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
 
         var throughputTrips = 0;
         var attempt = 1;
+        var preferHttp2 = true;
         while (attempt <= MaxDownloadAttempts)
         {
             var existingLength = GetExistingFileLength(localPath);
@@ -156,6 +167,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
                 using var response = await SendFileRequestAsync(
                     normalizedRemotePath,
                     existingLength,
+                    preferHttp2,
                     cancellationToken);
 
                 if (existingLength > 0 &&
@@ -166,6 +178,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
                     using var fullResponse = await SendFileRequestAsync(
                         normalizedRemotePath,
                         existingLength,
+                        preferHttp2,
                         cancellationToken);
 
                     await WriteDownloadResponseAsync(
@@ -206,6 +219,14 @@ public sealed class CdnCloudStorage : ICloudStorageService
             }
             catch (Exception ex) when (ShouldRetryDownload(ex, attempt, cancellationToken))
             {
+                if (preferHttp2 && IsHttpProtocolException(ex))
+                {
+                    preferHttp2 = false;
+                    _logger.LogWarning(
+                        "CDN file request for {Path} hit an HTTP/2 protocol error; retrying over HTTP/1.1.",
+                        remotePath);
+                }
+
                 _logger.LogWarning(
                     ex,
                     "CDN file download interrupted for {Path}; retrying from byte {Offset} ({Attempt}/{MaxAttempts})",
@@ -225,9 +246,10 @@ public sealed class CdnCloudStorage : ICloudStorageService
     private async Task<HttpResponseMessage> SendFileRequestAsync(
         string normalizedRemotePath,
         long existingLength,
+        bool preferHttp2,
         CancellationToken cancellationToken)
     {
-        using var request = CreateRequest(HttpMethod.Get, normalizedRemotePath);
+        using var request = CreateRequest(HttpMethod.Get, normalizedRemotePath, preferHttp2);
         if (existingLength > 0)
             request.Headers.Range = new RangeHeaderValue(existingLength, null);
 
@@ -370,6 +392,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
 
         var throughputTrips = 0;
         var attempt = 1;
+        var preferHttp2 = true;
         while (attempt <= MaxDownloadAttempts)
         {
             var minTransferRate = throughputTrips < MaxThroughputRetries ? _minTransferRateBytesPerSecond : 0;
@@ -382,6 +405,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
                     offset,
                     length,
                     minTransferRate,
+                    preferHttp2,
                     progress,
                     cancellationToken);
                 return null;
@@ -402,6 +426,16 @@ public sealed class CdnCloudStorage : ICloudStorageService
             }
             catch (Exception ex) when (ShouldRetryDownload(ex, attempt, cancellationToken))
             {
+                if (preferHttp2 && IsHttpProtocolException(ex))
+                {
+                    preferHttp2 = false;
+                    _logger.LogWarning(
+                        "CDN chunk request for {Path} at {Offset}+{Length} hit an HTTP/2 protocol error; retrying over HTTP/1.1.",
+                        remotePath,
+                        offset,
+                        length);
+                }
+
                 _logger.LogWarning(
                     ex,
                     "CDN chunk download interrupted for {Path} at {Offset}+{Length}; retrying ({Attempt}/{MaxAttempts})",
@@ -425,10 +459,11 @@ public sealed class CdnCloudStorage : ICloudStorageService
         long offset,
         long length,
         long minTransferRateBytesPerSecond,
+        bool preferHttp2,
         IProgress<long>? progress,
         CancellationToken cancellationToken)
     {
-        using var request = CreateRequest(HttpMethod.Get, normalizedRemotePath);
+        using var request = CreateRequest(HttpMethod.Get, normalizedRemotePath, preferHttp2);
         request.Headers.Range = new RangeHeaderValue(offset, offset + length - 1);
 
         using var response = await SendWithHeadersTimeoutAsync(
@@ -554,12 +589,24 @@ public sealed class CdnCloudStorage : ICloudStorageService
             if (current is TimeoutException)
                 return true;
 
-            var typeName = current.GetType().FullName;
-            if (typeName == "System.Net.Http.HttpIOException")
+            if (current is HttpIOException)
                 return true;
 
             if (current is IOException or HttpRequestException)
             {
+                if (current is HttpRequestException
+                    {
+                        HttpRequestError: HttpRequestError.ConnectionError
+                        or HttpRequestError.HttpProtocolError
+                        or HttpRequestError.InvalidResponse
+                        or HttpRequestError.NameResolutionError
+                        or HttpRequestError.ResponseEnded
+                        or HttpRequestError.VersionNegotiationError
+                    })
+                {
+                    return true;
+                }
+
                 if (current is HttpRequestException { StatusCode: { } statusCode } &&
                     IsTransientCdnStatus(statusCode))
                 {
@@ -572,6 +619,38 @@ public sealed class CdnCloudStorage : ICloudStorageService
                 {
                     return true;
                 }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsHttpProtocolException(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is HttpIOException
+                {
+                    HttpRequestError: HttpRequestError.HttpProtocolError
+                    or HttpRequestError.VersionNegotiationError
+                })
+            {
+                return true;
+            }
+
+            if (current is HttpRequestException
+                {
+                    HttpRequestError: HttpRequestError.HttpProtocolError
+                    or HttpRequestError.VersionNegotiationError
+                })
+            {
+                return true;
+            }
+
+            if (current.Message.Contains("HTTP/2", StringComparison.OrdinalIgnoreCase) &&
+                current.Message.Contains("protocol", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
             }
         }
 
@@ -675,14 +754,20 @@ public sealed class CdnCloudStorage : ICloudStorageService
     ///     a couple of connections instead of opening many HTTP/1.1 sockets, and an abandoned transfer
     ///     (stall/throughput watchdog) costs a stream reset instead of a killed TCP connection.
     ///     The connection churn of the 1.1 path has wedged players' NAT/AV network stacks hard
-    ///     enough that only a reboot recovered. Falls back to 1.1 when a middlebox can't do h2.
+    ///     enough that only a reboot recovered. Falls back to 1.1 when a middlebox can't do h2,
+    ///     and callers explicitly downgrade retries after an HTTP/2 protocol reset.
     /// </summary>
-    private static HttpRequestMessage CreateRequest(HttpMethod method, string path)
+    private static HttpRequestMessage CreateRequest(
+        HttpMethod method,
+        string path,
+        bool preferHttp2 = true)
     {
         return new HttpRequestMessage(method, path)
         {
-            Version = HttpVersion.Version20,
-            VersionPolicy = HttpVersionPolicy.RequestVersionOrLower,
+            Version = preferHttp2 ? HttpVersion.Version20 : HttpVersion.Version11,
+            VersionPolicy = preferHttp2
+                ? HttpVersionPolicy.RequestVersionOrLower
+                : HttpVersionPolicy.RequestVersionExact,
         };
     }
 
