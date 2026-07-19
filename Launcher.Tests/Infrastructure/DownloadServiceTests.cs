@@ -625,6 +625,55 @@ public sealed class DownloadServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task StartDownloadAsyncRetriesTransformedFullResponseAsExactRange()
+    {
+        var expectedContents = Enumerable.Range(0, 3580)
+            .Select(index => (byte)(index % 251))
+            .ToArray();
+        var transformedContents = expectedContents
+            .Concat(Enumerable.Repeat((byte)'X', 504))
+            .ToArray();
+        var storage = new TransformedFullResponseCloudStorageService(
+            transformedContents,
+            expectedContents);
+        var service = new DownloadService(storage);
+        var manifest = new GameManifest
+        {
+            Version = "field-regression",
+            Files =
+            [
+                new FileEntry
+                {
+                    Path = "NostaleData/TutorialData/CZ_t01_basicmove.html",
+                    Hash = Sha256Hex(expectedContents),
+                    Size = expectedContents.Length
+                }
+            ],
+            TotalSize = expectedContents.Length
+        };
+        var completed = false;
+        Exception? failed = null;
+        service.DownloadCompleted += (_, _) => completed = true;
+        service.DownloadFailed += (_, ex) => failed = ex;
+
+        await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
+
+        Assert.True(completed);
+        Assert.Null(failed);
+        Assert.Equal(1, storage.FullDownloadCount);
+        var range = Assert.Single(storage.DownloadedRanges);
+        Assert.Equal(0, range.Offset);
+        Assert.Equal(expectedContents.Length, range.Length);
+        Assert.Equal(
+            expectedContents,
+            await File.ReadAllBytesAsync(Path.Combine(
+                _installPath,
+                "NostaleData",
+                "TutorialData",
+                "CZ_t01_basicmove.html")));
+    }
+
+    [Fact]
     public async Task StartDownloadAsyncRejectsWrongFullFileLength()
     {
         Directory.CreateDirectory(_installPath);
@@ -884,6 +933,59 @@ public sealed class DownloadServiceTests : IDisposable
                 Directory.CreateDirectory(directory);
 
             await File.WriteAllBytesAsync(localPath, _fileContents, cancellationToken);
+            return null;
+        }
+    }
+
+    private sealed class TransformedFullResponseCloudStorageService : FakeCloudStorageService
+    {
+        private readonly byte[] _transformedContents;
+        private readonly byte[] _expectedContents;
+
+        public TransformedFullResponseCloudStorageService(
+            byte[] transformedContents,
+            byte[] expectedContents)
+        {
+            _transformedContents = transformedContents;
+            _expectedContents = expectedContents;
+        }
+
+        public int FullDownloadCount { get; private set; }
+        public List<(long Offset, long Length)> DownloadedRanges { get; } = [];
+
+        public override async Task<string?> DownloadFileAsync(
+            string remotePath,
+            string localPath,
+            IProgress<DownloadProgress>? progress = null,
+            CancellationToken cancellationToken = default)
+        {
+            FullDownloadCount++;
+            var directory = Path.GetDirectoryName(localPath);
+            if (!string.IsNullOrWhiteSpace(directory))
+                Directory.CreateDirectory(directory);
+
+            await File.WriteAllBytesAsync(localPath, _transformedContents, cancellationToken);
+            return null;
+        }
+
+        public override async Task<string?> DownloadChunkAsync(
+            string remotePath,
+            string localPath,
+            long offset,
+            long length,
+            CancellationToken cancellationToken = default,
+            IProgress<long>? progress = null)
+        {
+            DownloadedRanges.Add((offset, length));
+            Assert.Equal(0, offset);
+            Assert.Equal(_expectedContents.LongLength, length);
+
+            var directory = Path.GetDirectoryName(localPath);
+            if (!string.IsNullOrWhiteSpace(directory))
+                Directory.CreateDirectory(directory);
+
+            await File.WriteAllBytesAsync(localPath, _expectedContents, cancellationToken);
+            progress?.Report(length);
             return null;
         }
     }

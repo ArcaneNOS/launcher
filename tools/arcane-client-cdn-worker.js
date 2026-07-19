@@ -59,7 +59,7 @@ async function handleRequest(event) {
   if (useWorkerCache) {
     const cached = await cache.match(cacheKey);
     if (cached) {
-      return withHeaders(cached, { "X-Arcane-Cache": "HIT" }, request.method);
+      return withHeaders(cached, { "X-Arcane-Cache": "HIT" }, request.method, key);
     }
   }
 
@@ -107,14 +107,18 @@ async function handleRequest(event) {
   }
 
   const noClientCache = isManifest || hasRange;
-  const response = cacheableResponse(originResponse, noClientCache);
+  const response = cacheableResponse(originResponse, noClientCache, key);
 
   if (useWorkerCache && response.status === 200) {
     event.waitUntil(cache.put(cacheKey, response.clone()));
   }
 
   const cacheState = hasRange ? "RANGE-EDGE" : isManifest ? "MANIFEST-EDGE" : "MISS";
-  return withHeaders(response, { "X-Arcane-Cache": cacheState, "X-Arcane-B2-Cache": edgeStatus }, request.method);
+  return withHeaders(
+    response,
+    { "X-Arcane-Cache": cacheState, "X-Arcane-B2-Cache": edgeStatus },
+    request.method,
+    key);
 }
 
 async function primeFullObject(key, version, cacheTtl) {
@@ -173,6 +177,13 @@ function isManifestKey(key) {
     normalized === `${PREFIX}/launcher/releases/releases`;
 }
 
+function isGamePayloadKey(key) {
+  const normalized = key.toLowerCase();
+  return normalized.startsWith(`${PREFIX}/`) &&
+    normalized !== `${PREFIX}/manifest.json` &&
+    !normalized.startsWith(`${PREFIX}/launcher/`);
+}
+
 async function fetchFromB2(method, key, range, version, cacheTtl) {
   const encodedKey = encodeS3Key(key);
   const canonicalUri = `/${BUCKET}/${encodedKey}`;
@@ -215,7 +226,7 @@ async function fetchFromB2(method, key, range, version, cacheTtl) {
   });
 }
 
-function cacheableResponse(originResponse, noClientCache = false) {
+function cacheableResponse(originResponse, noClientCache = false, key = "") {
   const headers = new Headers(originResponse.headers);
   if (noClientCache) {
     headers.set("Cache-Control", "no-store, no-cache, must-revalidate");
@@ -230,14 +241,39 @@ function cacheableResponse(originResponse, noClientCache = false) {
   headers.set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS");
   headers.set("Accept-Ranges", "bytes");
   headers.delete("Set-Cookie");
+  applyGamePayloadHeaders(headers, key);
   return new Response(originResponse.body, { status: originResponse.status, statusText: originResponse.statusText, headers });
 }
 
-function withHeaders(response, extra, method) {
+function withHeaders(response, extra, method, key = "") {
   const headers = new Headers(response.headers);
   for (const [key, value] of Object.entries(corsHeaders(extra))) headers.set(key, value);
+  applyGamePayloadHeaders(headers, key);
   if (method === "HEAD") return new Response(null, { status: response.status, statusText: response.statusText, headers });
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
+function applyGamePayloadHeaders(headers, key) {
+  if (!isGamePayloadKey(key)) return;
+
+  headers.set("Content-Type", "application/octet-stream");
+  headers.set("Content-Disposition", "attachment");
+  headers.set("X-Content-Type-Options", "nosniff");
+  appendHeaderDirective(headers, "Cache-Control", "no-transform");
+  appendHeaderDirective(headers, "CDN-Cache-Control", "no-transform");
+  appendHeaderDirective(headers, "Cloudflare-CDN-Cache-Control", "no-transform");
+}
+
+function appendHeaderDirective(headers, name, directive) {
+  const current = headers.get(name);
+  if (!current) {
+    headers.set(name, directive);
+    return;
+  }
+
+  if (!current.split(",").some(value => value.trim().toLowerCase() === directive)) {
+    headers.set(name, `${current}, ${directive}`);
+  }
 }
 
 function corsHeaders(extra = {}) {

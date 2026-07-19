@@ -297,7 +297,7 @@ public class DownloadService : IDownloadService
             TryDelete(partialPath);
         }
 
-        var progress = new Progress<DownloadProgress>(p =>
+        var progress = new InlineProgress<DownloadProgress>(p =>
         {
             progressAggregator.Report(operationIndex, file.Path, p.BytesDownloaded);
         });
@@ -306,6 +306,34 @@ public class DownloadService : IDownloadService
         // file into 1 MiB ranges, turning a full install into thousands of requests. Ranges are
         // retained only for delta-patching a file described by a trusted local manifest.
         await DownloadFullFileStreamAsync(file, partialPath, progress, downloadLimiter, cancellationToken);
+
+        if (!TryGetLocalLength(partialPath, out var downloadedLength) ||
+            downloadedLength != file.Size)
+        {
+            _logger.LogWarning(
+                "Full CDN response for {Path} had the wrong size; expected {ExpectedSize}, got {ActualSize}. " +
+                "Discarding it and retrying once as the exact byte range 0-{LastByte}.",
+                file.Path,
+                file.Size,
+                downloadedLength,
+                Math.Max(0, file.Size - 1));
+            TryDelete(partialPath);
+
+            if (file.Size > 0)
+            {
+                await DownloadExactFileRangeAsync(
+                    file,
+                    partialPath,
+                    operationIndex,
+                    progressAggregator,
+                    downloadLimiter,
+                    cancellationToken);
+            }
+            else
+            {
+                await File.WriteAllBytesAsync(partialPath, [], cancellationToken);
+            }
+        }
 
         VerifyDownloadedFileSize(file, partialPath);
         progressAggregator.ReportVerifying(operationIndex, file.Path);
@@ -341,10 +369,37 @@ public class DownloadService : IDownloadService
         }
     }
 
+    private async Task DownloadExactFileRangeAsync(
+        FileEntry file,
+        string localPath,
+        int operationIndex,
+        DownloadProgressAggregator progressAggregator,
+        SemaphoreSlim downloadLimiter,
+        CancellationToken cancellationToken)
+    {
+        await WaitWhilePausedAsync(cancellationToken);
+        await downloadLimiter.WaitAsync(cancellationToken);
+        try
+        {
+            await _cloudStorage.DownloadChunkAsync(
+                BuildRemotePath(file),
+                localPath,
+                0,
+                file.Size,
+                cancellationToken,
+                new InlineProgress<long>(bytesDownloaded =>
+                    progressAggregator.Report(operationIndex, file.Path, bytesDownloaded)));
+        }
+        finally
+        {
+            downloadLimiter.Release();
+        }
+    }
+
     private static void VerifyDownloadedFileSize(FileEntry file, string localPath)
     {
-        var localLength = new FileInfo(localPath).Length;
-        if (localLength != file.Size)
+        if (!TryGetLocalLength(localPath, out var localLength) ||
+            localLength != file.Size)
         {
             TryDelete(localPath);
             throw new InvalidDataException(

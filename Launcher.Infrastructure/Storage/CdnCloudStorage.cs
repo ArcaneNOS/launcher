@@ -691,6 +691,13 @@ public sealed class CdnCloudStorage : ICloudStorageService
         if (contentRange?.From != expectedOffset || contentRange.To is null)
             return true;
 
+        if (contentRange.Length is not long totalLength ||
+            totalLength <= expectedOffset ||
+            contentRange.To.Value != totalLength - 1)
+        {
+            return true;
+        }
+
         var responseLength = contentRange.To.Value - expectedOffset + 1;
         if (responseLength <= 0)
             return true;
@@ -701,8 +708,7 @@ public sealed class CdnCloudStorage : ICloudStorageService
             return true;
         }
 
-        return contentRange.Length is long totalLength &&
-               contentRange.To.Value >= totalLength;
+        return false;
     }
 
     private static async Task CopyWithProgressAsync(
