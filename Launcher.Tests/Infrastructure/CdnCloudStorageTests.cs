@@ -167,6 +167,45 @@ public sealed class CdnCloudStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task DownloadFileAsyncRestartsWhenResumeResponseHasNoContentRange()
+    {
+        ClearStorageEnvironment();
+        Directory.CreateDirectory(_tempPath);
+        var destination = Path.Combine(_tempPath, "file.dat");
+        await File.WriteAllTextAsync(destination, "ab");
+        var requestCount = 0;
+        using var handler = new RecordingHandler(request =>
+        {
+            requestCount++;
+            if (requestCount == 1)
+            {
+                var range = Assert.Single(request.Headers.Range?.Ranges ?? []);
+                Assert.Equal(2, range.From);
+                Assert.Null(range.To);
+
+                var malformedResume = new HttpResponseMessage(HttpStatusCode.PartialContent)
+                {
+                    Content = new ByteArrayContent(Encoding.UTF8.GetBytes("abcde"))
+                };
+                return malformedResume;
+            }
+
+            Assert.Null(request.Headers.Range);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(Encoding.UTF8.GetBytes("abcde"))
+            };
+        });
+        using var httpClient = new HttpClient(handler) { BaseAddress = new Uri("https://cdn.arcanegn.com/") };
+        var storage = new CdnCloudStorage(httpClient);
+
+        await storage.DownloadFileAsync("client/file.dat", destination, cancellationToken: CancellationToken.None);
+
+        Assert.Equal("abcde", await File.ReadAllTextAsync(destination));
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
     public async Task DownloadFileAsyncRetriesPrematureResponseAndResumesPartialBytes()
     {
         ClearStorageEnvironment();

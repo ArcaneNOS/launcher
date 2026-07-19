@@ -171,8 +171,16 @@ public sealed class CdnCloudStorage : ICloudStorageService
                     cancellationToken);
 
                 if (existingLength > 0 &&
-                    IsRejectedResumeResponse(response.StatusCode))
+                    (IsRejectedResumeResponse(response.StatusCode) ||
+                     HasInvalidResumeContentRange(response, existingLength)))
                 {
+                    _logger.LogWarning(
+                        "CDN resume response for {Path} did not match byte {Offset}; restarting the full download. " +
+                        "Status: {StatusCode}; Content-Range: {ContentRange}",
+                        remotePath,
+                        existingLength,
+                        response.StatusCode,
+                        response.Content.Headers.ContentRange?.ToString() ?? "missing");
                     response.Dispose();
                     existingLength = 0;
                     using var fullResponse = await SendFileRequestAsync(
@@ -670,6 +678,31 @@ public sealed class CdnCloudStorage : ICloudStorageService
     private static bool IsRejectedResumeResponse(HttpStatusCode statusCode)
     {
         return statusCode is HttpStatusCode.RequestedRangeNotSatisfiable or HttpStatusCode.BadRequest;
+    }
+
+    private static bool HasInvalidResumeContentRange(
+        HttpResponseMessage response,
+        long expectedOffset)
+    {
+        if (response.StatusCode != HttpStatusCode.PartialContent)
+            return false;
+
+        var contentRange = response.Content.Headers.ContentRange;
+        if (contentRange?.From != expectedOffset || contentRange.To is null)
+            return true;
+
+        var responseLength = contentRange.To.Value - expectedOffset + 1;
+        if (responseLength <= 0)
+            return true;
+
+        if (response.Content.Headers.ContentLength is long contentLength &&
+            contentLength != responseLength)
+        {
+            return true;
+        }
+
+        return contentRange.Length is long totalLength &&
+               contentRange.To.Value >= totalLength;
     }
 
     private static async Task CopyWithProgressAsync(
