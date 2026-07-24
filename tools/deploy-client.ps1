@@ -137,12 +137,24 @@ function Wait-ForEdge {
 }
 
 function Get-RemoteJson([string]$Uri) {
-    # The CDN serves manifest.json as application/octet-stream, so
-    # Invoke-RestMethod hands back a raw string instead of parsing it. Fetch and
-    # convert explicitly, trimming the UTF-8 BOM that ConvertFrom-Json chokes on.
-    $response = Invoke-WebRequest -Uri $Uri -UseBasicParsing -TimeoutSec 120
-    $text = [System.Text.Encoding]::UTF8.GetString($response.Content).TrimStart([char]0xFEFF)
-    return $text | ConvertFrom-Json
+    # Download to a file and decode the bytes ourselves. Reading .Content
+    # directly depends on the response's content type in two ways that have both
+    # already broken this script: Invoke-RestMethod leaves octet-stream
+    # unparsed, and Invoke-WebRequest hands back a byte[] for octet-stream but a
+    # pre-decoded string for json - decoded with an encoding that turns the
+    # UTF-8 BOM into a literal "i>>?" that ConvertFrom-Json then rejects.
+    # Going via disk makes this independent of whatever the CDN advertises.
+    $temporary = [System.IO.Path]::GetTempFileName()
+    try {
+        Invoke-WebRequest -Uri $Uri -UseBasicParsing -TimeoutSec 120 -OutFile $temporary
+        $bytes = [System.IO.File]::ReadAllBytes($temporary)
+        $start = if ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { 3 } else { 0 }
+        $text = [System.Text.Encoding]::UTF8.GetString($bytes, $start, $bytes.Length - $start)
+        return $text | ConvertFrom-Json
+    }
+    finally {
+        Remove-Item -LiteralPath $temporary -Force -ErrorAction SilentlyContinue
+    }
 }
 
 try {
