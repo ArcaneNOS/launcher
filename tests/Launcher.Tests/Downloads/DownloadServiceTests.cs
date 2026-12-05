@@ -762,12 +762,17 @@ public sealed class DownloadServiceTests : IDisposable
             Files = files,
             TotalSize = files.Sum(file => file.Size)
         };
-        var storage = new ConcurrentFileCloudStorageService();
+        var storage = new ConcurrentFileCloudStorageService(files.Count);
         var service = new DownloadService(storage);
+        Exception? failure = null;
+        service.DownloadFailed += (_, error) => failure = error;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
 
-        await service.StartDownloadAsync(manifest, _installPath, CancellationToken.None);
+        await service.StartDownloadAsync(manifest, _installPath, timeout.Token);
 
-        Assert.True(storage.MaxConcurrentDownloads >= 8);
+        Assert.True(storage.AllDownloadsStarted, "Expected every file transfer to start before any could finish.");
+        Assert.Null(failure);
+        Assert.All(files, file => Assert.True(File.Exists(Path.Combine(_installPath, file.Path))));
     }
 
     [Fact]
@@ -1093,11 +1098,12 @@ public sealed class DownloadServiceTests : IDisposable
         }
     }
 
-    private sealed class ConcurrentFileCloudStorageService : FakeCloudStorageService
+    private sealed class ConcurrentFileCloudStorageService(int expectedDownloads) : FakeCloudStorageService
     {
-        private int _activeDownloads;
+        private readonly TaskCompletionSource _allStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _startedDownloads;
 
-        public int MaxConcurrentDownloads { get; private set; }
+        public bool AllDownloadsStarted => _allStarted.Task.IsCompletedSuccessfully;
 
         public override async Task<string?> DownloadFileAsync(
             string remotePath,
@@ -1105,28 +1111,22 @@ public sealed class DownloadServiceTests : IDisposable
             IProgress<DownloadProgress>? progress = null,
             CancellationToken cancellationToken = default)
         {
-            var active = Interlocked.Increment(ref _activeDownloads);
-            MaxConcurrentDownloads = Math.Max(MaxConcurrentDownloads, active);
-            try
-            {
-                await Task.Delay(25, cancellationToken);
-                var directory = Path.GetDirectoryName(localPath);
-                if (!string.IsNullOrWhiteSpace(directory))
-                    Directory.CreateDirectory(directory);
+            if (Interlocked.Increment(ref _startedDownloads) == expectedDownloads)
+                _allStarted.TrySetResult();
 
-                await File.WriteAllBytesAsync(localPath, [0], cancellationToken);
-                progress?.Report(new DownloadProgress
-                {
-                    FileName = Path.GetFileName(remotePath),
-                    BytesDownloaded = 1,
-                    TotalBytes = 1
-                });
-                return null;
-            }
-            finally
+            await _allStarted.Task.WaitAsync(cancellationToken);
+            var directory = Path.GetDirectoryName(localPath);
+            if (!string.IsNullOrWhiteSpace(directory))
+                Directory.CreateDirectory(directory);
+
+            await File.WriteAllBytesAsync(localPath, [0], cancellationToken);
+            progress?.Report(new DownloadProgress
             {
-                Interlocked.Decrement(ref _activeDownloads);
-            }
+                FileName = Path.GetFileName(remotePath),
+                BytesDownloaded = 1,
+                TotalBytes = 1
+            });
+            return null;
         }
     }
 
