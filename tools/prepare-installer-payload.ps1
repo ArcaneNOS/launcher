@@ -42,7 +42,7 @@ function Test-ArcaneInstallerPayloadExcluded {
 
     $name = $File.Name
     if ($name -ieq "NostaleEU.ini") { return $true }
-    if ($name -like "Launcher.*") { return $true }
+    if ($name -like "Launcher.*" -and $RelativePath -ine "launcher.config.json") { return $true }
     if ($name -like "*.pdb") { return $true }
     if ($name -like "*.tmp") { return $true }
     if ($name -like "*.dmp") { return $true }

@@ -24,7 +24,8 @@ public sealed class CredentialStoreTests : IDisposable
 
         Assert.NotNull(credentials);
         Assert.Equal("erwann", credentials.Username);
-        Assert.True(File.Exists(Path.Combine(paths.ArcaneLauncherFolder, ".credentials")));
+        Assert.True(File.Exists(Path.Combine(paths.ArcaneLauncherFolder, ".accounts")));
+        Assert.False(File.Exists(Path.Combine(paths.LegacyLauncherFolder, ".credentials")));
     }
 
     [Fact]
@@ -128,6 +129,47 @@ public sealed class CredentialStoreTests : IDisposable
         Assert.Null(credentials);
         Assert.False(File.Exists(legacyCredentialsPath));
         Assert.False(File.Exists(Path.Combine(paths.ArcaneLauncherFolder, ".credentials")));
+    }
+
+    [Fact]
+    public async Task ConcurrentSavesPreserveEveryAccountAcrossRestart()
+    {
+        var paths = new FakeAppDataPathProvider(_root);
+        var store = new CredentialStore(paths, new FakeProtector());
+        var accounts = Enumerable.Range(1, 16)
+            .Select(id => new SavedCredentials($"account:{id}", $"player{id}", "fixture", $"Player {id}", id)).ToArray();
+        await Task.WhenAll(accounts.Select(a => store.SaveAsync(a, true, CancellationToken.None)));
+
+        var reloaded = await new CredentialStore(paths, new FakeProtector()).LoadAllAsync(CancellationToken.None);
+        Assert.Equal(accounts.OrderBy(a => a.AccountId), reloaded.OrderBy(a => a.AccountId));
+        Assert.False(File.Exists(Path.Combine(paths.ArcaneLauncherFolder, ".credentials")));
+    }
+
+    [Fact]
+    public async Task ForgettingLastAccountPreventsLegacyReimport()
+    {
+        var paths = new FakeAppDataPathProvider(_root);
+        Directory.CreateDirectory(paths.ArcaneLauncherFolder);
+        await File.WriteAllTextAsync(Path.Combine(paths.ArcaneLauncherFolder, ".credentials"),
+            """{"Username":"player","Password":"fixture"}""");
+        var store = new CredentialStore(paths, new FakeProtector());
+        await store.RemoveAsync("username:player", CancellationToken.None);
+
+        Assert.False(store.HasSavedCredentials);
+        Assert.Empty(await new CredentialStore(paths, new FakeProtector()).LoadAllAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ReadFailurePreservesTheExistingVault()
+    {
+        var paths = new FakeAppDataPathProvider(_root);
+        Directory.CreateDirectory(paths.ArcaneLauncherFolder);
+        var vault = Path.Combine(paths.ArcaneLauncherFolder, ".accounts");
+        await File.WriteAllTextAsync(vault, "damaged");
+        var store = new CredentialStore(paths, new FakeProtector());
+
+        Assert.Empty(await store.LoadAllAsync(CancellationToken.None));
+        Assert.Equal("damaged", await File.ReadAllTextAsync(vault));
     }
 
     public void Dispose()

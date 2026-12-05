@@ -6,6 +6,7 @@ using System.Text.Json;
 using Launcher.Application.Abstractions;
 using Launcher.Domain.Downloads;
 using Launcher.Domain.Manifests;
+using Launcher.Infrastructure.Downloads;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -140,8 +141,10 @@ public sealed class CdnCloudStorage : ICloudStorageService
 
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         var manifest = await JsonSerializer.DeserializeAsync<GameManifest>(stream, cancellationToken: cancellationToken);
-        return manifest ?? throw new InvalidDataException(
-            $"CDN manifest response was empty at {GetRequestUri(response)}");
+        if (manifest is null)
+            throw new InvalidDataException($"CDN manifest response was empty at {GetRequestUri(response)}");
+        GameInstallFiles.ValidateManifest(manifest);
+        return manifest;
     }
 
     public async Task<string?> DownloadFileAsync(

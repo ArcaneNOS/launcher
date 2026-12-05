@@ -37,9 +37,11 @@ public interface ICredentialStore
         return SaveAsync(credentials.Username, credentials.Password, enableAutoLogin, cancellationToken);
     }
 
-    Task RemoveAsync(string accountId, CancellationToken cancellationToken)
+    async Task RemoveAsync(string accountId, CancellationToken cancellationToken)
     {
-        return ClearAsync(cancellationToken);
+        var stored = await LoadAsync(cancellationToken);
+        if (stored?.AccountId == accountId)
+            await ClearAsync(cancellationToken);
     }
 
     Task ClearAsync(CancellationToken cancellationToken);

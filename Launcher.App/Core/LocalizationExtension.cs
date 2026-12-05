@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Windows.Data;
 using System.Windows.Markup;
 using Launcher.Application.Abstractions;
-using Microsoft.Extensions.DependencyInjection;
 using WpfBinding = System.Windows.Data.Binding;
 
 namespace Launcher.App.Core;
@@ -31,13 +30,12 @@ public class LocExtension : MarkupExtension
             return "[NO KEY]";
 
         // At design time, return the key
-        if (App.Services == null)
+        if (System.Windows.Application.Current?.TryFindResource(typeof(LocalizationSource)) is not LocalizationSource source)
             return $"[{Key}]";
 
-        // Create a binding to the LocalizationSource singleton
         var binding = new WpfBinding($"[{Key}]")
         {
-            Source = LocalizationSource.Instance,
+            Source = source,
             Mode = BindingMode.OneWay
         };
 
@@ -46,71 +44,24 @@ public class LocExtension : MarkupExtension
 }
 
 /// <summary>
-///     Singleton source for localized strings that supports INotifyPropertyChanged.
-///     When the language changes, all bindings are automatically updated.
+///     Application resource shared by XAML bindings. A language change refreshes each indexed value.
 /// </summary>
-public class LocalizationSource : INotifyPropertyChanged
+public sealed class LocalizationSource : INotifyPropertyChanged, IDisposable
 {
-    private static LocalizationSource? _instance;
-    private ILocalizationService? _localizationService;
+    private readonly ILocalizationService _service;
 
-    private LocalizationSource()
+    public LocalizationSource(ILocalizationService service)
     {
+        _service = service;
+        _service.LanguageChanged += OnLanguageChanged;
     }
 
-    public static LocalizationSource Instance => _instance ??= new LocalizationSource();
-
-    public string this[string key]
-    {
-        get
-        {
-            EnsureService();
-            return _localizationService?.GetString(key) ?? $"[{key}]";
-        }
-    }
+    public string this[string key] => _service.GetString(key);
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    private void EnsureService()
-    {
-        if (_localizationService != null) return;
-
-        _localizationService = App.Services?.GetService<ILocalizationService>();
-        if (_localizationService != null)
-            _localizationService.LanguageChanged += OnLanguageChanged;
-    }
-
-    private void OnLanguageChanged(object? sender, EventArgs e)
-    {
-        // Notify that all indexed properties have changed
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item[]"));
+    private void OnLanguageChanged(object? sender, EventArgs e) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(WpfBinding.IndexerName));
-    }
-}
 
-/// <summary>
-///     Static accessor for localization in code-behind and ViewModels.
-/// </summary>
-public static class Loc
-{
-    private static ILocalizationService? _service;
-
-    public static ILocalizationService Service
-    {
-        get
-        {
-            _service ??= App.Services?.GetService<ILocalizationService>();
-            return _service!;
-        }
-    }
-
-    public static string Get(string key)
-    {
-        return Service?.GetString(key) ?? $"[{key}]";
-    }
-
-    public static string Get(string key, params object[] args)
-    {
-        return Service?.GetString(key, args) ?? $"[{key}]";
-    }
+    public void Dispose() => _service.LanguageChanged -= OnLanguageChanged;
 }

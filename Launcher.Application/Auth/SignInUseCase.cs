@@ -42,6 +42,7 @@ public sealed class SignInUseCase : ISignInUseCase
                             LauncherAccountProfile.CreateStableId(authResult.AccountId, username);
         var displayName = authResult.AccountName ?? username;
         var saveAccount = request.RememberMe || request.ForceRemember;
+        var legacyId = LauncherAccountProfile.CreateStableId(null, username);
 
         if (saveAccount)
         {
@@ -57,11 +58,15 @@ public sealed class SignInUseCase : ISignInUseCase
         }
         else
         {
-            await _credentialStore.ClearAsync(cancellationToken);
+            await _credentialStore.RemoveAsync(accountSlotId, cancellationToken);
+            if (legacyId != accountSlotId)
+                await _credentialStore.RemoveAsync(legacyId, cancellationToken);
         }
         var settings = await _settingsRepository.LoadAsync(cancellationToken);
         settings.LastUsername = displayName;
         settings.AutoLoginEnabled = saveAccount && !request.ForceRemember && (request.AutoLogin || request.RememberMe);
+        if (legacyId != accountSlotId)
+            settings.SavedAccounts.RemoveAll(account => account.Id == legacyId);
         if (saveAccount)
         {
             settings.SelectedAccountId = accountSlotId;

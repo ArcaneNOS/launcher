@@ -18,8 +18,6 @@ public sealed class SettingsRepositoryTests : IDisposable
         Assert.Equal(@"C:\Arcane", settings.InstallPath);
         Assert.True(settings.AutoUpdate);
         Assert.True(settings.GameUpdatesEnabled);
-        Assert.Equal("http://148.251.9.172:6000", settings.AuthServerUrl);
-        Assert.Equal("https://api.arcanegn.com", settings.NewsApiUrl);
     }
 
     [Fact]
@@ -102,24 +100,19 @@ public sealed class SettingsRepositoryTests : IDisposable
     }
 
     [Fact]
-    public async Task LoadNormalizesOldServerUrlsToProductionEndpoints()
+    public async Task LegacyNetworkFieldsAreIgnoredAndRemovedOnSave()
     {
         var paths = new FakeAppDataPathProvider(_root);
         Directory.CreateDirectory(paths.ArcaneLauncherFolder);
-        await File.WriteAllTextAsync(
-            Path.Combine(paths.ArcaneLauncherFolder, "settings.json"),
-            JsonSerializer.Serialize(new LauncherSettings
-            {
-                AuthServerUrl = "http://old-auth.example.invalid:6000",
-                NewsApiUrl = "http://old-news.example.invalid:5000"
-            }));
-
+        var path = Path.Combine(paths.ArcaneLauncherFolder, "settings.json");
+        await File.WriteAllTextAsync(path, """
+            {"authServerUrl":"http://old.example.invalid","newsApiUrl":"http://old.example.invalid","lastUsername":"player"}
+            """);
         var repository = new SettingsRepository(paths);
-
         var settings = await repository.LoadAsync(CancellationToken.None);
-
-        Assert.Equal("http://148.251.9.172:6000", settings.AuthServerUrl);
-        Assert.Equal("https://api.arcanegn.com", settings.NewsApiUrl);
+        Assert.Equal("player", settings.LastUsername);
+        await repository.SaveAsync(settings, CancellationToken.None);
+        Assert.DoesNotContain("old.example.invalid", await File.ReadAllTextAsync(path));
     }
 
     [Fact]

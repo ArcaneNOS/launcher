@@ -120,6 +120,22 @@ public sealed class SignInUseCaseTests
         Assert.Equal(7, account.LinkedOwnerAccountId);
     }
 
+    [Fact]
+    public async Task UnrememberedLoginPreservesOtherSavedAccounts()
+    {
+        var credentials = new FakeCredentialStore();
+        await credentials.SaveAsync("first", "fixture", true, CancellationToken.None);
+        var settings = new FakeSettingsRepository();
+        settings.Current.SavedAccounts.Add(LauncherAccountProfile.FromCredentials("username:first", "first", "First", null));
+        var signIn = new SignInUseCase(new FakeAuthGateway(AuthResult.Successful("session", "Second", 2)), credentials, settings);
+
+        var result = await signIn.ExecuteAsync(new SignInRequest("second", "fixture", false, false));
+
+        Assert.True(result.Success);
+        Assert.Equal("first", credentials.Saved?.Credentials.Username);
+        Assert.Equal("username:first", Assert.Single(settings.Current.SavedAccounts).Id);
+    }
+
     private sealed class FakeAuthGateway : IAuthGateway
     {
         private readonly AuthResult _result;
@@ -148,7 +164,7 @@ public sealed class SignInUseCaseTests
 
         public Task<SavedCredentials?> LoadAsync(CancellationToken cancellationToken)
         {
-            return Task.FromResult<SavedCredentials?>(null);
+            return Task.FromResult(Saved?.Credentials);
         }
 
         public Task SaveAsync(string username, string password, bool enableAutoLogin, CancellationToken cancellationToken)

@@ -42,6 +42,7 @@
         $env:ARCANE_B2_ACCESS_KEY_ID     = "<keyId>"
         $env:ARCANE_B2_SECRET_ACCESS_KEY = "<applicationKey>"
         $env:CLOUDFLARE_API_TOKEN        = "<token>"   # optional; purge skipped without it
+        $env:CLOUDFLARE_ZONE_ID          = "<zone ID>" # required when purging
 
 .PARAMETER Upload
     Files to publish, as RemotePath=LocalFile. RemotePath is relative to
@@ -168,6 +169,9 @@ try {
                  "ARCANE_B2_ACCESS_KEY_ID", "ARCANE_B2_SECRET_ACCESS_KEY") |
                Where-Object { [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($_)) }
     if ($missing) { Fail ("Missing environment variables: " + ($missing -join ", ")) }
+    if (-not $SkipPurge -and $env:CLOUDFLARE_API_TOKEN -and $ZoneId -notmatch '^[0-9a-fA-F]{32}$') {
+        Fail "Set CLOUDFLARE_ZONE_ID to the 32-character zone ID before requesting a cache purge."
+    }
 
     $pairs = @{}
     foreach ($item in $Upload) {

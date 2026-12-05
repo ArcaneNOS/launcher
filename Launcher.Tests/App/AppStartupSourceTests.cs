@@ -22,7 +22,8 @@ public sealed class AppStartupSourceTests
         Assert.Contains("Launcher infrastructure identity", appSource);
         Assert.Contains("Environment.ProcessPath", appSource);
         Assert.Contains("FileVersionInfo.GetVersionInfo", appSource);
-        Assert.Contains("typeof(CdnCloudStorage).Assembly.Location", appSource);
+        Assert.Contains("typeof(CdnCloudStorage).Assembly", appSource);
+        Assert.Contains("ManifestModule.ModuleVersionId", appSource);
     }
 
     [Fact]

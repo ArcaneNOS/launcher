@@ -1,14 +1,13 @@
 using System.Net;
-using Launcher.Application.Abstractions;
-using Launcher.Domain.Settings;
 using Launcher.Infrastructure.News;
 using Launcher.Infrastructure.Settings;
-using Microsoft.Extensions.Http;
 
 namespace Launcher.Tests.Infrastructure;
 
 public sealed class NewsServiceTests
 {
+    private static readonly Uri ApiBase = new("https://news.example.test/");
+
     [Fact]
     public async Task FetchesStaticCdnManifestAndCachesIt()
     {
@@ -26,11 +25,7 @@ public sealed class NewsServiceTests
             }
             """);
         var service = new NewsService(
-            new FakeSettingsRepository(new LauncherSettings
-            {
-                NewsManifestUrl = "https://cdn.arcanegn.com/launcher/news/news.v1.json",
-                NewsApiUrl = "http://localhost:5000"
-            }),
+            new LauncherEndpoints(ApiBase, new Uri("https://cdn.arcanegn.com/launcher/news/news.v1.json")),
             new FakeHttpClientFactory(new HttpClient(handler)),
             paths);
 
@@ -61,11 +56,7 @@ public sealed class NewsServiceTests
             }
             """);
         var service = new NewsService(
-            new FakeSettingsRepository(new LauncherSettings
-            {
-                NewsManifestUrl = "https://cdn.arcanegn.com/launcher/news/news.v1.json",
-                NewsApiUrl = "http://localhost:5000"
-            }),
+            new LauncherEndpoints(ApiBase, new Uri("https://cdn.arcanegn.com/launcher/news/news.v1.json")),
             new FakeHttpClientFactory(new HttpClient(new StaticNewsHandler(HttpStatusCode.NotFound))),
             paths);
 
@@ -79,7 +70,7 @@ public sealed class NewsServiceTests
     public async Task ReturnsSampleArticlesWhenNoBackendEndpointResponds()
     {
         var service = new NewsService(
-            new FakeSettingsRepository(),
+            new LauncherEndpoints(ApiBase, null),
             new FakeHttpClientFactory(new HttpClient(new NotFoundHandler())),
             new FakeAppDataPathProvider());
 
@@ -95,52 +86,18 @@ public sealed class NewsServiceTests
     }
 
     [Fact]
-    public async Task UsesNewsApiUrlWithoutWaitingOnAuthServerFallback()
+    public async Task UsesConfiguredBackendWhenTheStaticFeedIsDisabled()
     {
         var handler = new CapturingNotFoundHandler();
         var service = new NewsService(
-            new FakeSettingsRepository(new LauncherSettings
-            {
-                NewsManifestUrl = string.Empty,
-                NewsApiUrl = "http://localhost:5000",
-                AuthServerUrl = "http://localhost:6000"
-            }),
+            new LauncherEndpoints(ApiBase, null),
             new FakeHttpClientFactory(new HttpClient(handler)),
             new FakeAppDataPathProvider());
 
         await service.GetLatestNewsAsync(4);
 
         Assert.Single(handler.RequestedHosts);
-        Assert.Equal("localhost:5000", handler.RequestedHosts[0]);
-    }
-
-    private sealed class FakeSettingsRepository : ISettingsRepository
-    {
-        private readonly LauncherSettings _settings;
-
-        public FakeSettingsRepository()
-            : this(new LauncherSettings
-            {
-                NewsApiUrl = "http://localhost:5000",
-                AuthServerUrl = "http://localhost:6000"
-            })
-        {
-        }
-
-        public FakeSettingsRepository(LauncherSettings settings)
-        {
-            _settings = settings;
-        }
-
-        public Task<LauncherSettings> LoadAsync(CancellationToken cancellationToken)
-        {
-            return Task.FromResult(_settings);
-        }
-
-        public Task SaveAsync(LauncherSettings settings, CancellationToken cancellationToken)
-        {
-            return Task.CompletedTask;
-        }
+        Assert.Equal("news.example.test", handler.RequestedHosts[0]);
     }
 
     private sealed class FakeHttpClientFactory : IHttpClientFactory

@@ -1,4 +1,5 @@
 using System.Net.Http;
+using System.Text;
 using System.Text.Json;
 using Launcher.Application.Abstractions;
 using Launcher.Domain.News;
@@ -12,14 +13,14 @@ public class NewsService : INewsService
 
     private readonly HttpClient _httpClient;
     private readonly IAppDataPathProvider _paths;
-    private readonly ISettingsRepository _settingsRepository;
+    private readonly LauncherEndpoints _endpoints;
 
     public NewsService(
-        ISettingsRepository settingsRepository,
+        LauncherEndpoints endpoints,
         IHttpClientFactory httpClientFactory,
         IAppDataPathProvider paths)
     {
-        _settingsRepository = settingsRepository;
+        _endpoints = endpoints;
         _paths = paths;
         _httpClient = httpClientFactory.CreateClient();
         _httpClient.Timeout = TimeSpan.FromSeconds(3);
@@ -28,52 +29,31 @@ public class NewsService : INewsService
     public async Task<IReadOnlyList<LatestNewsInfo>> GetLatestNewsAsync(int limit = 1)
     {
         var safeLimit = Math.Clamp(limit, 1, 50);
-        var settings = await _settingsRepository.LoadAsync(CancellationToken.None);
-        var manifestUrl = settings.NewsManifestUrl?.Trim();
-        var newsApiUrl = settings.NewsApiUrl?.Trim();
-        var authServerUrl = settings.AuthServerUrl?.Trim();
-
-        if (!string.IsNullOrWhiteSpace(manifestUrl))
+        var cachedNews = await TryGetCachedNewsAsync(safeLimit);
+        if (_endpoints.NewsManifest is { } manifest)
         {
-            var cachedNews = await TryGetCachedNewsAsync(safeLimit);
             if (cachedNews.Count > 0)
             {
-                _ = RefreshStaticNewsCacheInBackgroundAsync(manifestUrl, safeLimit);
+                _ = FetchNewsAsync(manifest, safeLimit);
                 return cachedNews;
             }
 
-            var manifestNews = await TryGetStaticNewsManifestAsync(manifestUrl, safeLimit);
+            var manifestNews = await FetchNewsAsync(manifest, safeLimit);
             if (manifestNews.Count > 0)
                 return manifestNews;
         }
 
-        var fallbackCachedNews = await TryGetCachedNewsAsync(safeLimit);
-        if (fallbackCachedNews.Count > 0)
-            return fallbackCachedNews;
-
-        var baseUrls = !string.IsNullOrWhiteSpace(newsApiUrl)
-            ? [newsApiUrl]
-            : new[] { authServerUrl }
-                .Where(s => !string.IsNullOrWhiteSpace(s))
-                .Distinct(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var baseUrl in baseUrls)
-        {
-            var news = await TryGetLatestNewsFromBaseUrlAsync(baseUrl!, safeLimit);
-            if (news.Count > 0)
-                return news;
-        }
-
-        return GetSampleArticles(safeLimit);
+        if (cachedNews.Count > 0)
+            return cachedNews;
+        var endpoint = new Uri(_endpoints.ApiBase, $"api/news/articles?limit={safeLimit}");
+        var news = await FetchNewsAsync(endpoint, safeLimit);
+        return news.Count > 0 ? news : GetSampleArticles(safeLimit);
     }
 
-    private async Task<IReadOnlyList<LatestNewsInfo>> TryGetStaticNewsManifestAsync(string manifestUrl, int limit)
+    private async Task<IReadOnlyList<LatestNewsInfo>> FetchNewsAsync(Uri endpoint, int limit)
     {
         try
         {
-            if (!Uri.TryCreate(manifestUrl, UriKind.Absolute, out var endpoint))
-                return Array.Empty<LatestNewsInfo>();
-
             using var response = await _httpClient.GetAsync(endpoint);
             if (!response.IsSuccessStatusCode)
                 return Array.Empty<LatestNewsInfo>();
@@ -85,42 +65,10 @@ public class NewsService : INewsService
 
             return articles;
         }
-        catch
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException)
         {
             return Array.Empty<LatestNewsInfo>();
         }
-    }
-
-    private async Task RefreshStaticNewsCacheInBackgroundAsync(string manifestUrl, int limit)
-    {
-        await TryGetStaticNewsManifestAsync(manifestUrl, limit);
-    }
-
-    private async Task<IReadOnlyList<LatestNewsInfo>> TryGetLatestNewsFromBaseUrlAsync(string baseUrl, int limit)
-    {
-        try
-        {
-            var endpoint = new Uri(new Uri(EnsureTrailingSlash(baseUrl)), $"api/news/articles?limit={limit}");
-            using var response = await _httpClient.GetAsync(endpoint);
-            if (!response.IsSuccessStatusCode)
-                return Array.Empty<LatestNewsInfo>();
-
-            var payload = await response.Content.ReadAsStringAsync();
-            var articles = ParseNewsPayload(payload, limit);
-            if (articles.Count > 0)
-                await WriteCacheAsync(payload);
-
-            return articles;
-        }
-        catch
-        {
-            return Array.Empty<LatestNewsInfo>();
-        }
-    }
-
-    private static string EnsureTrailingSlash(string value)
-    {
-        return value.EndsWith("/", StringComparison.Ordinal) ? value : $"{value}/";
     }
 
     private async Task<IReadOnlyList<LatestNewsInfo>> TryGetCachedNewsAsync(int limit)
@@ -131,10 +79,12 @@ public class NewsService : INewsService
             if (!File.Exists(cachePath))
                 return Array.Empty<LatestNewsInfo>();
 
-            var payload = await File.ReadAllTextAsync(cachePath);
+            await using var stream = AtomicFile.OpenRead(cachePath);
+            using var reader = new StreamReader(stream);
+            var payload = await reader.ReadToEndAsync();
             return ParseNewsPayload(payload, limit);
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return Array.Empty<LatestNewsInfo>();
         }
@@ -144,10 +94,9 @@ public class NewsService : INewsService
     {
         try
         {
-            Directory.CreateDirectory(_paths.ArcaneLauncherFolder);
-            await File.WriteAllTextAsync(GetCachePath(), payload);
+            await AtomicFile.WriteAsync(GetCachePath(), Encoding.UTF8.GetBytes(payload), CancellationToken.None);
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
         }
     }
@@ -163,7 +112,7 @@ public class NewsService : INewsService
         {
             var news = JsonSerializer.Deserialize<NewsListResponse>(payload, SerializerOptions);
             var articles = news?.Articles?
-                .Where(a => !string.IsNullOrWhiteSpace(a.Title))
+                .Where(a => !string.IsNullOrWhiteSpace(a?.Title))
                 .Take(limit)
                 .Select(a => new LatestNewsInfo
                 {
@@ -176,7 +125,7 @@ public class NewsService : INewsService
 
             return articles is { Count: > 0 } ? articles : Array.Empty<LatestNewsInfo>();
         }
-        catch
+        catch (JsonException)
         {
             return Array.Empty<LatestNewsInfo>();
         }

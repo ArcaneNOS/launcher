@@ -4,25 +4,26 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Launcher.Application.Abstractions;
 using Launcher.Application.Auth;
+using Launcher.Infrastructure.Settings;
 using Launcher.Infrastructure.SystemInfo;
 
 namespace Launcher.Infrastructure.Auth;
 
 public sealed class AuthGateway : IAuthGateway
 {
-    private readonly HttpClient _httpClient;
-    private readonly ISettingsRepository _settingsRepository;
+    private readonly IHttpClientFactory _clients;
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private readonly LauncherEndpoints _endpoints;
     private readonly HwidService _hwidService;
 
     public AuthGateway(
-        ISettingsRepository settingsRepository,
+        LauncherEndpoints endpoints,
         HwidService hwidService,
         IHttpClientFactory httpClientFactory)
     {
-        _settingsRepository = settingsRepository;
+        _endpoints = endpoints;
         _hwidService = hwidService;
-        _httpClient = httpClientFactory.CreateClient();
-        _httpClient.Timeout = TimeSpan.FromSeconds(30);
+        _clients = httpClientFactory;
     }
 
     public async Task<AuthResult> AuthenticateAsync(
@@ -32,10 +33,9 @@ public sealed class AuthGateway : IAuthGateway
     {
         try
         {
-            var settings = await _settingsRepository.LoadAsync(cancellationToken);
-            var authUrl = settings.AuthServerUrl.TrimEnd('/');
-            using var response = await _httpClient.PostAsJsonAsync(
-                $"{authUrl}/api/auth/login",
+            using var client = CreateClient();
+            using var response = await client.PostAsJsonAsync(
+                new Uri(_endpoints.ApiBase, "api/auth/login"),
                 new
                 {
                     Username = username,
@@ -46,7 +46,7 @@ public sealed class AuthGateway : IAuthGateway
                 },
                 cancellationToken);
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            var result = DeserializeAuthResponse(body);
+            var result = DeserializeResponse<AuthApiResponse>(body);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -80,49 +80,35 @@ public sealed class AuthGateway : IAuthGateway
         }
     }
 
-    public async Task<LinkedAccountResult> CreateLinkedAccountAsync(
-        string token,
-        string username,
-        CancellationToken cancellationToken)
+    public Task<LinkedAccountResult> CreateLinkedAccountAsync(
+        string token, string username, CancellationToken cancellationToken) =>
+        SendLinkedAccountRequestAsync("api/auth/linked-account", token, new { Username = username }, cancellationToken);
+
+    public Task<LinkedAccountResult> GetLinkedAccountAsync(string token, CancellationToken cancellationToken) =>
+        SendLinkedAccountRequestAsync("api/auth/linked-account/session", token, null, cancellationToken);
+
+    private async Task<LinkedAccountResult> SendLinkedAccountRequestAsync(
+        string route, string token, object? body, CancellationToken cancellationToken)
     {
         try
         {
-            var settings = await _settingsRepository.LoadAsync(cancellationToken);
-            var webApiUrl = string.IsNullOrWhiteSpace(settings.NewsApiUrl)
-                ? settings.AuthServerUrl.TrimEnd('/')
-                : settings.NewsApiUrl.TrimEnd('/');
-            using var request = new HttpRequestMessage(HttpMethod.Post, $"{webApiUrl}/api/auth/linked-account");
+            using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(_endpoints.ApiBase, route));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            request.Content = JsonContent.Create(new
-            {
-                Username = username
-            });
+            if (body is not null)
+                request.Content = JsonContent.Create(body);
 
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            var result = string.IsNullOrWhiteSpace(body)
-                ? null
-                : JsonSerializer.Deserialize<LinkedAccountApiResponse>(
-                    body,
-                    new JsonSerializerOptions(JsonSerializerDefaults.Web));
-            if (result == null)
-            {
-                if (response.StatusCode == HttpStatusCode.Unauthorized)
-                {
-                    return LinkedAccountResult.Failed(
-                        "Auth.SessionExpired",
-                        "Your session has expired. Please sign in again.");
-                }
-
-                return LinkedAccountResult.Failed("Auth.InvalidResponse", $"Invalid server response: {response.StatusCode}");
-            }
-
-            if (!response.IsSuccessStatusCode || !result.Success)
+            using var client = CreateClient();
+            using var response = await client.SendAsync(request, cancellationToken);
+            var result = DeserializeResponse<LinkedAccountApiResponse>(
+                await response.Content.ReadAsStringAsync(cancellationToken));
+            if (!response.IsSuccessStatusCode || result is { Success: false })
             {
                 return LinkedAccountResult.Failed(
                     MapLinkedAccountErrorCode(response.StatusCode, "Auth.LinkedAccountFailed"),
-                    result.Error ?? GetLinkedAccountFallbackError(response.StatusCode));
+                    result?.Error ?? GetLinkedAccountFallbackError(response.StatusCode));
             }
+            if (result is null)
+                return LinkedAccountResult.Failed("Auth.InvalidResponse", "Invalid linked account response.");
 
             if (string.IsNullOrWhiteSpace(result.Token) ||
                 string.IsNullOrWhiteSpace(result.Username) ||
@@ -146,80 +132,16 @@ public sealed class AuthGateway : IAuthGateway
         {
             return LinkedAccountResult.Failed("Auth.Timeout", "Connection timeout.");
         }
-        catch (JsonException ex)
-        {
-            return LinkedAccountResult.Failed("Auth.InvalidResponse", $"Invalid server response: {ex.Message}");
-        }
     }
 
-    public async Task<LinkedAccountResult> GetLinkedAccountAsync(
-        string token,
-        CancellationToken cancellationToken)
+    private HttpClient CreateClient()
     {
-        try
-        {
-            var settings = await _settingsRepository.LoadAsync(cancellationToken);
-            var webApiUrl = string.IsNullOrWhiteSpace(settings.NewsApiUrl)
-                ? settings.AuthServerUrl.TrimEnd('/')
-                : settings.NewsApiUrl.TrimEnd('/');
-            using var request = new HttpRequestMessage(HttpMethod.Post, $"{webApiUrl}/api/auth/linked-account/session");
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-
-            using var response = await _httpClient.SendAsync(request, cancellationToken);
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            var result = string.IsNullOrWhiteSpace(body)
-                ? null
-                : JsonSerializer.Deserialize<LinkedAccountApiResponse>(
-                    body,
-                    new JsonSerializerOptions(JsonSerializerDefaults.Web));
-            if (result == null)
-            {
-                if (response.StatusCode == HttpStatusCode.Unauthorized)
-                {
-                    return LinkedAccountResult.Failed(
-                        "Auth.SessionExpired",
-                        "Your session has expired. Please sign in again.");
-                }
-
-                return LinkedAccountResult.Failed("Auth.InvalidResponse", $"Invalid server response: {response.StatusCode}");
-            }
-
-            if (!response.IsSuccessStatusCode || !result.Success)
-            {
-                return LinkedAccountResult.Failed(
-                    MapLinkedAccountErrorCode(response.StatusCode, "Auth.LinkedAccountFailed"),
-                    result.Error ?? GetLinkedAccountFallbackError(response.StatusCode));
-            }
-
-            if (string.IsNullOrWhiteSpace(result.Token) ||
-                string.IsNullOrWhiteSpace(result.Username) ||
-                string.IsNullOrWhiteSpace(result.Password))
-            {
-                return LinkedAccountResult.Failed("Auth.InvalidResponse", "Linked account response is missing credentials.");
-            }
-
-            return LinkedAccountResult.Successful(
-                result.Token,
-                result.Username,
-                result.Password,
-                result.User?.AccountName ?? result.AccountName ?? result.Username,
-                result.User?.AccountId ?? result.AccountId);
-        }
-        catch (HttpRequestException ex)
-        {
-            return LinkedAccountResult.Failed("Auth.ConnectionFailed", $"Connection failed: {ex.Message}");
-        }
-        catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return LinkedAccountResult.Failed("Auth.Timeout", "Connection timeout.");
-        }
-        catch (JsonException ex)
-        {
-            return LinkedAccountResult.Failed("Auth.InvalidResponse", $"Invalid server response: {ex.Message}");
-        }
+        var client = _clients.CreateClient(nameof(LauncherEndpoints));
+        client.Timeout = TimeSpan.FromSeconds(30);
+        return client;
     }
 
-    private static AuthApiResponse? DeserializeAuthResponse(string body)
+    private static T? DeserializeResponse<T>(string body) where T : class
     {
         if (string.IsNullOrWhiteSpace(body))
         {
@@ -228,9 +150,7 @@ public sealed class AuthGateway : IAuthGateway
 
         try
         {
-            return JsonSerializer.Deserialize<AuthApiResponse>(
-                body,
-                new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            return JsonSerializer.Deserialize<T>(body, JsonOptions);
         }
         catch (JsonException)
         {

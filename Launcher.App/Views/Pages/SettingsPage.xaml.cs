@@ -1,14 +1,13 @@
 using System.Windows.Controls;
 using Launcher.Presentation.ViewModels;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Launcher.App.Views.Pages;
 
 public partial class SettingsPage : Page
 {
-    public SettingsPage()
+    public SettingsPage(SettingsViewModel viewModel)
     {
-        ViewModel = App.Services.GetRequiredService<SettingsViewModel>();
+        ViewModel = viewModel;
         DataContext = ViewModel;
 
         InitializeComponent();

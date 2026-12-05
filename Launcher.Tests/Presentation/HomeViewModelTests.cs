@@ -1677,9 +1677,6 @@ public sealed class HomeViewModelTests
                         LastUsedAt = account.LastUsedAt
                     })
                     .ToList(),
-                AuthServerUrl = settings.AuthServerUrl,
-                NewsApiUrl = settings.NewsApiUrl,
-                NewsManifestUrl = settings.NewsManifestUrl,
                 FullScreen = settings.FullScreen,
                 GraphicsMode = settings.GraphicsMode,
                 ScreenSize = settings.ScreenSize,

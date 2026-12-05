@@ -22,6 +22,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <None Update="launcher.config.json" CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Resource Include="app.ico" />
     <Resource Include="images\*.png" />
     <Resource Include="images\login\*.png" />

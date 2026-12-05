@@ -12,8 +12,6 @@ using Launcher.Domain;
 using Launcher.Domain.Game;
 using Launcher.Presentation.ViewModels;
 using Launcher.App.Views.Pages;
-using Launcher.App.Views.Windows;
-using Microsoft.Extensions.DependencyInjection;
 using Wpf.Ui;
 using Wpf.Ui.Controls;
 using Forms = System.Windows.Forms;
@@ -60,9 +58,13 @@ public partial class MainWindow : Window
     };
 
     private readonly ISnackbarService _snackbarService;
+    private readonly HomePage _homePage;
+    private readonly LoginDialog _loginDialog;
 
     public MainWindow(
         MainViewModel viewModel,
+        HomePage homePage,
+        LoginDialog loginDialog,
         IAutoSignInUseCase autoSignInUseCase,
         ISignOutUseCase signOutUseCase,
         IGameService gameService,
@@ -78,6 +80,8 @@ public partial class MainWindow : Window
         AuthenticationSession authenticationSession,
         GeneralSettingsOverlayViewModel generalSettingsOverlayViewModel)
     {
+        _homePage = homePage;
+        _loginDialog = loginDialog;
         ViewModel = viewModel;
         DataContext = ViewModel;
 
@@ -142,9 +146,8 @@ public partial class MainWindow : Window
         AccountUsernameText.Text = ResolveAccountDisplayName();
         await RefreshAccountDropdown();
 
-        var homePage = App.Services.GetRequiredService<HomePage>();
-        ConfigureHomePage(homePage);
-        RootFrame.Content = homePage;
+        ConfigureHomePage(_homePage);
+        RootFrame.Content = _homePage;
 
         // Initialize main ViewModel
         await ViewModel.InitializeCommand.ExecuteAsync(null);
@@ -215,29 +218,21 @@ public partial class MainWindow : Window
     {
         AccountButton.IsChecked = false;
         AccountArrowRotate.Angle = 0;
-        var previousToken = _authenticationSession.Token;
-        var previousUsername = _authenticationSession.Username;
-        var previousAccountId = _authenticationSession.AccountId;
-        var previousAccountNumericId = _authenticationSession.AccountNumericId;
+        var previous = _authenticationSession.Current;
 
-        var loginWindow = App.Services.GetRequiredService<LoginWindow>();
-        loginWindow.Owner = this;
-        loginWindow.SuppressAutoLogin = true;
-        loginWindow.ForceRememberAccount = true;
-
-        if (loginWindow.ShowDialog() != true)
+        if (!_loginDialog.Show(suppressAutoLogin: true, owner: this, rememberAccount: true))
             return;
 
         await _settingsState.LoadAsync();
-        if (preserveCurrentSession && !string.IsNullOrWhiteSpace(previousToken))
+        if (preserveCurrentSession && previous.IsAuthenticated)
         {
             _authenticationSession.Set(
-                previousToken,
-                previousUsername,
-                previousAccountId,
-                previousAccountNumericId);
-            _settingsState.Current.SelectedAccountId = previousAccountId;
-            _settingsState.Current.LastUsername = previousUsername;
+                previous.Token,
+                previous.Username,
+                previous.AccountId,
+                previous.AccountNumericId);
+            _settingsState.Current.SelectedAccountId = previous.AccountId;
+            _settingsState.Current.LastUsername = previous.Username;
             await _settingsState.SaveAsync();
             await _settingsState.LoadAsync();
         }
@@ -390,9 +385,7 @@ public partial class MainWindow : Window
         Hide();
         ShowInTaskbar = false;
 
-        var loginWindow = App.Services.GetRequiredService<LoginWindow>();
-        loginWindow.SuppressAutoLogin = true;
-        var isAuthenticated = loginWindow.ShowDialog() == true;
+        var isAuthenticated = _loginDialog.Show(suppressAutoLogin: true);
 
         if (!isAuthenticated)
         {

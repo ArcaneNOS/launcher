@@ -7,6 +7,7 @@ using Launcher.Domain.Downloads;
 using Launcher.Domain.Game;
 using Launcher.Domain.Manifests;
 using Launcher.Domain.Settings;
+using Launcher.Infrastructure.Downloads;
 using Launcher.Infrastructure.Gameforge;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -244,7 +245,7 @@ public class GameService : IGameService
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var localPath = Path.Combine(installPath, file.Path);
+                var localPath = GameInstallFiles.Resolve(installPath, file.Path);
 
                 if (IsClientConfigFile(file.Path) && File.Exists(localPath))
                 {
@@ -559,7 +560,7 @@ public class GameService : IGameService
         foreach (var file in manifest.Files)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var localPath = Path.Combine(installPath, file.Path);
+            var localPath = GameInstallFiles.Resolve(installPath, file.Path);
             if (IsClientConfigFile(file.Path) && File.Exists(localPath))
                 continue;
 

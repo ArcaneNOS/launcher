@@ -30,9 +30,10 @@ public class DownloadService : IDownloadService
     private readonly ILogger<DownloadService> _logger;
     private readonly ISettingsRepository? _settingsRepository;
 
-    private volatile CancellationTokenSource? _cancellationTokenSource;
+    private readonly object _downloadLock = new();
+    private CancellationTokenSource? _cancellationTokenSource;
+    private Task? _cancelCallbacks;
     private volatile TaskCompletionSource? _pauseGate;
-    private int _isDownloadingFlag;
 
     public DownloadService(
         ICloudStorageService cloudStorage,
@@ -48,7 +49,7 @@ public class DownloadService : IDownloadService
     public event EventHandler<string>? DownloadCompleted;
     public event EventHandler<Exception>? DownloadFailed;
 
-    public bool IsDownloading => Volatile.Read(ref _isDownloadingFlag) == 1;
+    public bool IsDownloading => Volatile.Read(ref _cancellationTokenSource) is not null;
     public DownloadProgress? CurrentProgress { get; private set; }
 
     public async Task StartDownloadAsync(
@@ -56,15 +57,19 @@ public class DownloadService : IDownloadService
         string destinationPath,
         CancellationToken cancellationToken = default)
     {
-        if (Interlocked.Exchange(ref _isDownloadingFlag, 1) == 1)
-            return;
-
-        _pauseGate = null;
-        _cancellationTokenSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        CancellationTokenSource source;
+        lock (_downloadLock)
+        {
+            if (_cancellationTokenSource is not null)
+                return;
+            _pauseGate = null;
+            source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            Volatile.Write(ref _cancellationTokenSource, source);
+        }
 
         try
         {
-            var downloadToken = _cancellationTokenSource.Token;
+            var downloadToken = source.Token;
             // Escape the caller's SynchronizationContext: launched from the UI thread, every
             // continuation of every parallel chunk stream would otherwise resume on the WPF
             // dispatcher, serializing all download I/O through the UI thread.
@@ -73,20 +78,33 @@ public class DownloadService : IDownloadService
         }
         catch (OperationCanceledException ex)
         {
-            _cancellationTokenSource.Cancel();
             _logger.LogInformation(ex, "Game download was cancelled");
             DownloadFailed?.Invoke(this, ex);
         }
         catch (Exception ex)
         {
-            _cancellationTokenSource.Cancel();
             _logger.LogError(ex, "Game download failed");
             DownloadFailed?.Invoke(this, ex);
         }
         finally
         {
-            Volatile.Write(ref _isDownloadingFlag, 0);
-            CurrentProgress = null;
+            Task? callbacks;
+            lock (_downloadLock)
+            {
+                CurrentProgress = null;
+                callbacks = _cancelCallbacks;
+                _cancelCallbacks = null;
+                Volatile.Write(ref _cancellationTokenSource, null);
+            }
+            try
+            {
+                if (callbacks is not null)
+                    await callbacks.ConfigureAwait(false);
+            }
+            finally
+            {
+                source.Dispose();
+            }
         }
     }
 
@@ -95,6 +113,7 @@ public class DownloadService : IDownloadService
         string destinationPath,
         CancellationToken downloadToken)
     {
+        GameInstallFiles.ValidateManifest(manifest);
         ReportProgress(new DownloadProgress
         {
             FileName = "Checking files",
@@ -140,7 +159,7 @@ public class DownloadService : IDownloadService
         foreach (var tempPath in Directory.EnumerateFiles(
                      destinationPath,
                      "*.chunks-*.tmp",
-                     SearchOption.AllDirectories))
+                     new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint }))
         {
             try
             {
@@ -190,9 +209,12 @@ public class DownloadService : IDownloadService
 
     public Task CancelDownloadAsync()
     {
-        _cancellationTokenSource?.Cancel();
-        Volatile.Write(ref _isDownloadingFlag, 0);
-        return Task.CompletedTask;
+        lock (_downloadLock)
+        {
+            if (_cancellationTokenSource is null)
+                return Task.CompletedTask;
+            return _cancelCallbacks ??= _cancellationTokenSource.CancelAsync();
+        }
     }
 
     private async Task ProcessOperationAsync(
@@ -207,7 +229,7 @@ public class DownloadService : IDownloadService
         await WaitWhilePausedAsync(cancellationToken);
 
         var file = operation.RemoteFile;
-        var localPath = Path.Combine(destinationPath, file.Path);
+        var localPath = GameInstallFiles.Resolve(destinationPath, file.Path);
 
         if (operation.Mode == DownloadMode.Patch &&
             operation.LocalFile is not null &&
@@ -284,6 +306,7 @@ public class DownloadService : IDownloadService
         CancellationToken cancellationToken)
     {
         var partialPath = BuildPartialDownloadPath(file, localPath);
+        GameInstallFiles.RejectLink(partialPath);
         DeleteStalePartialDownloads(localPath, partialPath);
         if (TryGetLocalLength(partialPath, out var completedPartialLength) &&
             completedPartialLength == file.Size)
@@ -454,7 +477,8 @@ public class DownloadService : IDownloadService
     /// </summary>
     private static string BuildRemotePath(FileEntry file)
     {
-        var path = $"client/{file.Path}";
+        var escaped = string.Join("/", file.Path.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString));
+        var path = $"client/{escaped}";
         return IsTrustworthyHash(file.Hash) ? $"{path}?v={file.Hash.ToLowerInvariant()}" : path;
     }
 
@@ -641,7 +665,7 @@ public class DownloadService : IDownloadService
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            var localPath = Path.Combine(destinationPath, file.Path);
+            var localPath = GameInstallFiles.Resolve(destinationPath, file.Path);
             if (IsClientConfigFile(file.Path) && File.Exists(localPath))
                 continue;
 

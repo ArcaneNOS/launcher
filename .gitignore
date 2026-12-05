@@ -66,3 +66,19 @@ nunit-*.xml
 
 # Rust
 target/
+
+# Local deployment configuration and key material
+launcher.config.json
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pub
+*.pfx
+*.p12
+*.snk
+*.cer
+*.crt
+.credentials
+.accounts

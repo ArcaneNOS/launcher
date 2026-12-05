@@ -13,6 +13,8 @@ param(
     [string]$DefaultConfigDatSource = "https://cdn.arcanegn.com/client/Config.dat"
 )
 
+$ErrorActionPreference = "Stop"
+
 Write-Host "Generating manifest for version $Version..." -ForegroundColor Cyan
 Write-Host "Scanning folder: $GameFolder"
 Write-Host ""
@@ -28,104 +30,79 @@ function ConvertTo-Sha256Hex {
     return ([System.BitConverter]::ToString($HashBytes) -replace "-", "").ToLowerInvariant()
 }
 
-function Get-FileChunks {
-    param(
-        [Parameter(Mandatory=$true)]
-        [string]$Path,
+function New-ManifestFileRecord {
+    param([string]$Path, [string]$RelativePath, [int]$ChunkSize)
 
-        [Parameter(Mandatory=$true)]
-        [int]$ChunkSize
-    )
-
-    $chunks = @()
-    $buffer = New-Object byte[] $ChunkSize
+    Write-Host "  Processing: $RelativePath"
     $stream = [System.IO.File]::OpenRead($Path)
-    $sha256 = [System.Security.Cryptography.SHA256]::Create()
-
+    $chunks = [System.Collections.Generic.List[object]]::new()
+    $wholeHash = [System.Security.Cryptography.SHA256]::Create()
+    $chunkHash = [System.Security.Cryptography.SHA256]::Create()
     try {
-        [int]$index = 0
+        $buffer = New-Object byte[] $ChunkSize
         [long]$offset = 0
-
-        while ($true) {
-            $read = $stream.Read($buffer, 0, $buffer.Length)
-            if ($read -le 0) {
-                break
+        do {
+            $count = 0
+            while ($count -lt $ChunkSize) {
+                $read = $stream.Read($buffer, $count, $ChunkSize - $count)
+                if ($read -eq 0) { break }
+                $count += $read
             }
-
-            $hash = $sha256.ComputeHash($buffer, 0, $read)
-            $chunks += @{
-                index = $index
-                offset = $offset
-                size = $read
-                hash = ConvertTo-Sha256Hex -HashBytes $hash
+            if ($count -gt 0) {
+                [void]$wholeHash.TransformBlock($buffer, 0, $count, $buffer, 0)
+                $chunks.Add(@{
+                    index = $chunks.Count
+                    offset = $offset
+                    size = $count
+                    hash = ConvertTo-Sha256Hex ($chunkHash.ComputeHash($buffer, 0, $count))
+                })
+                $offset += $count
             }
-
-            $index++
-            $offset += $read
+        } while ($count -eq $ChunkSize)
+        [void]$wholeHash.TransformFinalBlock($buffer, 0, 0)
+        return @{
+            path = $RelativePath
+            size = $offset
+            hash = ConvertTo-Sha256Hex $wholeHash.Hash
+            chunks = $chunks.ToArray()
         }
     }
     finally {
-        $sha256.Dispose()
+        $chunkHash.Dispose()
+        $wholeHash.Dispose()
         $stream.Dispose()
     }
-
-    return $chunks
 }
 
-function New-ManifestFileRecord {
-    param(
-        [Parameter(Mandatory=$true)]
-        [string]$Path,
-
-        [Parameter(Mandatory=$true)]
-        [string]$RelativePath,
-
-        [Parameter(Mandatory=$true)]
-        [int]$ChunkSize
-    )
-
-    Write-Host "  Processing: $RelativePath"
-
-    $file = Get-Item -LiteralPath $Path
-    $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLower()
-    $size = $file.Length
-    $chunks = @(Get-FileChunks -Path $file.FullName -ChunkSize $ChunkSize)
-
-    return [pscustomobject]@{
-        Size = $size
-        Entry = @{
-            path = $RelativePath
-            size = $size
-            hash = $hash
-            chunks = @($chunks)
-        }
-    }
+$files = [System.Collections.Generic.List[object]]::new()
+[long]$totalSize = 0
+$rootPath = (Get-Item -LiteralPath $GameFolder -ErrorAction Stop).FullName.TrimEnd('\', '/') + '\'
+$exclusionContext = New-ClientFileExclusionContext -GameFolder $rootPath
+$defaultSourcePath = $null
+if ($DefaultConfigDatSource -and [System.IO.File]::Exists($DefaultConfigDatSource)) {
+    $defaultSourcePath = (Get-Item -LiteralPath $DefaultConfigDatSource).FullName
 }
 
-$files = @()
-$totalSize = 0
-$exclusionContext = New-ClientFileExclusionContext -GameFolder $GameFolder
-
-Get-ChildItem -Path $GameFolder -Recurse -File | ForEach-Object {
-    $relativePath = $_.FullName.Substring($GameFolder.Length + 1).Replace('\', '/')
-    if (Test-ExcludedClientFile -File $_ -RelativePath $relativePath -Context $exclusionContext) {
+foreach ($file in Get-ChildItem -LiteralPath $rootPath -Recurse -File) {
+    $relativePath = $file.FullName.Substring($rootPath.Length).Replace('\', '/')
+    if ($file.FullName -eq $defaultSourcePath -or
+        (Test-ExcludedClientFile -File $file -RelativePath $relativePath -Context $exclusionContext)) {
         Write-Host "  Skipping: $relativePath" -ForegroundColor DarkGray
-        return
+        continue
     }
 
-    $record = New-ManifestFileRecord -Path $_.FullName -RelativePath $relativePath -ChunkSize $ChunkSizeBytes
-    $totalSize += $record.Size
-    $files += $record.Entry
+    $record = New-ManifestFileRecord -Path $file.FullName -RelativePath $relativePath -ChunkSize $ChunkSizeBytes
+    $totalSize += $record.size
+    $files.Add($record)
 }
 
-$hasConfigDat = @($files | Where-Object { $_.path -ieq "Config.dat" }).Count -gt 0
-if (-not $hasConfigDat -and -not [string]::IsNullOrWhiteSpace($DefaultConfigDatSource)) {
+if (-not [string]::IsNullOrWhiteSpace($DefaultConfigDatSource)) {
     $defaultConfigPath = $null
     $downloadedDefaultConfigPath = $null
 
     try {
-        if (Test-Path -LiteralPath $DefaultConfigDatSource -PathType Leaf) {
-            $defaultConfigPath = (Resolve-Path -LiteralPath $DefaultConfigDatSource).Path
+        if ($defaultSourcePath) {
+            $defaultConfigPath = $defaultSourcePath
         }
         else {
             $downloadedDefaultConfigPath = Join-Path ([System.IO.Path]::GetTempPath()) ("arcane-default-config-" + [Guid]::NewGuid().ToString("N") + ".dat")
@@ -136,7 +113,7 @@ if (-not $hasConfigDat -and -not [string]::IsNullOrWhiteSpace($DefaultConfigDatS
 
         $record = New-ManifestFileRecord -Path $defaultConfigPath -RelativePath "Config.dat" -ChunkSize $ChunkSizeBytes
         $totalSize += $record.Size
-        $files += $record.Entry
+        $files.Add($record)
     }
     finally {
         if ($downloadedDefaultConfigPath -and (Test-Path -LiteralPath $downloadedDefaultConfigPath)) {
@@ -150,7 +127,7 @@ $manifest = @{
     releaseDate = (Get-Date).ToString("o")
     patchNotes = $PatchNotes
     totalSize = $totalSize
-    files = $files
+    files = $files.ToArray()
 }
 
 $outputPath = Join-Path $GameFolder "manifest.json"

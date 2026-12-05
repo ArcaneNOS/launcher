@@ -31,15 +31,6 @@ public sealed class LauncherSettings
     [JsonPropertyName("lastUsername")] public string? LastUsername { get; set; }
     [JsonPropertyName("selectedAccountId")] public string? SelectedAccountId { get; set; }
     [JsonPropertyName("savedAccounts")] public List<LauncherAccountProfile> SavedAccounts { get; set; } = new();
-#if LOCALHOST
-    [JsonPropertyName("authServerUrl")] public string AuthServerUrl { get; set; } = "http://127.0.0.1:6000";
-    [JsonPropertyName("newsApiUrl")] public string NewsApiUrl { get; set; } = string.Empty;
-    [JsonPropertyName("newsManifestUrl")] public string NewsManifestUrl { get; set; } = string.Empty;
-#else
-    [JsonPropertyName("authServerUrl")] public string AuthServerUrl { get; set; } = "http://148.251.9.172:6000";
-    [JsonPropertyName("newsApiUrl")] public string NewsApiUrl { get; set; } = "https://api.arcanegn.com";
-    [JsonPropertyName("newsManifestUrl")] public string NewsManifestUrl { get; set; } = "https://cdn.arcanegn.com/launcher/news/news.v1.json";
-#endif
     [JsonPropertyName("fullScreen")] public bool FullScreen { get; set; }
     [JsonPropertyName("graphicsMode")] public string GraphicsMode { get; set; } = "DirectX";
     [JsonPropertyName("screenSize")] public string ScreenSize { get; set; } = "1024x768";

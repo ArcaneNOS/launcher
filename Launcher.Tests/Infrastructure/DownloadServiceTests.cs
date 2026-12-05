@@ -17,6 +17,49 @@ public sealed class DownloadServiceTests : IDisposable
 {
     private readonly string _installPath = Path.Combine(Path.GetTempPath(), "ArcaneDownloadTests", Guid.NewGuid().ToString("N"));
 
+    [Theory]
+    [InlineData("assets//icons.png")]
+    [InlineData("assets/../icons.png")]
+    [InlineData("launcher.config.json")]
+    [InlineData("aux.txt")]
+    public async Task RejectsInvalidManifestBeforeWritingGameFiles(string name)
+    {
+        var storage = new RecordingCloudStorageService([1]);
+        var service = new DownloadService(storage);
+        Exception? error = null;
+        service.DownloadFailed += (_, exception) => error = exception;
+        var manifest = new GameManifest { Files = [new FileEntry { Path = name, Size = 1 }] };
+
+        await service.StartDownloadAsync(manifest, _installPath);
+
+        Assert.IsType<InvalidDataException>(error);
+        Assert.False(storage.DownloadFileCalled);
+        Assert.False(Directory.Exists(_installPath));
+    }
+
+    [Fact]
+    public async Task CancelKeepsOwnershipUntilTheInFlightTransferExits()
+    {
+        var storage = new DrainingStorage();
+        var service = new DownloadService(storage);
+        var manifest = new GameManifest { Files = [new FileEntry { Path = "payload.bin", Size = 1 }] };
+        var first = service.StartDownloadAsync(manifest, _installPath);
+        try
+        {
+            await storage.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await service.CancelDownloadAsync();
+            Assert.True(service.IsDownloading);
+            await service.StartDownloadAsync(manifest, _installPath).WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(1, storage.Calls);
+        }
+        finally
+        {
+            storage.Release.TrySetResult();
+            await first;
+        }
+        Assert.False(service.IsDownloading);
+    }
+
     [Fact]
     public async Task StartDownloadAsyncReportsFailureInsteadOfCompletionWhenCancelled()
     {
@@ -889,6 +932,23 @@ public sealed class DownloadServiceTests : IDisposable
         public Task<string> GetFileHashAsync(string remotePath, CancellationToken cancellationToken = default)
         {
             return Task.FromResult(string.Empty);
+        }
+    }
+
+    private sealed class DrainingStorage : FakeCloudStorageService
+    {
+        public readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int Calls;
+
+        public override async Task<string?> DownloadFileAsync(string remotePath, string localPath,
+            IProgress<DownloadProgress>? progress = null, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref Calls);
+            Started.TrySetResult();
+            await Release.Task;
+            cancellationToken.ThrowIfCancellationRequested();
+            return null;
         }
     }
 

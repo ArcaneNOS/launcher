@@ -1,7 +1,9 @@
 using Launcher.Domain.Accounts;
+using System.Text.Json.Serialization;
 
 namespace Launcher.Application.Auth;
 
+[method: JsonConstructor]
 public sealed record SavedCredentials(
     string AccountId,
     string Username,

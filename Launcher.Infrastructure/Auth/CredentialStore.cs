@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Launcher.Application.Abstractions;
 using Launcher.Application.Auth;
@@ -8,259 +7,180 @@ using Launcher.Infrastructure.Settings;
 
 namespace Launcher.Infrastructure.Auth;
 
-public sealed class CredentialStore : ICredentialStore
+public sealed class CredentialStore(IAppDataPathProvider paths, IProtectedDataProtector protector) : ICredentialStore
 {
-    private readonly IAppDataPathProvider _paths;
-    private readonly IProtectedDataProtector _protector;
+    private readonly SemaphoreSlim _access = new(1, 1);
+    private readonly string _accounts = Path.Combine(paths.ArcaneLauncherFolder, ".accounts");
+    private readonly string[] _legacyFiles =
+    [
+        Path.Combine(paths.ArcaneLauncherFolder, ".credentials"),
+        Path.Combine(paths.LegacyLauncherFolder, ".credentials")
+    ];
 
-    public CredentialStore(IAppDataPathProvider paths, IProtectedDataProtector protector)
-    {
-        _paths = paths;
-        _protector = protector;
-    }
+    public bool HasSavedCredentials => File.Exists(_accounts) || _legacyFiles.Any(File.Exists);
 
-    public bool HasSavedCredentials =>
-        File.Exists(GetArcaneAccountsPath()) ||
-        File.Exists(GetArcaneCredentialsPath()) ||
-        File.Exists(GetLegacyCredentialsPath());
-
-    public async Task<SavedCredentials?> LoadAsync(CancellationToken cancellationToken)
-    {
-        var accounts = await LoadAllAsync(cancellationToken);
-        return accounts.Count == 0 ? null : accounts[0];
-    }
-
-    public async Task<IReadOnlyList<SavedCredentials>> LoadAllAsync(CancellationToken cancellationToken)
-    {
-        var accountsPath = GetArcaneAccountsPath();
-        if (File.Exists(accountsPath))
-        {
-            try
-            {
-                var encryptedBytes = await File.ReadAllBytesAsync(accountsPath, cancellationToken);
-                var plainBytes = _protector.Unprotect(encryptedBytes);
-                var json = Encoding.UTF8.GetString(plainBytes);
-                var accounts = JsonSerializer.Deserialize<List<StoredAccountCredentials>>(json) ?? [];
-                return accounts
-                    .Where(account => !string.IsNullOrWhiteSpace(account.AccountId))
-                    .Select(ToSavedCredentials)
-                    .ToArray();
-            }
-            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or CryptographicException)
-            {
-                await ClearAsync(cancellationToken);
-                return Array.Empty<SavedCredentials>();
-            }
-        }
-
-        var legacyCredentials = await LoadLegacySingleAsync(cancellationToken);
-        if (legacyCredentials is null)
-            return Array.Empty<SavedCredentials>();
-
-        await SaveAsync(legacyCredentials, true, cancellationToken);
-        return [legacyCredentials];
-    }
+    public async Task<SavedCredentials?> LoadAsync(CancellationToken cancellationToken) =>
+        (await LoadAllAsync(cancellationToken)).FirstOrDefault();
 
     public async Task<SavedCredentials?> LoadAsync(string? accountId, CancellationToken cancellationToken)
     {
         var accounts = await LoadAllAsync(cancellationToken);
-        if (string.IsNullOrWhiteSpace(accountId))
-            return accounts.Count == 0 ? null : accounts[0];
-
-        return accounts.FirstOrDefault(account => account.AccountId == accountId);
+        return string.IsNullOrWhiteSpace(accountId)
+            ? accounts.FirstOrDefault()
+            : accounts.FirstOrDefault(account => account.AccountId == accountId);
     }
 
-    public async Task SaveAsync(
-        string username,
-        string password,
-        bool enableAutoLogin,
-        CancellationToken cancellationToken)
+    public async Task<IReadOnlyList<SavedCredentials>> LoadAllAsync(CancellationToken cancellationToken)
     {
-        await SaveAsync(new SavedCredentials(username, password), enableAutoLogin, cancellationToken);
+        await _access.WaitAsync(cancellationToken);
+        try
+        {
+            return await ReadOrMigrateAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is JsonException or CryptographicException)
+        {
+            // A damaged vault cannot supply a login. Leave it intact for recovery.
+            return [];
+        }
+        finally
+        {
+            _access.Release();
+        }
     }
 
-    public async Task SaveAsync(
-        SavedCredentials credentials,
-        bool enableAutoLogin,
-        CancellationToken cancellationToken)
+    public Task SaveAsync(string username, string password, bool enableAutoLogin, CancellationToken cancellationToken) =>
+        SaveAsync(new SavedCredentials(username, password), enableAutoLogin, cancellationToken);
+
+    public async Task SaveAsync(SavedCredentials credentials, bool enableAutoLogin, CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        Directory.CreateDirectory(_paths.ArcaneLauncherFolder);
-
-        var accounts = (await LoadAllWithoutMigratingAsync(cancellationToken)).ToList();
-        var existingIndex = accounts.FindIndex(account => account.AccountId == credentials.AccountId);
-        if (existingIndex >= 0)
-            accounts[existingIndex] = credentials;
-        else
-            accounts.Add(credentials);
-
-        await WriteAccountsAsync(accounts, cancellationToken);
-        await WriteLegacyArcaneCredentialsAsync(credentials.Username, credentials.Password, cancellationToken);
+        await _access.WaitAsync(cancellationToken);
+        try
+        {
+            var accounts = await ReadOrMigrateAsync(cancellationToken);
+            var legacyId = LauncherAccountProfile.CreateStableId(null, credentials.Username);
+            if (credentials.AccountNumericId is not null && legacyId != credentials.AccountId)
+                accounts.RemoveAll(a => a.AccountId == legacyId);
+            var index = accounts.FindIndex(a => a.AccountId == credentials.AccountId);
+            if (index < 0)
+                accounts.Add(credentials);
+            else
+                accounts[index] = credentials;
+            await WriteAccountsAsync(accounts, cancellationToken);
+        }
+        finally
+        {
+            _access.Release();
+        }
     }
 
     public async Task RemoveAsync(string accountId, CancellationToken cancellationToken)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        var accounts = (await LoadAllAsync(cancellationToken))
-            .Where(account => account.AccountId != accountId)
-            .ToArray();
-        await WriteAccountsAsync(accounts, cancellationToken);
-    }
-
-    public Task ClearAsync(CancellationToken cancellationToken)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        foreach (var path in new[] { GetArcaneAccountsPath(), GetArcaneCredentialsPath(), GetLegacyCredentialsPath() })
-        {
-            if (File.Exists(path))
-            {
-                File.Delete(path);
-            }
-        }
-
-        return Task.CompletedTask;
-    }
-
-    private async Task<SavedCredentials?> LoadLegacySingleAsync(CancellationToken cancellationToken)
-    {
-        var arcanePath = GetArcaneCredentialsPath();
-        var legacyPath = GetLegacyCredentialsPath();
-        var path = File.Exists(arcanePath) ? arcanePath : legacyPath;
-
-        if (!File.Exists(path))
-        {
-            return null;
-        }
-
+        await _access.WaitAsync(cancellationToken);
         try
         {
-            var encryptedBytes = await File.ReadAllBytesAsync(path, cancellationToken);
-            var plainBytes = _protector.Unprotect(encryptedBytes);
-            var json = Encoding.UTF8.GetString(plainBytes);
-            var credentials = JsonSerializer.Deserialize<StoredCredentials>(json);
-            if (credentials == null)
+            List<SavedCredentials> accounts;
+            try
             {
-                return null;
+                accounts = await ReadOrMigrateAsync(cancellationToken);
             }
-
-            if (path == legacyPath && !File.Exists(arcanePath))
+            catch (Exception ex) when (ex is JsonException or CryptographicException)
             {
-                await SaveAsync(credentials.Username, credentials.Password, true, cancellationToken);
+                // No readable account can be selected. An unremembered login can still proceed.
+                return;
             }
-
-            var accountId = LauncherAccountProfile.CreateStableId(null, credentials.Username);
-            return new SavedCredentials(
-                accountId,
-                credentials.Username,
-                credentials.Password,
-                credentials.Username,
-                null);
+            if (accounts.RemoveAll(a => a.AccountId == accountId) > 0)
+                await WriteAccountsAsync(accounts, cancellationToken);
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or CryptographicException)
+        finally
         {
-            await ClearAsync(cancellationToken);
-            return null;
+            _access.Release();
         }
     }
 
-    private async Task<IReadOnlyList<SavedCredentials>> LoadAllWithoutMigratingAsync(CancellationToken cancellationToken)
-    {
-        var accountsPath = GetArcaneAccountsPath();
-        if (!File.Exists(accountsPath))
-            return Array.Empty<SavedCredentials>();
-
-        try
-        {
-            var encryptedBytes = await File.ReadAllBytesAsync(accountsPath, cancellationToken);
-            var plainBytes = _protector.Unprotect(encryptedBytes);
-            var json = Encoding.UTF8.GetString(plainBytes);
-            var accounts = JsonSerializer.Deserialize<List<StoredAccountCredentials>>(json) ?? [];
-            return accounts.Select(ToSavedCredentials).ToArray();
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or CryptographicException)
-        {
-            await ClearAsync(cancellationToken);
-            return Array.Empty<SavedCredentials>();
-        }
-    }
-
-    private async Task WriteAccountsAsync(
-        IReadOnlyCollection<SavedCredentials> accounts,
-        CancellationToken cancellationToken)
+    public async Task ClearAsync(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        Directory.CreateDirectory(_paths.ArcaneLauncherFolder);
-        var storedAccounts = accounts.Select(ToStoredCredentials).ToArray();
-        var json = JsonSerializer.Serialize(storedAccounts);
-        var plainBytes = Encoding.UTF8.GetBytes(json);
-        var encryptedBytes = _protector.Protect(plainBytes);
-        await File.WriteAllBytesAsync(GetArcaneAccountsPath(), encryptedBytes, cancellationToken);
-    }
-
-    private async Task WriteLegacyArcaneCredentialsAsync(
-        string username,
-        string password,
-        CancellationToken cancellationToken)
-    {
-        var json = JsonSerializer.Serialize(new StoredCredentials
+        await _access.WaitAsync(cancellationToken);
+        try
         {
-            Username = username,
-            Password = password
-        });
-        var plainBytes = Encoding.UTF8.GetBytes(json);
-        var encryptedBytes = _protector.Protect(plainBytes);
-        await File.WriteAllBytesAsync(GetArcaneCredentialsPath(), encryptedBytes, cancellationToken);
-    }
-
-    private string GetArcaneAccountsPath()
-    {
-        return Path.Combine(_paths.ArcaneLauncherFolder, ".accounts");
-    }
-
-    private string GetArcaneCredentialsPath()
-    {
-        return Path.Combine(_paths.ArcaneLauncherFolder, ".credentials");
-    }
-
-    private string GetLegacyCredentialsPath()
-    {
-        return Path.Combine(_paths.LegacyLauncherFolder, ".credentials");
-    }
-
-    private static SavedCredentials ToSavedCredentials(StoredAccountCredentials credentials)
-    {
-        return new SavedCredentials(
-            credentials.AccountId,
-            credentials.Username,
-            credentials.Password,
-            string.IsNullOrWhiteSpace(credentials.DisplayName) ? credentials.Username : credentials.DisplayName,
-            credentials.AccountNumericId);
-    }
-
-    private static StoredAccountCredentials ToStoredCredentials(SavedCredentials credentials)
-    {
-        return new StoredAccountCredentials
+            // Delete fallback files first so a retry cannot re-import a forgotten account.
+            DeleteLegacyFiles();
+            if (File.Exists(_accounts))
+                File.Delete(_accounts);
+        }
+        finally
         {
-            AccountId = credentials.AccountId,
-            Username = credentials.Username,
-            Password = credentials.Password,
-            DisplayName = credentials.DisplayName,
-            AccountNumericId = credentials.AccountNumericId
-        };
+            _access.Release();
+        }
     }
 
-    private sealed class StoredCredentials
+    private async Task<List<SavedCredentials>> ReadOrMigrateAsync(CancellationToken cancellationToken)
     {
-        public string Username { get; set; } = string.Empty;
-        public string Password { get; set; } = string.Empty;
+        if (File.Exists(_accounts))
+        {
+            var stored = await ReadAsync<List<SavedCredentials?>>(_accounts, cancellationToken);
+            var accounts = new List<SavedCredentials>();
+            foreach (var account in stored)
+            {
+                if (account is null || string.IsNullOrWhiteSpace(account.AccountId))
+                    continue;
+                accounts.Add(string.IsNullOrWhiteSpace(account.DisplayName)
+                    ? account with { DisplayName = account.Username }
+                    : account);
+            }
+            // Also finishes cleanup if an older version or an interrupted migration left a mirror.
+            DeleteLegacyFiles();
+            return accounts;
+        }
+
+        var migrated = new List<SavedCredentials>();
+        foreach (var path in _legacyFiles.Where(File.Exists))
+        {
+            var legacy = await ReadAsync<LegacyCredentials>(path, cancellationToken);
+            if (!string.IsNullOrWhiteSpace(legacy.Username) &&
+                migrated.All(a => !string.Equals(a.Username, legacy.Username, StringComparison.OrdinalIgnoreCase)))
+                migrated.Add(new SavedCredentials(legacy.Username, legacy.Password));
+        }
+        if (migrated.Count > 0)
+            await WriteAccountsAsync(migrated, cancellationToken);
+        return migrated;
     }
 
-    private sealed class StoredAccountCredentials
+    private async Task<T> ReadAsync<T>(string path, CancellationToken cancellationToken)
     {
-        public string AccountId { get; set; } = string.Empty;
-        public string Username { get; set; } = string.Empty;
-        public string Password { get; set; } = string.Empty;
-        public string DisplayName { get; set; } = string.Empty;
-        public long? AccountNumericId { get; set; }
+        var encrypted = await File.ReadAllBytesAsync(path, cancellationToken);
+        var plaintext = protector.Unprotect(encrypted);
+        try
+        {
+            return JsonSerializer.Deserialize<T>(plaintext) ?? throw new JsonException("Empty credential record.");
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
     }
+
+    private async Task WriteAccountsAsync(List<SavedCredentials> accounts, CancellationToken cancellationToken)
+    {
+        var plaintext = JsonSerializer.SerializeToUtf8Bytes(accounts);
+        try
+        {
+            await AtomicFile.WriteAsync(_accounts, protector.Protect(plaintext), cancellationToken);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(plaintext);
+        }
+        DeleteLegacyFiles();
+        if (accounts.Count == 0)
+            File.Delete(_accounts);
+    }
+
+    private void DeleteLegacyFiles()
+    {
+        foreach (var path in _legacyFiles.Where(File.Exists))
+            File.Delete(path);
+    }
+
+    private sealed record LegacyCredentials(string Username, string Password);
 }

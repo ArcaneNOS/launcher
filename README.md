@@ -41,11 +41,15 @@ installer/                # Inno Setup script for the end-user installer
 ## Quick Start
 
 1. Clone the repository.
-2. The launcher downloads game files through the Cloudflare CDN at `https://cdn.arcanegn.com`.
-   No Backblaze keys are required in the launcher runtime. Set `ARCANE_CDN_BASE_URL` only if you need to override the CDN base URL for testing.
-3. Configure local launcher settings as needed under `%LOCALAPPDATA%\Arcane\Launcher\settings.json`.
-4. Build and run: `dotnet run --project Launcher.App\Launcher.App.csproj`
-5. Configure production API endpoints and social links before shipping.
+2. Set `ARCANE_API_BASE_URL` to your backend's HTTPS base URL. Alternatively, place `launcher.config.json` beside `Arcane.App.exe`. The environment variable takes precedence. Login, linked accounts, session heartbeats, and the news API use this address. A base path is supported.
+3. During development, place the configuration file in `Launcher.App\launcher.config.json`. Build and publish copy it beside the executable. Replace the example hostname with your deployment's hostname.
+
+   ```json
+   { "apiBaseUrl": "https://launcher-api.example.invalid/" }
+   ```
+
+4. Run `dotnet run --project Launcher.App\Launcher.App.csproj`. Local development supports loopback HTTP. A build with `-p:Localhost=true` defaults to the local game stack on port 6000.
+5. Game files use the existing Cloudflare CDN. Set `ARCANE_CDN_BASE_URL` to override the game download origin. Player preferences remain in `%LOCALAPPDATA%\Arcane\Launcher\settings.json`. Saved passwords are stored in the user's DPAPI-protected `.accounts` file. The launcher imports legacy credential files before retiring them.
 
 ## Deployment
 
@@ -60,6 +64,8 @@ cd tools
 ```
 
 The manifest and upload scripts exclude local-only artifacts such as launcher binaries, launcher dependency DLLs, `.bak`, `.log*`, `NostaleEU.ini`, debug symbols, and `runtimes/`. Deployment credentials are only needed for upload tooling and should not be shipped with the launcher.
+
+Supply Backblaze upload credentials through `ARCANE_B2_ACCESS_KEY_ID` and `ARCANE_B2_SECRET_ACCESS_KEY` in the publishing environment. For Cloudflare cache purges, `deploy-client.ps1` also reads `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ZONE_ID`.
 
 ## Installer
 
@@ -125,15 +131,12 @@ Do **not** work around SmartScreen by disabling it system-wide via Group Policy 
 - `Forgot password` and `Registration` are present in the login UI but are not wired to any action yet.
 - Launcher self-updates use an external helper with resumable, hash-verified packages and rollback; a legacy Velopack feed bridges compatible 1.1.x installations.
 - Social links still default to generic platform homepages; the website link points to `https://arcanegn.com`.
-- Default backend endpoints still point to localhost values until production configuration is supplied.
-- Backblaze B2 credentials must be supplied through environment or CI secrets and are no longer intended to live in source.
 - `AutoUpdate` and `ParallelDownloads` are exposed in settings, but runtime behavior does not fully honor those settings yet.
 - News content can be displayed and switched, but there is no `read more`, article-open, or `view all news` action yet.
 - The repository still contains legacy or unused code paths such as the old `SettingsPage` / `DownloadViewModel` flow that are not part of the current main launcher UX.
 
 ### Recommended Next Priorities
 
-- Move storage credentials, production endpoints, and social URLs out of source code and into secure deployment configuration.
 - Finish the login-side actions for registration and password recovery.
 - Make launcher self-updates respect the saved auto-update preference.
 - Standardize product naming and default paths so the launcher ships under one final brand only.

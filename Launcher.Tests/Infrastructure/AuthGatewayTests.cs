@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text;
-using Launcher.Application.Abstractions;
-using Launcher.Domain.Settings;
+using Launcher.Infrastructure.Settings;
 using Launcher.Infrastructure.Auth;
 using Launcher.Infrastructure.SystemInfo;
 
@@ -9,21 +8,23 @@ namespace Launcher.Tests.Infrastructure;
 
 public sealed class AuthGatewayTests
 {
+    private static readonly LauncherEndpoints Endpoints = new(new Uri("https://accounts.example.test/v1/"), null);
+
     [Fact]
     public async Task CreateLinkedAccountUsesWebApiBaseUrl()
     {
         var handler = new CapturingHandler();
         var gateway = new AuthGateway(
-            new FakeSettingsRepository(),
+            Endpoints,
             new HwidService(),
             new FakeHttpClientFactory(new HttpClient(handler)));
 
         var result = await gateway.CreateLinkedAccountAsync("owner-token", "admin_2", CancellationToken.None);
 
         Assert.True(result.Success);
-        Assert.Equal("api.arcanegn.com", handler.RequestedUris.Single().Authority);
+        Assert.Equal("accounts.example.test", handler.RequestedUris.Single().Authority);
         Assert.Equal("https", handler.RequestedUris.Single().Scheme);
-        Assert.Equal("/api/auth/linked-account", handler.RequestedUris.Single().AbsolutePath);
+        Assert.Equal("/v1/api/auth/linked-account", handler.RequestedUris.Single().AbsolutePath);
     }
 
     [Fact]
@@ -31,16 +32,16 @@ public sealed class AuthGatewayTests
     {
         var handler = new CapturingHandler();
         var gateway = new AuthGateway(
-            new FakeSettingsRepository(),
+            Endpoints,
             new HwidService(),
             new FakeHttpClientFactory(new HttpClient(handler)));
 
         var result = await gateway.GetLinkedAccountAsync("owner-token", CancellationToken.None);
 
         Assert.True(result.Success);
-        Assert.Equal("api.arcanegn.com", handler.RequestedUris.Single().Authority);
+        Assert.Equal("accounts.example.test", handler.RequestedUris.Single().Authority);
         Assert.Equal("https", handler.RequestedUris.Single().Scheme);
-        Assert.Equal("/api/auth/linked-account/session", handler.RequestedUris.Single().AbsolutePath);
+        Assert.Equal("/v1/api/auth/linked-account/session", handler.RequestedUris.Single().AbsolutePath);
     }
 
     [Fact]
@@ -50,7 +51,7 @@ public sealed class AuthGatewayTests
             HttpStatusCode.Unauthorized,
             """{"success":false,"error":"Account is banned"}""");
         var gateway = new AuthGateway(
-            new FakeSettingsRepository(),
+            Endpoints,
             new HwidService(),
             new FakeHttpClientFactory(new HttpClient(handler)));
 
@@ -59,7 +60,7 @@ public sealed class AuthGatewayTests
         Assert.False(result.Success);
         Assert.Equal("Auth.AccountBanned", result.ErrorCode);
         Assert.Equal("Account is banned", result.ErrorMessage);
-        Assert.Equal("/api/auth/login", handler.RequestedUris.Single().AbsolutePath);
+        Assert.Equal("/v1/api/auth/login", handler.RequestedUris.Single().AbsolutePath);
     }
 
     [Fact]
@@ -67,7 +68,7 @@ public sealed class AuthGatewayTests
     {
         var handler = new FixedResponseHandler(HttpStatusCode.Unauthorized, string.Empty);
         var gateway = new AuthGateway(
-            new FakeSettingsRepository(),
+            Endpoints,
             new HwidService(),
             new FakeHttpClientFactory(new HttpClient(handler)));
 
@@ -76,7 +77,7 @@ public sealed class AuthGatewayTests
         Assert.False(result.Success);
         Assert.Equal("Auth.SessionExpired", result.ErrorCode);
         Assert.Equal("Your session has expired. Please sign in again.", result.ErrorMessage);
-        Assert.Equal("/api/auth/linked-account", handler.RequestedUris.Single().AbsolutePath);
+        Assert.Equal("/v1/api/auth/linked-account", handler.RequestedUris.Single().AbsolutePath);
     }
 
     [Fact]
@@ -84,7 +85,7 @@ public sealed class AuthGatewayTests
     {
         var handler = new FixedResponseHandler(HttpStatusCode.Unauthorized, string.Empty);
         var gateway = new AuthGateway(
-            new FakeSettingsRepository(),
+            Endpoints,
             new HwidService(),
             new FakeHttpClientFactory(new HttpClient(handler)));
 
@@ -93,20 +94,19 @@ public sealed class AuthGatewayTests
         Assert.False(result.Success);
         Assert.Equal("Auth.SessionExpired", result.ErrorCode);
         Assert.Equal("Your session has expired. Please sign in again.", result.ErrorMessage);
-        Assert.Equal("/api/auth/linked-account/session", handler.RequestedUris.Single().AbsolutePath);
+        Assert.Equal("/v1/api/auth/linked-account/session", handler.RequestedUris.Single().AbsolutePath);
     }
 
-    private sealed class FakeSettingsRepository : ISettingsRepository
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized, "Auth.SessionExpired")]
+    [InlineData(HttpStatusCode.NotFound, "Auth.LinkedAccountNotFound")]
+    public async Task MapsStatusEvenWhenProxyReturnsHtml(HttpStatusCode status, string code)
     {
-        public Task<LauncherSettings> LoadAsync(CancellationToken cancellationToken)
-        {
-            return Task.FromResult(new LauncherSettings());
-        }
-
-        public Task SaveAsync(LauncherSettings settings, CancellationToken cancellationToken)
-        {
-            return Task.CompletedTask;
-        }
+        var client = new HttpClient(new FixedResponseHandler(status, "<html>Error</html>"));
+        var gateway = new AuthGateway(Endpoints, new HwidService(), new FakeHttpClientFactory(client));
+        var result = await gateway.GetLinkedAccountAsync("test-session", CancellationToken.None);
+        Assert.False(result.Success);
+        Assert.Equal(code, result.ErrorCode);
     }
 
     private sealed class FakeHttpClientFactory : IHttpClientFactory
@@ -134,7 +134,7 @@ public sealed class AuthGatewayTests
         {
             RequestedUris.Add(request.RequestUri!);
             var response = new HttpResponseMessage(
-                string.Equals(request.RequestUri?.Host, "api.arcanegn.com", StringComparison.OrdinalIgnoreCase)
+                string.Equals(request.RequestUri?.Host, "accounts.example.test", StringComparison.OrdinalIgnoreCase)
                     ? HttpStatusCode.OK
                     : HttpStatusCode.NotFound)
             {

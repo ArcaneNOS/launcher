@@ -1,6 +1,7 @@
 using System.Net.Http;
 using System.Net.Http.Json;
 using Launcher.Application.Abstractions;
+using Launcher.Infrastructure.Settings;
 using Launcher.Infrastructure.SystemInfo;
 using Microsoft.Extensions.Logging;
 
@@ -9,7 +10,7 @@ namespace Launcher.Infrastructure.Auth;
 public class HeartbeatClient : IHeartbeatClient, IDisposable
 {
     private readonly HwidService _hwidService;
-    private readonly ISettingsRepository _settingsRepository;
+    private readonly LauncherEndpoints _endpoints;
     private readonly ILogger<HeartbeatClient> _logger;
     private readonly HttpClient _httpClient;
     private readonly object _sync = new();
@@ -23,15 +24,15 @@ public class HeartbeatClient : IHeartbeatClient, IDisposable
 
     public HeartbeatClient(
         HwidService hwidService,
-        ISettingsRepository settingsRepository,
+        LauncherEndpoints endpoints,
         ILogger<HeartbeatClient> logger,
         IHttpClientFactory httpClientFactory)
     {
         _hwidService = hwidService;
-        _settingsRepository = settingsRepository;
+        _endpoints = endpoints;
         _logger = logger;
 
-        _httpClient = httpClientFactory.CreateClient();
+        _httpClient = httpClientFactory.CreateClient(nameof(LauncherEndpoints));
         _httpClient.Timeout = TimeSpan.FromSeconds(10);
     }
 
@@ -61,7 +62,8 @@ public class HeartbeatClient : IHeartbeatClient, IDisposable
             if (_heartbeatTask == null || _heartbeatTask.IsCompleted || _cts == null)
             {
                 _cts = new CancellationTokenSource();
-                _heartbeatTask = Task.Run(() => HeartbeatLoopAsync(_cts.Token));
+                var tokenForLoop = _cts.Token;
+                _heartbeatTask = Task.Run(() => HeartbeatLoopAsync(tokenForLoop));
                 shouldStart = true;
             }
         }
@@ -70,12 +72,16 @@ public class HeartbeatClient : IHeartbeatClient, IDisposable
             _logger.LogInformation("[Heartbeat] Started");
     }
 
-    public void Stop()
+    public void Stop() => TryStop(null);
+
+    private bool TryStop(CancellationToken? owner, bool requireEmpty = false)
     {
         CancellationTokenSource? cts;
         Task? heartbeatTask;
         lock (_sync)
         {
+            if (owner.HasValue && (_cts?.Token != owner || (requireEmpty && _tokensByAccount.Count != 0)))
+                return false;
             cts = _cts;
             heartbeatTask = _heartbeatTask;
             _cts = null;
@@ -104,6 +110,7 @@ public class HeartbeatClient : IHeartbeatClient, IDisposable
         }
 
         _logger.LogInformation("[Heartbeat] Stopped");
+        return true;
     }
 
     public async Task<bool> PulseAsync(string token, CancellationToken cancellationToken = default)
@@ -123,53 +130,34 @@ public class HeartbeatClient : IHeartbeatClient, IDisposable
 
         while (!ct.IsCancellationRequested)
         {
+            HeartbeatResult result;
             try
             {
-                var result = await SendHeartbeatsAsync(hwid, ct);
-
-                if (result == HeartbeatResult.Success)
-                {
-                    retryCount = 0;
-                }
-                else if (result == HeartbeatResult.SessionInvalid)
-                {
-                    _logger.LogWarning("[Heartbeat] Session invalidated by server");
-                    SessionInvalidated?.Invoke(this, "Session invalidated - you may have logged in from another device");
-                    Stop();
-                    return;
-                }
-                else if (result == HeartbeatResult.Error)
-                {
-                    retryCount++;
-                    _logger.LogWarning("[Heartbeat] Failed, retry {Count}/{Max}", retryCount, MaxRetries);
-
-                    if (retryCount >= MaxRetries)
-                    {
-                        _logger.LogError("[Heartbeat] Max retries reached, stopping");
-                        SessionInvalidated?.Invoke(this, "Lost connection to server");
-                        Stop();
-                        return;
-                    }
-                }
-
-                await Task.Delay(TimeSpan.FromSeconds(HeartbeatIntervalSeconds), ct);
+                result = await SendHeartbeatsAsync(hwid, ct);
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                break;
+                return;
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "[Heartbeat] Unexpected error");
-                retryCount++;
-
-                if (retryCount >= MaxRetries)
-                {
-                    SessionInvalidated?.Invoke(this, "Connection error");
-                    Stop();
-                    return;
-                }
+                result = HeartbeatResult.Error;
             }
+
+            if (result == HeartbeatResult.SessionInvalid && TryStop(ct, requireEmpty: true))
+            {
+                SessionInvalidated?.Invoke(this, "Session invalidated - you may have logged in from another device");
+                return;
+            }
+            retryCount = result == HeartbeatResult.Error ? retryCount + 1 : 0;
+            if (retryCount >= MaxRetries)
+            {
+                if (TryStop(ct))
+                    SessionInvalidated?.Invoke(this, "Lost connection to server");
+                return;
+            }
+            await Task.Delay(TimeSpan.FromSeconds(HeartbeatIntervalSeconds), ct);
         }
     }
 
@@ -183,11 +171,8 @@ public class HeartbeatClient : IHeartbeatClient, IDisposable
         foreach (var token in tokens)
         {
             var result = await SendHeartbeatAsync(token, hwid, ct);
-            if (result == HeartbeatResult.SessionInvalid)
-            {
-                RemoveToken(token);
+            if (result == HeartbeatResult.SessionInvalid && RemoveInvalidToken(token, ct))
                 return HeartbeatResult.SessionInvalid;
-            }
 
             if (result == HeartbeatResult.Error)
                 hasError = true;
@@ -200,10 +185,8 @@ public class HeartbeatClient : IHeartbeatClient, IDisposable
     {
         try
         {
-            var settings = await _settingsRepository.LoadAsync(ct);
-            var authUrl = settings.AuthServerUrl.TrimEnd('/');
-            var response = await _httpClient.PostAsJsonAsync(
-                $"{authUrl}/api/session/heartbeat",
+            using var response = await _httpClient.PostAsJsonAsync(
+                new Uri(_endpoints.ApiBase, "api/session/heartbeat"),
                 new
                 {
                     Hwid = hwid,
@@ -247,11 +230,15 @@ public class HeartbeatClient : IHeartbeatClient, IDisposable
         }
     }
 
-    private void RemoveToken(string token)
+    private bool RemoveInvalidToken(string token, CancellationToken owner)
     {
         lock (_sync)
         {
-            _tokensByAccount.Remove(GetTokenKey(token));
+            var key = GetTokenKey(token);
+            if (_cts?.Token != owner || !_tokensByAccount.TryGetValue(key, out var current) || current != token)
+                return false;
+            _tokensByAccount.Remove(key);
+            return _tokensByAccount.Count == 0;
         }
     }
 
