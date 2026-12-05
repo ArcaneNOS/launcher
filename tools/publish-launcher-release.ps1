@@ -12,7 +12,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
-$launcherProject = Join-Path $repoRoot "Launcher.App\Launcher.App.csproj"
+$launcherProject = Join-Path $repoRoot "src\Launcher.App\Launcher.App.csproj"
 $buildInstaller = Join-Path $PSScriptRoot "build-installer.ps1"
 $launcherPublishDir = Join-Path $repoRoot "artifacts\installer\launcher-publish"
 $installerPath = Join-Path $repoRoot "artifacts\installer\output\ArcaneSetup.exe"
@@ -139,7 +139,7 @@ Reset-Directory -Path $legacyBridgeDir
     --packAuthors ArcaneGN `
     --packTitle 'Arcane Launcher' `
     --mainExe Arcane.App.exe `
-    --icon (Join-Path $repoRoot 'Launcher.App\app.ico') `
+    --icon (Join-Path $repoRoot 'src\Launcher.App\app.ico') `
     --delta None `
     --shortcuts None `
     --noPortable `

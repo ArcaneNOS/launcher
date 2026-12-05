@@ -24,7 +24,7 @@ $resolvedOutputRoot = [System.IO.Path]::GetFullPath(
 $publishDir = Join-Path $resolvedOutputRoot "publish"
 $packageDir = Join-Path $resolvedOutputRoot "package"
 $zipPath = Join-Path $resolvedOutputRoot "$PackageName-$RuntimeIdentifier.zip"
-$projectPath = Join-Path $repoRoot "Launcher.App\Launcher.App.csproj"
+$projectPath = Join-Path $repoRoot "src\Launcher.App\Launcher.App.csproj"
 
 function Reset-Directory {
     param([Parameter(Mandatory = $true)][string]$Path)

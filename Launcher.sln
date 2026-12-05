@@ -1,21 +1,27 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # 
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Domain", "Launcher.Domain\Launcher.Domain.csproj", "{91E49B24-4E4C-4C9E-AAA4-5DFF39ACBEEE}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Domain", "src\Launcher.Domain\Launcher.Domain.csproj", "{91E49B24-4E4C-4C9E-AAA4-5DFF39ACBEEE}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Application", "Launcher.Application\Launcher.Application.csproj", "{006E9602-D315-437D-A221-05DEF5B846BD}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Application", "src\Launcher.Application\Launcher.Application.csproj", "{006E9602-D315-437D-A221-05DEF5B846BD}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Infrastructure", "Launcher.Infrastructure\Launcher.Infrastructure.csproj", "{A5AE4ADC-BB7C-4E2E-9847-D75C97E1B24F}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Infrastructure", "src\Launcher.Infrastructure\Launcher.Infrastructure.csproj", "{A5AE4ADC-BB7C-4E2E-9847-D75C97E1B24F}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Presentation", "Launcher.Presentation\Launcher.Presentation.csproj", "{F507D9A4-BA25-4B51-8219-018B1958DEBB}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Presentation", "src\Launcher.Presentation\Launcher.Presentation.csproj", "{F507D9A4-BA25-4B51-8219-018B1958DEBB}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Tests", "Launcher.Tests\Launcher.Tests.csproj", "{3F96F815-10C9-46FA-AB37-E4F9B3BFDFC6}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Tests", "tests\Launcher.Tests\Launcher.Tests.csproj", "{3F96F815-10C9-46FA-AB37-E4F9B3BFDFC6}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.App", "Launcher.App\Launcher.App.csproj", "{07087EA2-4DAA-472F-B93A-0F835B18DD98}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.App", "src\Launcher.App\Launcher.App.csproj", "{07087EA2-4DAA-472F-B93A-0F835B18DD98}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Obfuscator", "Launcher.Obfuscator\Launcher.Obfuscator.csproj", "{EFB27D49-E014-4947-A234-23884DBDBB0D}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Obfuscator", "tools\Launcher.Obfuscator\Launcher.Obfuscator.csproj", "{EFB27D49-E014-4947-A234-23884DBDBB0D}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Updater", "Launcher.Updater\Launcher.Updater.csproj", "{B352EA8D-3E92-4AB3-952B-45B3466AFA3D}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Launcher.Updater", "src\Launcher.Updater\Launcher.Updater.csproj", "{B352EA8D-3E92-4AB3-952B-45B3466AFA3D}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{851CD709-E48B-5324-9CFD-B0686125D9F9}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{56954715-4AE5-5E9C-BA87-EE8E3F1E9BD6}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tools", "tools", "{4CB047AF-6858-5345-804A-C54C64517290}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -55,5 +61,15 @@ Global
 		{B352EA8D-3E92-4AB3-952B-45B3466AFA3D}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B352EA8D-3E92-4AB3-952B-45B3466AFA3D}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{B352EA8D-3E92-4AB3-952B-45B3466AFA3D}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{07087EA2-4DAA-472F-B93A-0F835B18DD98} = {851CD709-E48B-5324-9CFD-B0686125D9F9}
+		{006E9602-D315-437D-A221-05DEF5B846BD} = {851CD709-E48B-5324-9CFD-B0686125D9F9}
+		{91E49B24-4E4C-4C9E-AAA4-5DFF39ACBEEE} = {851CD709-E48B-5324-9CFD-B0686125D9F9}
+		{A5AE4ADC-BB7C-4E2E-9847-D75C97E1B24F} = {851CD709-E48B-5324-9CFD-B0686125D9F9}
+		{EFB27D49-E014-4947-A234-23884DBDBB0D} = {4CB047AF-6858-5345-804A-C54C64517290}
+		{F507D9A4-BA25-4B51-8219-018B1958DEBB} = {851CD709-E48B-5324-9CFD-B0686125D9F9}
+		{3F96F815-10C9-46FA-AB37-E4F9B3BFDFC6} = {56954715-4AE5-5E9C-BA87-EE8E3F1E9BD6}
+		{B352EA8D-3E92-4AB3-952B-45B3466AFA3D} = {851CD709-E48B-5324-9CFD-B0686125D9F9}
 	EndGlobalSection
 EndGlobal

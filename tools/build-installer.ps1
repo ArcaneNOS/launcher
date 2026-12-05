@@ -20,9 +20,9 @@ $launcherPublishDir = Join-Path $artifactRoot "launcher-publish"
 $updaterPublishDir = Join-Path $artifactRoot "updater-publish"
 $payloadDir = Join-Path $artifactRoot "payload"
 $outputDir = Join-Path $artifactRoot "output"
-$installerScript = Join-Path $repoRoot "installer\ArcaneInstaller.iss"
-$launcherProject = Join-Path $repoRoot "Launcher.App\Launcher.App.csproj"
-$updaterProject = Join-Path $repoRoot "Launcher.Updater\Launcher.Updater.csproj"
+$installerScript = Join-Path $repoRoot "deploy\installer\ArcaneInstaller.iss"
+$launcherProject = Join-Path $repoRoot "src\Launcher.App\Launcher.App.csproj"
+$updaterProject = Join-Path $repoRoot "src\Launcher.Updater\Launcher.Updater.csproj"
 
 [xml]$launcherProjectXml = Get-Content -LiteralPath $launcherProject -Raw
 $versionNode = $launcherProjectXml.SelectSingleNode('/Project/PropertyGroup/Version')
